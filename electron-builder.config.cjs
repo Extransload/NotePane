@@ -21,6 +21,9 @@ module.exports = {
     output: "release",
   },
   files: ["dist/**/*", "electron/**/*", "build/**/*", "!build/background.tiff", "package.json"],
+  // Chromium's own strings (spelling suggestions, form messages) in the app's languages only.
+  // The other 53 locales weigh about 47 MB in the app; a missing one falls back to English.
+  electronLanguages: ["en", "ko"],
   // Read by electron/appUpdates.cjs to choose between installing an update and
   // pointing to the release page.
   extraMetadata: {
