@@ -449,6 +449,9 @@ export function KeyboardShortcutsSection({
               ) : (
                 <button
                   type="button"
+                  // An explicit tab stop: WebKit focuses a button on a click only when it has one,
+                  // and the recorder hears the keys through its own focus.
+                  tabIndex={0}
                   className="shortcut-recorder-button"
                   aria-label={`Shortcut for ${command.label}`}
                   aria-pressed={isRecording ? "true" : "false"}

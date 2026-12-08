@@ -20,6 +20,7 @@ const MARQUEE_THRESHOLD = 4;
 const AUTO_SCROLL_BAND = 40;
 const AUTO_SCROLL_MAX_SPEED = 18;
 const SURFACE_SELECTOR = "[data-testid='sticky-editor-surface']";
+const IS_WEBKIT = typeof navigator !== "undefined" && /Apple Computer/.test(navigator.vendor);
 const BLOCK_OUTER_SELECTOR = ".bn-block-outer[data-id]";
 // A column layout counts as the ancestor of the blocks in its columns, so a marquee that also
 // touches blocks outside it selects the layout whole.
@@ -60,8 +61,9 @@ function blockRecordsFor(editorDom, ids) {
 
 // Scrolls `surface` on every animation frame while the pointer (client coordinates) is within the
 // band at its top or bottom edge, even when the pointer does not move, and calls `onScroll` after
-// each step that moved it. Returns the stop function.
-function startEdgeAutoScroll(surface, getPointer, onScroll) {
+// each step that moved it. With `insideOnly`, a pointer beyond the surface's top or bottom edge
+// does not scroll it. Returns the stop function.
+function startEdgeAutoScroll(surface, getPointer, onScroll, { insideOnly = false } = {}) {
   const win = surface.ownerDocument.defaultView;
   const speed = (distanceToEdge) =>
     Math.ceil(((AUTO_SCROLL_BAND - Math.max(distanceToEdge, 0)) / AUTO_SCROLL_BAND) * AUTO_SCROLL_MAX_SPEED);
@@ -71,12 +73,87 @@ function startEdgeAutoScroll(surface, getPointer, onScroll) {
     frame = win.requestAnimationFrame(step);
     const { y } = getPointer();
     const box = surface.getBoundingClientRect();
+    if (insideOnly && (y < box.top || y > box.bottom)) return;
     const before = surface.scrollTop;
     if (y - box.top < AUTO_SCROLL_BAND) surface.scrollTop -= speed(y - box.top);
     else if (box.bottom - y < AUTO_SCROLL_BAND) surface.scrollTop += speed(box.bottom - y);
     if (surface.scrollTop !== before) onScroll();
   }
   return () => win.cancelAnimationFrame(frame);
+}
+
+// WebKit scrolls a text drag only once the pointer leaves the scrolling surface, where Chromium
+// also scrolls in a band just inside its edge. The surface reaches the bottom of the window, so a
+// text drag held at the window's bottom edge did not scroll. Here the surface scrolls in the
+// marquee's band, and the selection's head follows the still pointer as in WebKit's own drag
+// scroll. Beyond the surface WebKit's own scroll takes over.
+function textDragAutoScrollView(view) {
+  const doc = view.dom.ownerDocument;
+  const win = doc.defaultView;
+  let drag = null;
+
+  // Bubble phase on the document: after the editor's and its widgets' own handlers, so a press
+  // they take for themselves (a column or image resize) is already default-prevented.
+  function onMouseDown(event) {
+    end();
+    if (event.button !== 0 || event.defaultPrevented || !view.dom.contains(event.target)) return;
+    const surface = view.dom.closest(SURFACE_SELECTOR);
+    if (!surface) return;
+    drag = { surface, pointer: { x: event.clientX, y: event.clientY }, stopAutoScroll: null };
+    listen(true);
+  }
+
+  function onMouseMove(event) {
+    // No primary button means it was released outside the window.
+    if ((event.buttons & 1) === 0) {
+      end();
+      return;
+    }
+    drag.pointer = { x: event.clientX, y: event.clientY };
+    const current = drag;
+    drag.stopAutoScroll ??= startEdgeAutoScroll(
+      drag.surface,
+      () => current.pointer,
+      () => extendSelectionTo(current.pointer),
+      { insideOnly: true },
+    );
+  }
+
+  // ProseMirror reads the moved DOM selection as it reads WebKit's own drag.
+  function extendSelectionTo({ x, y }) {
+    const selection = doc.getSelection();
+    const range = doc.caretRangeFromPoint(x, y);
+    if (!selection?.anchorNode || !range || !view.dom.contains(range.startContainer)) return;
+    selection.extend(range.startContainer, range.startOffset);
+  }
+
+  function end() {
+    drag?.stopAutoScroll?.();
+    drag = null;
+    listen(false);
+  }
+
+  // A drag of the selected text is native drag and drop, which sends no more mouse events.
+  const dragListeners = [
+    [doc, "mousemove", onMouseMove, true],
+    [doc, "mouseup", end, true],
+    [doc, "dragstart", end, true],
+    [win, "blur", end, false],
+  ];
+  function listen(on) {
+    for (const [target, type, handler, capture] of dragListeners) {
+      if (on) target.addEventListener(type, handler, capture);
+      else target.removeEventListener(type, handler, capture);
+    }
+  }
+
+  doc.addEventListener("mousedown", onMouseDown);
+  return {
+    destroy() {
+      doc.removeEventListener("mousedown", onMouseDown);
+      end();
+    },
+  };
 }
 
 // A press on the empty editor surface draws a rectangle once the pointer has moved, and
@@ -350,5 +427,5 @@ export const BlockDragSelection = createExtension(({ editor }) => ({
         return { "data-block-selection": isBlockSetSelection(state.selection) ? "true" : "false" };
       },
     },
-  })],
+  }), ...(IS_WEBKIT ? [new Plugin({ view: textDragAutoScrollView })] : [])],
 }))();

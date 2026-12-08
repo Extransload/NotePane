@@ -123,9 +123,10 @@ export async function withExportTheme(run, ownerDocument = document) {
         if (style.getPropertyPriority(name) !== "important") {
           continue;
         }
-        if (value === "") {
-          style.removeProperty(name);
-        } else {
+        // Removed first: WebKit keeps a custom property's `important` declaration over a
+        // setProperty without priority.
+        style.removeProperty(name);
+        if (value !== "") {
           style.setProperty(name, value, priority);
         }
       }

@@ -112,6 +112,7 @@ import {
   getCropSource,
   imageFileName,
   preventFocusLoss,
+  preloadCropSource,
   uploadFile,
   storeDataUrlAsAsset,
 } from "./editor/images.js";
@@ -125,6 +126,8 @@ import {
 } from "./editor/tableFocus.js";
 import { MarkdownShortcutUndo } from "./editor/markdownShortcuts.js";
 import { HangulCompositionEnter } from "./editor/hangulEnter.js";
+import { LineBoundaryKeys } from "./editor/lineBoundaryKeys.js";
+import { WebKitFocusScroll } from "./editor/webkitFocusScroll.js";
 import { EditorMotion } from "./editor/editorMotion.js";
 import { MediaDrag } from "./editor/mediaDrag.js";
 import { ListMarkers } from "./editor/listMarkers.js";
@@ -743,6 +746,9 @@ function StickyEditor({
       ListMarkers,
       TextLists,
       SelectionDismissed,
+      WebKitFocusScroll,
+      // After the other keydown handlers, so only a Home or End none of them took falls back.
+      LineBoundaryKeys,
       // Last, so every other keydown handler sees the Enter it takes.
       HangulCompositionEnter,
     ],
@@ -1907,13 +1913,14 @@ function StickyEditor({
     }
   }, [activeImageBlockId, editor, showExportToast]);
 
-  const openCropDialog = useCallback((selectedBlock) => {
+  const openCropDialog = useCallback(async (selectedBlock) => {
     const block = findBlockById(editor.document, selectedBlock?.id ?? activeImageBlockId);
     const { url, crop } = getCropSource(block?.props);
     if (!url) {
       return;
     }
 
+    await preloadCropSource(url);
     setCropState({
       blockId: block.id,
       sourceUrl: url,
@@ -2472,6 +2479,9 @@ function StickyEditor({
           <button
             type="button"
             role="tab"
+            // An explicit tab stop: WebKit focuses a button on a click only when it has one, so
+            // the arrow keys, and a tab menu's closing, keep the tab the pointer pressed.
+            tabIndex={0}
             aria-selected={sessionNote.id === note.id}
             className="session-tab-button has-tooltip"
             data-tooltip={formatShortcutTooltip(
@@ -2532,6 +2542,8 @@ function StickyEditor({
             <button
               type="button"
               role="tab"
+              // See the compact tab above: WebKit focuses a pressed button only with a tab stop.
+              tabIndex={0}
               aria-selected={sessionNote.id === note.id}
               className="session-tab-button has-tooltip"
               data-tooltip={formatShortcutTooltip(

@@ -191,6 +191,21 @@ export async function cropImageToPng(image, crop) {
   return canvas.toDataURL("image/png");
 }
 
+// Loads `url` the way the crop dialog's image does, in CORS mode for the canvas export, so the
+// dialog opens with the image already decoded and laid out. WebKit does not reuse the editor's
+// non-CORS copy, and an original replaced by its crop is not on the page at all; without this the
+// dialog opens with an empty frame and a collapsed selection until the image arrives.
+export async function preloadCropSource(url) {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.src = url;
+  try {
+    await image.decode();
+  } catch {
+    // The dialog still opens; Apply reports the failed load.
+  }
+}
+
 export function waitForImage(image) {
   if (!image) {
     return Promise.reject(new Error("No image selected."));

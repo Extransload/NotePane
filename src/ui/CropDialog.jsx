@@ -25,19 +25,29 @@ export function CropDialog({ sourceUrl, initialCrop, onApply, onClose }) {
   const [error, setError] = useState("");
   const { isClosing, rootProps } = usePresenceContext();
 
+  // The parent passes a fresh callback each render. A render during an Escape's dispatch, which a
+  // key handler before this one can cause, would otherwise swap the listener mid-dispatch, and
+  // neither the removed nor the added one would see the key.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (isClosing) {
       return undefined;
     }
+    // Capture phase: focus can still be in the editor (after a right-click menu, or in WebKit,
+    // which does not focus a clicked menu item), whose own Escape handling would swallow the key.
     const handleKeyDown = (event) => {
       if (event.key === "Escape") {
-        onClose();
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isClosing, onClose]);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [isClosing]);
 
   const startResize = useCallback((event, handle) => {
     const point = getImagePoint(event, imageRef.current);

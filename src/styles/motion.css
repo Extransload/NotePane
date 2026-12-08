@@ -414,6 +414,14 @@ body.is-exporting .color-panel {
   scale: var(--notepane-motion-press-scale);
 }
 
+/* The press is the button's, not its icon's. WebKit ends a press once the pointer comes over a new
+   element, and a shrinking icon brings one of its own shapes under a resting pointer (the cog's
+   centre ring under a press on its middle), so an icon takes no pointer and the button stays
+   the element under it. */
+button svg {
+  pointer-events: none;
+}
+
 /* Menu items and list rows that had no transition ease their hover background. */
 .notepane-context-menu button,
 .export-format-menu button,
