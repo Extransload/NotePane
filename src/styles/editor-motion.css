@@ -68,6 +68,14 @@ div[style*="opacity: 0"]:has(> .bn-table-handle-menu) {
   animation: none;
 }
 
+/* A block that changes type, such as `### ` making a heading, takes its new size at once, as in
+   Notion. BlockNote eases the font size over 0.2s while the heading's spacing and line height
+   change at once, so the line first shrank, then grew, and every frame laid out the whole note
+   again, which WebKit could not do in time. */
+.bn-editor .bn-block-content {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   div:has(> .bn-suggestion-menu)[style*="pointer-events: none"],
   div:has(> .bn-formatting-toolbar)[style*="pointer-events: none"],
