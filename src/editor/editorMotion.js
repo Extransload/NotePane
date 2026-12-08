@@ -1,6 +1,7 @@
 import { createExtension } from "@blocknote/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { AttrStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 
 // Motion inside the editor content: toggles opening and closing, blocks the user creates rising in,
 // moved blocks settling into place, and a checklist box popping as it is ticked. Durations and easing are the tokens of
@@ -407,6 +408,215 @@ function createCheckPopView(view) {
   };
 }
 
+// A block that changes type or heading level (`### `, the slash menu, Turn into, an undo) morphs
+// into its new size: its text starts from its old size and place and settles at the new one, and
+// the blocks it pushes aside glide (FLIP). Only transforms animate, so the note is laid out once,
+// not every frame (src/styles/editor-motion.css stops BlockNote's own font-size transition). The
+// sizes and places are read in filterTransaction, before the view draws the change, and only for
+// a transaction that does change a block's type or level.
+const BLOCK_MORPH_ANIMATION_ID = "notepane-block-morph";
+const BLOCK_MORPH_HOLD_ID = "notepane-block-morph-hold";
+// More blocks than this changing at once is a whole note changing (an import, a restore).
+const MAX_MORPHING_BLOCKS = 12;
+
+function canChangeBlockType(step) {
+  if (step instanceof ReplaceAroundStep || step instanceof AttrStep) {
+    return true;
+  }
+  let changesContent = false;
+  step.slice?.content.descendants((node) => {
+    changesContent ||= node.type.spec.group === "blockContent";
+    return !changesContent;
+  });
+  return changesContent;
+}
+
+// The ids of the blocks a transaction's type-changing steps touch, read in the document before it.
+function touchedBlockIds(transaction) {
+  const ids = new Set();
+  transaction.steps.forEach((step, index) => {
+    if (!canChangeBlockType(step)) {
+      return;
+    }
+    const toBefore = transaction.mapping.slice(0, index).invert();
+    const size = transaction.before.content.size;
+    const clamp = (pos) => Math.min(size, Math.max(0, pos));
+    const collect = (from, to) => {
+      const start = clamp(toBefore.map(from, -1));
+      transaction.before.nodesBetween(start, Math.max(start, clamp(toBefore.map(to, 1))), (node) => {
+        if (node.type.name === "blockContainer" && node.attrs.id) {
+          ids.add(node.attrs.id);
+        }
+        return ids.size <= MAX_MORPHING_BLOCKS;
+      });
+    };
+    if (step instanceof AttrStep) {
+      collect(step.pos, step.pos + 1);
+    } else {
+      step.getMap().forEach((from, to) => collect(from, to));
+    }
+  });
+  return ids;
+}
+
+// Each wanted block's content type and heading level, by block id.
+function contentKinds(doc, ids) {
+  const kinds = new Map();
+  doc.descendants((node) => {
+    if (node.type.name === "blockContainer" && ids.has(node.attrs.id)) {
+      const content = node.firstChild;
+      kinds.set(node.attrs.id, `${content?.type.name}:${content?.attrs.level ?? ""}`);
+    }
+    return node.type.spec.group !== "blockContent";
+  });
+  return kinds;
+}
+
+function morphingBlockIds(transaction) {
+  const touched = touchedBlockIds(transaction);
+  if (!touched.size || touched.size > MAX_MORPHING_BLOCKS) {
+    return [];
+  }
+  const before = contentKinds(transaction.before, touched);
+  const after = contentKinds(transaction.doc, touched);
+  return [...touched].filter((id) => before.has(id) && after.has(id) && before.get(id) !== after.get(id));
+}
+
+function blockTextOf(view, blockId) {
+  const block = view.dom.querySelector(`.bn-block-outer[data-id="${CSS.escape(blockId)}"]`);
+  const text = block?.querySelector(":scope > .bn-block > .bn-block-content > .bn-inline-content");
+  return block && text ? { block, text } : null;
+}
+
+// The text's size and its place inside its block, which moves on its own (settleMovedBlocks).
+function readBlockText(view, blockId) {
+  const found = blockTextOf(view, blockId);
+  if (!found) {
+    return null;
+  }
+  const blockRect = found.block.getBoundingClientRect();
+  const textRect = found.text.getBoundingClientRect();
+  return {
+    text: found.text,
+    x: textRect.left - blockRect.left,
+    y: textRect.top - blockRect.top,
+    fontSize: Number.parseFloat(getComputedStyle(found.text).fontSize),
+  };
+}
+
+// Where each changed block's text starts: its old size and place, as a transform from where it
+// is drawn now.
+function morphStarts(view, sources) {
+  return [...sources].flatMap(([blockId, source]) => {
+    const target = readBlockText(view, blockId);
+    if (!target || !(source.fontSize > 0) || !(target.fontSize > 0)) {
+      return [];
+    }
+    const scale = source.fontSize / target.fontSize;
+    const dx = source.x - target.x;
+    const dy = source.y - target.y;
+    if (Math.abs(scale - 1) < 0.01 && Math.abs(dx) < 1 && Math.abs(dy) < 1) {
+      return [];
+    }
+    return [{
+      text: target.text,
+      start: { transformOrigin: "0 0", transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+    }];
+  });
+}
+
+// While BlockNote still draws a changed block at its old size, its text stays where it was.
+function holdChangedBlocks(view, sources) {
+  for (const { text, start } of morphStarts(view, sources)) {
+    text.animate([start, start], { id: BLOCK_MORPH_HOLD_ID, duration: Infinity });
+  }
+}
+
+function releaseChangedBlocks(view, sources) {
+  for (const blockId of sources.keys()) {
+    for (const animation of blockTextOf(view, blockId)?.text.getAnimations() ?? []) {
+      if (animation.id === BLOCK_MORPH_HOLD_ID) {
+        animation.cancel();
+      }
+    }
+  }
+}
+
+function morphChangedBlocks(view, sources, positionsBefore) {
+  releaseChangedBlocks(view, sources);
+  // Read at rest, before the moved blocks start from their old offsets.
+  const starts = morphStarts(view, sources);
+  settleMovedBlocks(view, positionsBefore);
+  const timing = motionTiming(view.dom, "--notepane-motion-block-move-duration");
+  for (const { text, start } of starts) {
+    text.animate([start, { transformOrigin: "0 0", transform: "none" }], {
+      id: BLOCK_MORPH_ANIMATION_ID,
+      ...timing,
+    });
+  }
+}
+
+function createBlockMorphPlugin() {
+  let editorView = null;
+  let pending = null;
+  return new Plugin({
+    key: new PluginKey("notepane-block-morph-motion"),
+    filterTransaction(transaction) {
+      if (!pending && editorView && transaction.docChanged && isEditorMotionAllowed(editorView.dom)) {
+        const ids = morphingBlockIds(transaction);
+        if (ids.length) {
+          const sources = new Map();
+          for (const id of ids) {
+            const source = readBlockText(editorView, id);
+            if (source) {
+              sources.set(id, source);
+            }
+          }
+          pending = sources.size ? { sources, positions: readBlockPositions(editorView) } : null;
+        }
+      }
+      return true;
+    },
+    view(view) {
+      editorView = view;
+      return {
+        // BlockNote draws a changed block at its old size for one more transaction (its
+        // previous-type decoration, data-prev-type, cleared in a timeout) so its own transition
+        // has a start. The morph starts once that is gone and the block is at its new size. Any
+        // other change to the note in between drops it.
+        update(updatedView, previousState) {
+          if (!pending) {
+            return;
+          }
+          if (updatedView.state.doc !== previousState.doc) {
+            if (pending.drawn) {
+              releaseChangedBlocks(updatedView, pending.sources);
+              pending = null;
+              return;
+            }
+            pending.drawn = true;
+          }
+          if (!pending.drawn) {
+            return;
+          }
+          if ([...pending.sources.keys()].some((id) => blockTextOf(updatedView, id)
+            ?.block.hasAttribute("data-prev-type"))) {
+            holdChangedBlocks(updatedView, pending.sources);
+            return;
+          }
+          const { sources, positions } = pending;
+          pending = null;
+          morphChangedBlocks(updatedView, sources, positions);
+        },
+        destroy() {
+          editorView = null;
+          pending = null;
+        },
+      };
+    },
+  });
+}
+
 // Each editor gets its own plugins: a plugin's view state belongs to one editor view.
 export const EditorMotion = createExtension(() => ({
   key: "notepane-editor-motion",
@@ -424,5 +634,6 @@ export const EditorMotion = createExtension(() => ({
       key: new PluginKey("notepane-check-pop-motion"),
       view: createCheckPopView,
     }),
+    createBlockMorphPlugin(),
   ],
 }))();
