@@ -1,6 +1,7 @@
 /* The smooth caret (src/editor/smoothCaret.js): a drawn caret in the theme's accent, readable on
    the window and panel, that glides to each new caret position as TablePeek's does. While it
-   shows, the editor surface carries data-smooth-caret and the native caret is transparent.
+   shows, the editor surface carries data-smooth-caret="shown" and the native caret is transparent;
+   while an IME composes, data-smooth-caret="composing" gives the native caret the accent instead.
 
    It glides over --notepane-motion-caret-duration on motion.css's ease-out, stays solid while it
    moves, and blinks once it has rested (the script adds .is-blinking). prefers-reduced-motion
@@ -43,8 +44,12 @@
 }
 
 @media screen {
-  body:not(.is-exporting) .sticky-editor-surface[data-smooth-caret] .bn-editor {
+  body:not(.is-exporting) .sticky-editor-surface[data-smooth-caret="shown"] .bn-editor {
     caret-color: transparent;
+  }
+
+  body:not(.is-exporting) .sticky-editor-surface[data-smooth-caret="composing"] .bn-editor {
+    caret-color: var(--notepane-focus-outline);
   }
 }
 

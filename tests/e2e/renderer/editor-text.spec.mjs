@@ -2520,6 +2520,7 @@ async function readSmoothCaret(page) {
     return {
       shown: Boolean(drawn),
       nativeCaretColor: getComputedStyle(editor).caretColor,
+      drawnCaretColor: caret ? getComputedStyle(caret).backgroundColor : null,
       transitionDuration: caret ? getComputedStyle(caret).transitionDuration : null,
       offset: drawn && native
         ? Math.max(
@@ -2546,6 +2547,14 @@ async function expectNativeCaret(page) {
   }).toEqual({ shown: false, nativeCaretTransparent: false });
 }
 
+// While an IME composes, the native caret shows in the drawn caret's colour.
+async function expectComposingCaret(page) {
+  await expect.poll(async () => {
+    const { shown, nativeCaretColor, drawnCaretColor } = await readSmoothCaret(page);
+    return { shown, sameColour: nativeCaretColor === drawnCaretColor };
+  }).toEqual({ shown: false, sameColour: true });
+}
+
 test("draws a smooth caret at the typed text, and gives the native caret back for a range or an IME composition", async ({ page }) => {
   await clickLastEmptyParagraph(page);
   await page.keyboard.type("Smooth caret");
@@ -2570,9 +2579,9 @@ test("draws a smooth caret at the typed text, and gives the native caret back fo
   // The compositions Chrome reports while a Korean IME types 한.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.imeSetComposition", { text: "ㅎ", selectionStart: 1, selectionEnd: 1 });
-  await expectNativeCaret(page);
+  await expectComposingCaret(page);
   await cdp.send("Input.imeSetComposition", { text: "하", selectionStart: 1, selectionEnd: 1 });
-  await expectNativeCaret(page);
+  await expectComposingCaret(page);
   await cdp.send("Input.insertText", { text: "한" });
   await expect(page.locator(".bn-editor").getByText("Smooth care한t")).toHaveCount(1);
   await expectSmoothCaretAtSelection(page);

@@ -1,9 +1,10 @@
 // The smooth caret: a drawn caret that glides to each new caret position, as TablePeek's
 // CodeMirror cursor does. The browser's own caret cannot be animated, so while the drawn one shows
-// the surface carries `data-smooth-caret`, which makes the native caret transparent
+// the surface carries `data-smooth-caret="shown"`, which makes the native caret transparent
 // (src/styles/caret.css). An attribute rather than a class, because React rewrites the surface's
-// className whenever it renders. Whenever the drawn caret is not shown, the attribute is gone and
-// the native caret is back.
+// className whenever it renders. Whenever the drawn caret is not shown, the native caret is back:
+// in the drawn caret's colour while an IME composes (`data-smooth-caret="composing"`), else in the
+// text's colour with no attribute.
 //
 // The caret is a child of the editor surface, the scroll container, so scrolling carries it. Its
 // place is the ProseMirror selection head (`coordsAtPos`, the rect the browser gives a collapsed
@@ -221,13 +222,18 @@ export function installSmoothCaret(editor, surface) {
     schedule();
   };
 
-  // The native caret comes back at once for the IME's composition.
+  // The native caret comes back at once for the IME's composition, in the drawn caret's colour
+  // (`data-smooth-caret="composing"`, src/styles/caret.css), so typing Korean keeps its colour.
   const startComposition = () => {
     composing = true;
     hide();
+    surface.dataset.smoothCaret = "composing";
   };
   const endComposition = () => {
     composing = false;
+    if (surface.dataset.smoothCaret === "composing") {
+      delete surface.dataset.smoothCaret;
+    }
     scheduleSnap();
   };
 
