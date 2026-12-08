@@ -192,10 +192,42 @@ function readDrawnColumnWidths(tableElement, table) {
       documentWidths.push(cell.attrs.colwidth?.[index] || 0);
     }
   });
-  return cols.map((col, index) => documentWidths[index] || Math.max(
+  const renderedWidths = measureRenderedColumnWidths(tableElement, map.width);
+  return renderedWidths.map((width, index) => documentWidths[index] || Math.max(
     MIN_AUTO_FIT_COLUMN_WIDTH,
-    Math.floor(col.getBoundingClientRect().width),
+    Math.floor(width),
   ));
+}
+
+// Each column's drawn width, read from its cells: WebKit gives a `<col>` no box, so its rect is
+// empty there. A column takes the width of a cell it alone holds, else its share of a cell
+// spanning it. Cells a row span carries down are skipped in the rows below.
+function measureRenderedColumnWidths(tableElement, columnCount) {
+  const widths = new Array(columnCount).fill(0);
+  const shares = new Array(columnCount).fill(0);
+  const carried = [];
+  [...tableElement.rows].forEach((row, rowIndex) => {
+    let column = 0;
+    for (const cell of row.cells) {
+      while (carried[rowIndex]?.has(column)) {
+        column += 1;
+      }
+      const colSpan = Math.max(1, cell.colSpan || 1);
+      const width = cell.getBoundingClientRect().width;
+      for (let offset = 0; offset < colSpan && column + offset < columnCount; offset += 1) {
+        if (colSpan === 1) {
+          widths[column] ||= width;
+        } else {
+          shares[column + offset] ||= width / colSpan;
+        }
+        for (let below = 1; below < Math.max(1, cell.rowSpan || 1); below += 1) {
+          (carried[rowIndex + below] ??= new Set()).add(column + offset);
+        }
+      }
+      column += colSpan;
+    }
+  });
+  return widths.map((width, index) => width || shares[index]);
 }
 
 // Notion's "Fit to width": scales every column by the same factor so the table is exactly as wide
@@ -213,8 +245,10 @@ export function fitTableToWidth(editor, blockId) {
     return false;
   }
 
-  const renderedWidths = [...tableElement.querySelectorAll(":scope > colgroup > col")]
-    .map((col) => col.getBoundingClientRect().width);
+  const renderedWidths = measureRenderedColumnWidths(
+    tableElement,
+    tableElement.querySelectorAll(":scope > colgroup > col").length,
+  );
   const renderedTotal = renderedWidths.reduce((total, width) => total + width, 0);
   const scrollerStyle = getComputedStyle(scroller);
   // The table's outer border adds to its columns' widths.
