@@ -69,13 +69,16 @@ function createMantineTheme() {
 
 // BlockNoteView uses a Mantine provider of its own only when there is none above it. This one has
 // the same settings (no CSS variables on the document root, no root colour scheme attribute) plus
-// the menu transition.
+// the menu transition. It leaves out Mantine's global classes, the `hiddenFrom`/`visibleFrom`
+// breakpoint rules nothing here uses: React 19 rewrites that <style> on every render of the
+// provider, which is every keystroke, and WebKit then rebuilds the rules of every stylesheet.
 export function NotePaneMantineProvider({ children }) {
   const theme = useMemo(createMantineTheme, []);
   useEffect(() => observeClosingFloatingUI(document.body), []);
   return createElement(MantineProvider, {
     theme,
     withCssVariables: false,
+    withGlobalClasses: false,
     getRootElement: () => undefined,
   }, children);
 }
