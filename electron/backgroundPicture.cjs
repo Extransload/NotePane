@@ -149,6 +149,7 @@ function downscaleStoredBackgrounds(store, nativeImage, limit) {
 
 module.exports = {
   backgroundLongEdgeLimit,
+  readJpegOrientation,
   downscaleBackground,
   downscaleStoredBackgrounds,
   fitBackgroundSize,

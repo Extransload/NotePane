@@ -38,6 +38,7 @@ const {
 } = require("./windowTheme.cjs");
 const { readAssetFromUrl } = require("./assetSources.cjs");
 const { backgroundLongEdgeLimit, downscaleBackground, downscaleStoredBackgrounds } = require("./backgroundPicture.cjs");
+const { readAssetPreview, readAssetRequest } = require("./assetPreviews.cjs");
 const { isWebUrl, writeOpenableCopy } = require("./assetOpen.cjs");
 const {
   buildFrontMatter,
@@ -2725,13 +2726,20 @@ app.whenReady().then(() => {
   protocol.handle("notepane-asset", (request) => {
     // AssetStore.read only accepts content-address names, so a request can
     // never reach a file outside the assets directory.
-    const asset = store.assets.read(request.url);
-    if (!asset) {
+    const { url, original } = readAssetRequest(request.url);
+    const filePath = store.assets.filePathFor(url);
+    if (!filePath || !fs.existsSync(filePath)) {
       return new Response(null, { status: 404 });
     }
-    return new Response(asset.buffer, {
+    // A background picture is already the size of the largest display.
+    const background = store.getEditorPreferences().look?.background;
+    const isBackground = url === background?.picture || background?.pictures?.includes(url);
+    const mimeType = store.assets.mimeTypeFor(url);
+    const sent = (!original && !isBackground && readAssetPreview(filePath, mimeType, nativeImage)) ||
+      store.assets.read(url);
+    return new Response(sent.buffer, {
       headers: {
-        "content-type": asset.mimeType,
+        "content-type": sent.mimeType,
         "access-control-allow-origin": "*",
         "cache-control": "max-age=31536000, immutable",
       },

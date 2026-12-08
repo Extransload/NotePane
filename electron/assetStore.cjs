@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { createHash } = require("crypto");
 const { writeFileAtomic } = require("./atomicWrite.cjs");
+const { collectPreviewGarbage } = require("./assetPreviews.cjs");
 
 // Uploaded media lives in content-addressed files instead of base64 data URLs
 // inside note JSON. Notes reference a file as
@@ -66,15 +67,19 @@ class AssetStore {
     return parsed ? path.join(this.directory, `${parsed.hash}.${parsed.extension}`) : null;
   }
 
-  read(url) {
+  mimeTypeFor(url) {
     const parsed = parseAssetUrl(url);
+    return parsed ? MIME_BY_EXTENSION[parsed.extension] ?? "application/octet-stream" : null;
+  }
+
+  read(url) {
     const filePath = this.filePathFor(url);
     if (!filePath || !fs.existsSync(filePath)) {
       return null;
     }
     return {
       buffer: fs.readFileSync(filePath),
-      mimeType: MIME_BY_EXTENSION[parsed.extension] ?? "application/octet-stream",
+      mimeType: this.mimeTypeFor(url),
     };
   }
 
@@ -107,6 +112,7 @@ class AssetStore {
         fs.unlinkSync(path.join(this.directory, fileName));
       }
     }
+    collectPreviewGarbage(this.directory);
   }
 }
 

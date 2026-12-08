@@ -12,6 +12,7 @@ import {
   getImagePoint,
   moveCrop,
   normalizeCrop,
+  originalImageUrl,
   resizeCrop,
 } from "../editor/images.js";
 import {
@@ -118,7 +119,7 @@ export function CropDialog({ sourceUrl, initialCrop, onApply, onClose }) {
           >
             <img
               ref={imageRef}
-              src={sourceUrl}
+              src={originalImageUrl(sourceUrl)}
               crossOrigin="anonymous"
               alt=""
               draggable={false}
