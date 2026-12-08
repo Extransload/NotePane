@@ -118,6 +118,7 @@ Renderer code is grouped by what it owns. Start here rather than reading `src/ma
 | Flushing pending saves on unmount or when main asks | `src/hooks/usePendingSaveFlush.js` |
 | Keys handled on the editor surface | `src/hooks/useEditorSurfaceShortcuts.js` |
 | Toggle keys (`> ` and Space, Enter, Backspace on a toggle title), the caret moving to a toggle's title when its chevron closes it over the caret, Backspace joining the line below a closed toggle to its title, Delete at a closed toggle's title end joining the block after it | `src/editor/toggleKeyboard.js` |
+| Enter right after a Korean (Hangul) composition starting a new line at once in WebKit, where ProseMirror otherwise drops the first key after a composition for Japanese and Chinese candidate confirmation | `src/editor/hangulEnter.js` |
 | Window, session and tab-mode keyboard commands | `src/hooks/useKeyboardCommands.js` |
 | Session tab rename, duplicate, open as sticky, move to Trash, and closing the current tab | `src/hooks/useSessionTabActions.js` |
 | The session tab menu (with its one-click tab colours), the media menu (its Caption and Rename... fields) and the export format menu, placed at their anchor and clamped to the window | `src/ui/menus.jsx` |

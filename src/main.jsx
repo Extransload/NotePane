@@ -124,6 +124,7 @@ import {
   SelectionDismissed,
 } from "./editor/tableFocus.js";
 import { MarkdownShortcutUndo } from "./editor/markdownShortcuts.js";
+import { HangulCompositionEnter } from "./editor/hangulEnter.js";
 import { EditorMotion } from "./editor/editorMotion.js";
 import { MediaDrag } from "./editor/mediaDrag.js";
 import { ListMarkers } from "./editor/listMarkers.js";
@@ -742,6 +743,8 @@ function StickyEditor({
       ListMarkers,
       TextLists,
       SelectionDismissed,
+      // Last, so every other keydown handler sees the Enter it takes.
+      HangulCompositionEnter,
     ],
     initialContent: initialEditorContent,
     tabBehavior: "prefer-indent",
