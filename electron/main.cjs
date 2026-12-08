@@ -37,6 +37,7 @@ const {
   resolveWindowBackgroundColor,
 } = require("./windowTheme.cjs");
 const { readAssetFromUrl } = require("./assetSources.cjs");
+const { backgroundLongEdgeLimit, downscaleBackground, downscaleStoredBackgrounds } = require("./backgroundPicture.cjs");
 const { isWebUrl, writeOpenableCopy } = require("./assetOpen.cjs");
 const {
   buildFrontMatter,
@@ -2223,7 +2224,13 @@ function installIpcHandlers() {
     if (fs.statSync(filePath).size > MAX_BACKGROUND_FILE_SIZE) {
       throw new Error("This picture is larger than the 32 MB background limit.");
     }
-    return store.assets.put(fs.readFileSync(filePath), mimeType);
+    const fitted = downscaleBackground(
+      nativeImage,
+      fs.readFileSync(filePath),
+      mimeType,
+      backgroundLongEdgeLimit(screen.getAllDisplays()),
+    );
+    return store.assets.put(fitted.buffer, fitted.mimeType);
   });
 
   ipcMain.handle("assets:save-url", async (event, payload) => {
@@ -2732,6 +2739,8 @@ app.whenReady().then(() => {
   });
   installIpcHandlers();
   buildMenu();
+  // Before any window opens, so none loads a picture larger than the displays.
+  downscaleStoredBackgrounds(store, nativeImage, backgroundLongEdgeLimit(screen.getAllDisplays()));
 
   if (store.listNotes().length === 0) {
     store.createNote(nextWindowBounds());
