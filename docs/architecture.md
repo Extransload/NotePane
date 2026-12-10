@@ -6,17 +6,18 @@
 - React for the renderer
 - BlockNote for the editor
 - Vite for renderer build
-- Local JSON file for persistence
+- Local JSON files for persistence: one per note and per folder, device settings apart
 
 ## Runtime split
 
 | Layer | Responsibility |
 | --- | --- |
 | `electron/main.cjs` | app lifecycle, tab/sticky window orchestration, native menu, note/session create/activate/delete IPC, export/download IPC |
-| `electron/store.cjs` | local JSON persistence |
+| `electron/store.cjs` | local JSON persistence behind the `StickyStore` API: the whole workspace in memory, each operation writing only the files it changed (see Storage layout) |
 | `electron/assetStore.cjs` | content-addressed media files under `userData/assets`, served as `notepane-asset://local/<sha256>.<ext>` |
 | `electron/assetPreviews.cjs` | what `notepane-asset://` sends for a picture wider than the editor shows (2400 device px): a copy that wide, made once under `assets/previews` and deleted with its asset, so a large photo does not fill the renderer and GPU; `?original` (`originalImageUrl`, used by cropping) and the Look's background pictures get the file itself |
-| `electron/sync/merge.cjs`, `electron/sync/noteFile.cjs` | device sync's merge engine, not wired to anything yet (design: `docs/superpowers/specs/2026-12-02-remote-sync-design.md` 5.1, 5.2): version vectors, heads, this device's plan for a note, who merges, the block-level three-way merge with its checks (a failed merge leaves the later version as a version note), and a note version's hash; pure functions, tested by `tests/unit/syncMerge.test.cjs` |
+| `electron/sync/merge.cjs`, `electron/sync/noteFile.cjs` | device sync's merge engine (design: `docs/superpowers/specs/2026-12-02-remote-sync-design.md` 5.1, 5.2): version vectors, heads, this device's plan for a note, who merges, the block-level three-way merge with its checks (a failed merge leaves the later version as a version note), and a note version's hash; block IDs from a note ID and position (`assignBlockIds`, twin `src/model/blockIds.js`). Pure functions, tested by `tests/unit/syncMerge.test.cjs`; only `mergeNote` is wired so far, to take in an older version's edits to `notes.json` |
+| `electron/sync/workspace.cjs`, `electron/sync/orderKey.cjs` | the storage layout device sync needs (design 3장, 4장 1단계, 8.2): file names, note and folder files with their `hash`/`vv`/`writtenBy`, replacing a directory in one rename, the `notes.json` copy for older versions and the merge of what an older version changed in it (`mergeOlderAppEdits`); order keys (`keyBetween`, `rekeyInOrder`), so moving one note or folder rewrites only it; tested by `tests/unit/syncWorkspace.test.cjs` |
 | `electron/assetOpen.cjs` | Open from the media menu: a web address goes to the browser, anything else opens as a copy named after its block in the temp folder, limited to media files so a note cannot launch a program (`assets:open`; `assets:reveal` shows a linked local file in Finder) |
 | `electron/bookmarkMetadata.cjs` | the `bookmarks:fetch-metadata` IPC behind a bookmark card: reads a public http(s) page's title, description, site name and preview image, refusing other schemes and loopback, private and link-local addresses (redirects included), within 5 s and 1 MB |
 | `electron/preload.cjs` | safe renderer bridge |
@@ -37,7 +38,7 @@ Renderer code is grouped by what it owns. Start here rather than reading `src/ma
 | --- | --- | --- |
 | `src/` | entry point and shared constants | `main.jsx`, `constants.js` |
 | `src/editor/` | editor engine and editor behaviour, independent of React state | `schema.jsx`, `callout.jsx`, `calloutIconPicker.jsx`, `columns.jsx`, `bookmark.jsx`, `divider.jsx`, `math.jsx`, `selection.js`, `blockSelection.js`, `blockSelectionRules.js`, `blockDragSelection.js`, `blocks.js`, `clipboard.js`, `paste.js`, `tableFocus.js`, `images.js` |
-| `src/model/` | normalising and deriving stored data | `notes.js`, `preferences.js`, `keyboardShortcuts.js` |
+| `src/model/` | normalising and deriving stored data | `notes.js`, `preferences.js`, `keyboardShortcuts.js`, `blockIds.js` |
 | `src/style/` | themes, theme tokens, tone matching, colour maths and computed inline styles | `themes.js`, `themeTokens.js`, `toneMatch.js`, `applyTheme.js`, `themeStyles.js`, `colorMath.js` |
 | `src/ui/` | presentational React components | `icons.jsx`, `controls.jsx`, `preferencesWindow.jsx`, `CropDialog.jsx` |
 | `src/hooks/` | stateful behaviour lifted out of `App` and `StickyEditor` | `useSessionList.js`, `useOverlayState.js`, `useNoteAppearance.js`, `useSessionTabActions.js`, `useNotePersistence.js`, `useEditorSurfaceShortcuts.js` |
@@ -171,35 +172,83 @@ bundle. The colour migration is finished, so neither check keeps a known-debt li
 
 The renderer owns editor behavior. The desktop shell does not override BlockNote keyboard or mouse behavior.
 
+## Storage layout
+
+```text
+userData/
+  local/device.json          this device: deviceId (random UUID), deviceName (os.hostname()), splitDone (the
+                             split marker), appTheme, layoutMode, tabsWindow, editorPreferences, collapsedFolderIds
+  local/windows.json         { windows: { noteId: { bounds, alwaysOnTop, closed? } } }: each note's sticky window
+  local/compat-base.json     what notes.json held when this version last wrote it
+  workspace/notes/<id>.json  one note: format, schema, id, hash, vv, writtenBy, then its fields with `order`
+  workspace/folders/<id>.json one folder: format, id, hash, vv, writtenBy, name, parentId, order
+  note-history.json, assets/ as before
+  notes.json                 the copy for older versions (writtenByNewApp: true)
+  notes.pre-split-<time>.json the notes.json the split read, kept
+```
+
+- `StickyStore` keeps the old in-memory `state` (settings, notes, folders). A note in memory also has its window
+  state (`bounds`, `alwaysOnTop`) and `sortOrder`, its rank by `order` (a fractional order key) that the renderer and
+  `notes.json` sort by; none of the three is in the note file. A folder's `collapsed` is in `device.json`.
+- A file is named by its ID when the ID is lower-case letters, digits and hyphens (every UUID), otherwise `_` and the
+  ID's SHA-256 (`itemFileName`); the ID is always read from inside the file.
+- Every block of a note the main process creates or takes in (templates, the split, an older version's new notes) has
+  an ID made from the note ID and its position (`assignBlockIds` in `electron/sync/noteFile.cjs`, twin
+  `src/model/blockIds.js`); the editor gives Markdown-only notes' converted blocks the same IDs.
+- `hash` is `noteHash` of the file (3.1); `vv` is `{ deviceId: 1 }` while a note has no sync base (every note until
+  sync exists); `writtenBy` is the device that wrote the current content. A note file keeps fields this version does
+  not know (`normalizeNote` with `keepUnknownFields`); `notes.json` and backups keep only known ones, as before.
+- First start after the update (no marker, no `workspace/`): `notes.pre-split-<time>.json` is kept (once, byte for
+  byte), the workspace is built in `workspace.next` and renamed into place (`replaceDirectory`; a crash leaves the old
+  state or the complete new one, `recoverDirectorySwap`), `windows.json` and the marker follow. A `workspace/` without
+  the marker (only `local/` lost) is kept and only the marker and settings are written again, from `notes.json`.
+- Marker but no readable `workspace/notes`: recovery. The store reads and writes nothing and main asks
+  (`recoverMissingWorkspace`) whether to rebuild from `notes.json` or `notes.pre-split-*`, or quit; rebuilding moves an
+  unreadable workspace aside and keeps the `notes.json` it replaces as `notes.pre-recovery-<time>.json`. With no copy
+  at all the app starts empty and reports it.
+- `notes.json` is written in the 0.5.19 form (`version` 12, numeric `sortOrder`, window state on each note) with
+  `writtenByNewApp: true`, then `compat-base.json` with the same content: at startup when anything changed, once a
+  minute when anything changed (`writeCompatCopy` in main) and on quit. A `notes.json` without the marker at startup
+  was saved by an older version: `mergeOlderAppEdits` compares base, workspace and that file on the fields the older
+  version knows, note by note (`mergeNote` of `electron/sync/merge.cjs`), and only adds: a note the older version
+  removed stays, a new one is added, a note both changed beyond merging keeps this version's content and the older
+  one becomes a note of its own, "<title> (older NotePane)", right after it. An older version's reorder, settings,
+  folder names and window state are taken in when only it changed them.
+- A sticky window closed by hand is `closed` in `windows.json`, so a restart in the sticky layout leaves it closed;
+  entering the sticky layout, Show All NotePanes, opening the note or a backup import clears it.
+
 ## Persistence flow
 
 1. BlockNote emits `onChange`.
 2. Renderer serializes `editor.document` to `blocksJSON`.
 3. Renderer also stores a lossy markdown fallback.
 4. IPC sends the payload to Electron main.
-5. `StickyStore` writes `notes.json` atomically (`electron/atomicWrite.cjs`): the temporary file is fsynced before
-   the rename, and a rename blocked by a briefly locked file (EPERM/EBUSY/EACCES) is retried with a short backoff.
+5. `StickyStore` writes that note's file, `workspace/notes/<id>.json`, atomically (`electron/atomicWrite.cjs`): the
+   temporary file is fsynced before the rename, and a rename blocked by a briefly locked file (EPERM/EBUSY/EACCES)
+   is retried with a short backoff. Window bounds and pins write `local/windows.json`, settings `local/device.json`.
 
 Before main destroys windows (the Windows layout switch) or reads or replaces the workspace (backup export and
 import), it sends `notes:flush-requested` to every note window and waits, up to 1.5 s per window, for
-`notes:flush-done` after the renderer has written its debounced content and appearance edits.
+`notes:flush-done` after the renderer has written its debounced content and appearance edits. A backup import
+builds the new workspace beside the old one and swaps it in with one rename.
 
 Uploaded media never stays in note JSON. Upload and crop store bytes through the `assets:store` IPC and insert a
 `notepane-asset://local/<sha256>.<ext>` URL. Any base64 data URL that still reaches the store (pasted HTML, Markdown
 import, backup restore) is moved into an asset file on save. On startup the store migrates inline images left in
-`notes.json` and `note-history.json` (keeping `*.pre-assets-<timestamp>.json` copies), then deletes asset files that
-no note, trashed note or history version references. It skips both steps when a store file failed to load. Workspace
+the note files and `note-history.json` (keeping `notes.pre-assets-<timestamp>.json`, in the `notes.json` form, and
+`note-history.pre-assets-<timestamp>.json`), then deletes asset files that no note file, trashed note, history
+version or setting references. It skips both steps when a store file failed to load. Workspace
 backups and Markdown export inline the assets again, so those files stay self-contained. The browser preview has no
 asset store and keeps data URLs.
 
 Appearance changes use a separate IPC path and persist the note title, optional sidebar tab accent color/opacity, and
-per-note editor typography in the matching local JSON note record. The app theme is app-wide state and is persisted
-separately at the root of `notes.json` as `appTheme`, `{ themeId, mode }`. `appTheme.themeId` names the selected
-theme; `mode` is always that theme's scheme (`light` or `dark`), written so an older build reading the file, or
+per-note editor typography in the note's file. The app theme is app-wide state and is persisted
+in `local/device.json` as `appTheme`, `{ themeId, mode }`. `appTheme.themeId` names the selected
+theme; `mode` is always that theme's scheme (`light` or `dark`), written so an older build reading `notes.json`, or
 restoring a backup, still gets a matching light or dark theme. On reading, a known `themeId` wins; otherwise
 `mode: "dark"` gives NotePane Dark and anything else NotePane Light, so an unknown id from a newer build or a
 hand-edited file falls back by `mode`. Backups go through the same normalisation and keep format version 1. Layout
-mode is also app-wide and is stored as root `layoutMode`.
+mode is also app-wide and is stored as `layoutMode` in `local/device.json`.
 
 The renderer keeps a built-in font list for browser preview mode. In Electron, the preload bridge exposes `fonts:list`;
 the main process reads macOS installed font families through `system_profiler SPFontsDataType`, caches the result, and
@@ -210,7 +259,7 @@ trimmed name of at most 120 characters without quotes, `;`, braces, backslashes 
 `getLookStyles` writes it as `"<name>"` (code adds `ui-monospace, monospace`; look.css puts the text font after a
 heading font). `getLookFontOptions` builds both menus from the presets and the installed families.
 
-Editor defaults are app-wide preferences stored at `editorPreferences` in `notes.json`. New sessions copy those defaults
+Editor defaults are app-wide preferences stored at `editorPreferences` in `local/device.json`. New sessions copy those defaults
 into their own per-note typography fields at creation time; changing defaults does not mutate existing sessions.
 The app font family is also stored there and applies immediately to interface text in every open window. There is no
 font size setting: as in Notion, text size follows the app zoom (`appZoom`), which the main process applies as page
@@ -235,9 +284,10 @@ The app supports two layout modes.
 - Minimum size: `640 x 500`
 - `alwaysOnTop` defaults to `false`
 - transparent window background for native note transparency
-- Bounds are saved on move/resize/close
-- The tabs window keeps its own always-on-top flag and bounds at `tabsWindow` in `notes.json`; sticky windows keep
-  theirs per note, so pinning or resizing one never carries over to the other
+- Bounds are saved on move/resize/close, in `local/windows.json`; window state is this device's and is not an edit
+  of the note, so it leaves the note's file and `updatedAt` alone
+- The tabs window keeps its own always-on-top flag and bounds at `tabsWindow` in `local/device.json`; sticky windows
+  keep theirs per note in `local/windows.json`, so pinning or resizing one never carries over to the other
 - Tab session mode keeps every session in one primary tabs window
 - Sticky mode opens every session as its own compact sticky-note window when entering the mode
 - Sticky mode arranges note windows in a small grid using the current primary display work area
@@ -265,7 +315,9 @@ The app supports two layout modes.
     quit has asked every window to close is never asked, and keeps the app running
   - Mid-switch the old and new windows are open together, so the window count can already read its final value;
     the Electron tests wait for every window to show the new layout (`expectLayoutSwitchEnded`)
-- Closing an individual sticky window records it as manually closed and does not immediately recreate it
+- Closing an individual sticky window records it as manually closed (`closed` in `local/windows.json`, kept across
+  restarts) and does not immediately recreate it; a sticky layout that would open with every window closed opens
+  them all
 - Show All NotePanes clears manually closed sticky windows and opens every note window again
 - `Command/Ctrl + T` creates a new sidebar session tab; `Command/Ctrl + N` remains available for new note/session
 - The dashed `+` directly under the last sidebar session tab creates a new note/session in the current tabs window

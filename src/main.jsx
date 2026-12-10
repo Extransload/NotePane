@@ -172,6 +172,7 @@ import {
   normalizeTitle,
   parseBlocksJSON,
 } from "./model/notes.js";
+import { assignBlockIds } from "./model/blockIds.js";
 import {
   getEditorFontFamilyCss,
   getEditorFontFamilyOptions,
@@ -1075,28 +1076,31 @@ function StickyEditor({
     };
   }, [closeOverlay]);
 
+  // A note stored as Markdown only (from an old version) becomes blocks here. The blocks get IDs
+  // from the note ID and their position (design 4장 1단계-5), as the main process gives template
+  // blocks, so every device that converts the same note gets the same block IDs.
   useEffect(() => {
     if (parsedStoredBlocks || !note.markdown?.trim()) {
       return;
     }
 
     try {
-      const blocks = editor.tryParseMarkdownToBlocks(note.markdown);
+      const blocks = assignBlockIds(note.id, editor.tryParseMarkdownToBlocks(note.markdown), { replace: true });
       if (blocks.length > 0) {
         editor.replaceBlocks(editor.document, blocks);
         setTableOfContentsEntries(extractTableOfContentsEntries(blocks));
       }
     } catch {
-      const fallbackBlocks = [
+      const fallbackBlocks = assignBlockIds(note.id, [
         {
           type: "paragraph",
           content: note.markdown,
         },
-      ];
+      ]);
       editor.replaceBlocks(editor.document, fallbackBlocks);
       setTableOfContentsEntries(extractTableOfContentsEntries(fallbackBlocks));
     }
-  }, [editor, note.markdown, parsedStoredBlocks]);
+  }, [editor, note.id, note.markdown, parsedStoredBlocks]);
 
   const saveFailureShownRef = useRef(false);
   // Shown in the tabs header. A "saved" report only counts after a write it followed: a save

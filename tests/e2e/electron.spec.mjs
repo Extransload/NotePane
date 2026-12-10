@@ -2,6 +2,8 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readStoredState, updateStoredDevice } from "./support/stored-state.mjs";
+import { deterministicBlockId } from "../../src/model/blockIds.js";
 
 // Theme palettes, from the file the app reads them from.
 const THEMES = JSON.parse(fs.readFileSync(path.join(process.cwd(), "electron", "themes.json"), "utf8"));
@@ -160,7 +162,7 @@ test("Electron app opens a sticky window and persists editor content", async () 
     await expect.poll(() => fs.existsSync(allNotesPath), { timeout: 20_000 }).toBe(true);
     expect(fs.readFileSync(allNotesPath, "utf8")).toMatch(/^---\ntitle: "Project note"/);
 
-    const persistedState = JSON.parse(fs.readFileSync(notesPath, "utf8"));
+    const persistedState = readStoredState(userDataDirectory);
     const notes = persistedState.notes;
     expect(notes).toHaveLength(1);
     expect(persistedState.appTheme).toEqual({ themeId: "notepane-dark", mode: "dark" });
@@ -344,9 +346,7 @@ test("Cmd/Ctrl+= zooms every window, and the zoom persists", async () => {
     const scaleFactor = await electronApp.evaluate(({ screen }) => screen.getPrimaryDisplay().scaleFactor);
     return Math.round((await page.evaluate(() => window.devicePixelRatio)) / scaleFactor * 100);
   };
-  const readStoredZoom = () => JSON.parse(fs.readFileSync(
-    path.join(userDataDirectory, "notes.json"), "utf8",
-  )).editorPreferences.appZoom;
+  const readStoredZoom = () => readStoredState(userDataDirectory).editorPreferences.appZoom;
   const expectWindowButtonsAt = async (electronApp, y) => {
     if (process.platform === "darwin") {
       await expect.poll(() => getAllWindowButtonPositions(electronApp))
@@ -436,10 +436,10 @@ test("Electron plays the launch intro once per launch, unless it is turned off",
     await electronApp.close();
   }
 
-  const notesPath = path.join(userDataDirectory, "notes.json");
-  const stored = JSON.parse(fs.readFileSync(notesPath, "utf8"));
-  stored.editorPreferences = { ...stored.editorPreferences, launchIntro: false };
-  fs.writeFileSync(notesPath, JSON.stringify(stored), "utf8");
+  updateStoredDevice(userDataDirectory, (device) => ({
+    ...device,
+    editorPreferences: { ...device.editorPreferences, launchIntro: false },
+  }));
   electronApp = await launchApp(userDataDirectory, undefined, introEnvironment);
   try {
     const tabsPage = await electronApp.firstWindow();
@@ -708,9 +708,7 @@ test("Electron exports and imports a complete portable workspace backup", async 
     await expect(restoredPage.getByTestId("sticky-editor-surface"))
       .toContainText("Imported snapshot body");
 
-    const restoredState = JSON.parse(
-      fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-    );
+    const restoredState = readStoredState(userDataDirectory);
     // The backup holds an older build's { mode } only; it restores the matching NotePane theme.
     expect(restoredState.appTheme).toEqual({ themeId: "notepane-dark", mode: "dark" });
     expect(restoredState.notes.map((note) => note.id))
@@ -760,9 +758,7 @@ test("Electron shows the NotePane template after the last tab is moved to trash"
       activeNoteIds: [expect.any(String)],
       trashedNoteIds: [closedNoteId],
     });
-    const persistedState = JSON.parse(
-      fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-    );
+    const persistedState = readStoredState(userDataDirectory);
     const templateNote = persistedState.notes.find((note) => !note.trashedAt);
     expect(templateNote.seedDemoContent).toBe(true);
     expect(templateNote.title).toBe("NotePane");
@@ -776,9 +772,7 @@ test("Electron shows the NotePane template after the last tab is moved to trash"
     await expect(page.getByTestId("sticky-editor-surface"))
       .not.toHaveClass(/is-template-session/);
     await expect.poll(() => {
-      const nextState = JSON.parse(
-        fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-      );
+      const nextState = readStoredState(userDataDirectory);
       return nextState.notes.find((note) => !note.trashedAt)?.seedDemoContent;
     }).toBe(false);
   } finally {
@@ -918,9 +912,90 @@ test("Electron flushes typing still waiting on the save debounce when windows ar
     const results = await electronApp.evaluate(() => globalThis.notepaneFlushEditorWindows());
 
     expect(results).toEqual(["done"]);
-    const notes = JSON.parse(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8")).notes;
+    const notes = readStoredState(userDataDirectory).notes;
     expect(notes.find((note) => note.id === "first-note")?.markdown)
       .toContain("typed right before teardown");
+  } finally {
+    await electronApp.close();
+  }
+});
+
+test("Electron splits notes.json into the workspace, gives Markdown-only blocks IDs from the note, and keeps the copy for older versions", async () => {
+  const userDataDirectory = createTemporaryDirectory("notepane-electron-");
+  writeInitialNotes(userDataDirectory, [
+    { id: "first-note", title: "First note", markdown: "first line\n\nsecond line", createdAt: 1, updatedAt: 1 },
+  ]);
+  const original = fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8");
+  let electronApp = await launchApp(userDataDirectory);
+
+  try {
+    const page = await electronApp.firstWindow();
+    const editor = page.getByTestId("sticky-editor-surface");
+    await expect(editor).toContainText("second line");
+    // Every device that opens this note makes the same block IDs from it.
+    const blockIds = await editor.locator(".bn-block-outer[data-id]").evaluateAll((blocks) =>
+      blocks.map((block) => block.dataset.id));
+    expect(blockIds.slice(0, 2)).toEqual([
+      deterministicBlockId("first-note", "0"),
+      deterministicBlockId("first-note", "1"),
+    ]);
+    const preSplit = fs.readdirSync(userDataDirectory).filter((name) => name.startsWith("notes.pre-split-"));
+    expect(preSplit).toHaveLength(1);
+    expect(fs.readFileSync(path.join(userDataDirectory, preSplit[0]), "utf8")).toBe(original);
+
+    await clickToEndOf(page, editor.getByText("second line"));
+    await page.keyboard.insertText(" edited");
+    await expect.poll(() => readStoredNote(userDataDirectory, "first-note")?.markdown ?? "")
+      .toContain("second line edited");
+  } finally {
+    await electronApp.close();
+  }
+
+  // Quitting brings notes.json, the copy an older version reads, up to date.
+  const compat = JSON.parse(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"));
+  expect(compat.writtenByNewApp).toBe(true);
+  expect(compat.notes.find((note) => note.id === "first-note").markdown).toContain("second line edited");
+
+  electronApp = await launchApp(userDataDirectory);
+  try {
+    const page = await electronApp.firstWindow();
+    await expect(page.getByTestId("sticky-editor-surface")).toContainText("second line edited");
+  } finally {
+    await electronApp.close();
+  }
+});
+
+test("Electron keeps a sticky window closed by hand closed after a restart", async () => {
+  const userDataDirectory = createTemporaryDirectory("notepane-electron-");
+  writeInitialNotes(userDataDirectory, [
+    { id: "first-note", title: "First note", markdown: "first body", createdAt: 1, updatedAt: 1 },
+    { id: "second-note", title: "Second note", markdown: "second body", createdAt: 2, updatedAt: 2 },
+  ]);
+  let electronApp = await launchApp(userDataDirectory);
+
+  try {
+    await electronApp.firstWindow();
+    await clickMenuItem(electronApp, "Toggle Tabs / Sticky Mode");
+    await expectLayoutSwitchEnded(electronApp, "sticky", 2);
+    const secondPage = await getStickyPageByNoteId(electronApp, "second-note");
+    await secondPage.evaluate(() => window.close());
+    await expectLayoutSwitchEnded(electronApp, "sticky", 1);
+    await expect.poll(() => JSON.parse(fs.readFileSync(
+      path.join(userDataDirectory, "local", "windows.json"), "utf8",
+    )).windows["second-note"]?.closed).toBe(true);
+  } finally {
+    await electronApp.close();
+  }
+
+  electronApp = await launchApp(userDataDirectory);
+  try {
+    await electronApp.firstWindow();
+    await expectLayoutSwitchEnded(electronApp, "sticky", 1);
+    expect(await getPageNoteId(await getStickyPageByNoteId(electronApp, "first-note"))).toBe("first-note");
+
+    await clickMenuItem(electronApp, "Show All NotePanes");
+    await expectLayoutSwitchEnded(electronApp, "sticky", 2);
+    await getStickyPageByNoteId(electronApp, "second-note");
   } finally {
     await electronApp.close();
   }
@@ -937,8 +1012,15 @@ test("Electron keeps running when saving window bounds fails", async () => {
     const page = await electronApp.firstWindow();
     await expect(page.getByTestId("sticky-editor-surface")).toContainText("first body");
 
-    // A read-only data folder makes every notes.json write fail.
-    fs.chmodSync(userDataDirectory, 0o555);
+    // A read-only data folder makes every write of window state and notes fail.
+    const readOnlyDirectories = [
+      userDataDirectory,
+      path.join(userDataDirectory, "local"),
+      path.join(userDataDirectory, "workspace", "notes"),
+    ];
+    for (const directory of readOnlyDirectories) {
+      fs.chmodSync(directory, 0o555);
+    }
     let failures;
     try {
       failures = await electronApp.evaluate(({ app, BrowserWindow }) => {
@@ -960,7 +1042,9 @@ test("Electron keeps running when saving window bounds fails", async () => {
         return errors;
       });
     } finally {
-      fs.chmodSync(userDataDirectory, 0o755);
+      for (const directory of readOnlyDirectories) {
+        fs.chmodSync(directory, 0o755);
+      }
     }
 
     expect(failures).toEqual([]);
@@ -1672,10 +1756,10 @@ test("Electron stores pasted images as asset files and keeps exports self-contai
       loaded: true,
     });
     await expect.poll(() => {
-      const state = JSON.parse(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"));
+      const state = readStoredState(userDataDirectory);
       return state.notes.some((note) => /notepane-asset:/.test(note.blocksJSON ?? ""));
     }).toBe(true);
-    expect(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8")).not.toContain(";base64,");
+    expect(JSON.stringify(readStoredState(userDataDirectory))).not.toContain(";base64,");
 
     const image = page.locator(".bn-editor img.bn-visual-media").first();
     const mediaMenu = page.getByRole("menu", { name: /^Options for / });
@@ -1797,6 +1881,7 @@ test("Electron moves an inline image from an older notes file into an asset", as
       src: expect.stringMatching(/^notepane-asset:\/\/local\/[0-9a-f]{64}\.png$/),
       loaded: true,
     });
+    expect(JSON.stringify(readStoredState(userDataDirectory))).not.toContain(";base64,");
     expect(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8")).not.toContain(";base64,");
     expect(fs.readdirSync(userDataDirectory).some((name) => name.startsWith("notes.pre-assets-"))).toBe(true);
   } finally {
@@ -1822,9 +1907,7 @@ test("Electron menu actions respect tabs/sticky modes and toggle always-on-top",
 
     await clickMenuItem(electronApp, "Toggle Table of Contents");
     await expect.poll(() => {
-      const state = JSON.parse(
-        fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-      );
+      const state = readStoredState(userDataDirectory);
       return state.editorPreferences.showTableOfContents;
     }).toBe(true);
 
@@ -2172,9 +2255,7 @@ test("Electron creates sticky-mode tabs with a persisted default accent", async 
     }).toBe(2);
 
     await expect.poll(() => {
-      const state = JSON.parse(
-        fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-      );
+      const state = readStoredState(userDataDirectory);
       return state.notes.map((note) => note.theme);
     }).toEqual(
       expect.arrayContaining([
@@ -2425,9 +2506,7 @@ test("Electron returns to tab session mode after every sticky window is closed",
     }).toBe(1);
 
     await expect.poll(() => {
-      const state = JSON.parse(
-        fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-      );
+      const state = readStoredState(userDataDirectory);
       return state.layoutMode;
     }).toBe("tabs");
 
@@ -2525,9 +2604,7 @@ test("Electron sticky windows keep independent pin and color updates", async () 
       ]),
     );
     await expect.poll(() => {
-      const state = JSON.parse(
-        fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-      );
+      const state = readStoredState(userDataDirectory);
       return state.notes.map((note) => ({
         id: note.id,
         alwaysOnTop: note.alwaysOnTop,
@@ -2567,9 +2644,8 @@ test("Electron keeps a sticky note's hand-edited title when its colour changes",
     { id: "first-note", title: "Alpha", markdown: "alpha", createdAt: 1, updatedAt: 1 },
     { id: "second-note", title: "Beta", markdown: "beta", createdAt: 2, updatedAt: 2 },
   ]);
-  const readStoredNote = () => JSON.parse(
-    fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-  ).notes.find((note) => note.id === "second-note");
+  const readStoredNote = () => readStoredState(userDataDirectory).notes
+    .find((note) => note.id === "second-note");
   const electronApp = await launchApp(userDataDirectory);
 
   try {
@@ -2963,7 +3039,6 @@ function writePortableBackup(filePath, data) {
 
 test("duplicates a session and opens one in its own sticky window from the tab menu", async () => {
   const userDataDirectory = createTemporaryDirectory("notepane-tab-menu-");
-  const notesPath = path.join(userDataDirectory, "notes.json");
   writeInitialNotes(userDataDirectory, [
     {
       id: "alpha-note",
@@ -2997,7 +3072,7 @@ test("duplicates a session and opens one in its own sticky window from the tab m
     await expect(copyTab).toHaveAttribute("aria-selected", "true");
     await expect(editorSurface).toContainText("alpha body");
     await expect.poll(() => {
-      const stored = JSON.parse(fs.readFileSync(notesPath, "utf8")).notes
+      const stored = readStoredState(userDataDirectory).notes
         .find((note) => note.title === `${sourceTitle} copy`);
       return stored?.blocksJSON ?? "";
     }).toContain("alpha body");
@@ -3011,7 +3086,7 @@ test("duplicates a session and opens one in its own sticky window from the tab m
     await expect(stickyPage.getByTestId("sticky-editor-surface")).toContainText("alpha body");
     await expect(page.getByTestId("sticky-shell")).toHaveAttribute("data-layout-mode", "tabs");
     await expect(copyTab).toHaveAttribute("aria-selected", "false");
-    expect(JSON.parse(fs.readFileSync(notesPath, "utf8")).layoutMode).toBe("tabs");
+    expect(readStoredState(userDataDirectory).layoutMode).toBe("tabs");
 
     // Its tab brings the sticky window forward instead of opening the note in a second editor.
     await copyTab.click();
@@ -3022,7 +3097,7 @@ test("duplicates a session and opens one in its own sticky window from the tab m
     await stickyPage.getByRole("button", { name: "Switch to Tab sessions mode" }).click();
     await expect.poll(() => electronApp.windows().length).toBe(1);
     await expect(copyTab).toHaveAttribute("aria-selected", "true");
-    expect(JSON.parse(fs.readFileSync(notesPath, "utf8")).layoutMode).toBe("tabs");
+    expect(readStoredState(userDataDirectory).layoutMode).toBe("tabs");
   } finally {
     await electronApp.close();
   }
@@ -3063,9 +3138,7 @@ function writeInitialNotes(userDataDirectory, notes) {
 }
 
 function getStoredTrashState(userDataDirectory) {
-  const state = JSON.parse(
-    fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-  );
+  const state = readStoredState(userDataDirectory);
   return {
     activeNoteIds: state.notes
       .filter((note) => !note.trashedAt)
@@ -3139,16 +3212,12 @@ async function readWindowTitles(electronApp) {
 }
 
 function readStoredNote(userDataDirectory, noteId) {
-  const state = JSON.parse(
-    fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-  );
+  const state = readStoredState(userDataDirectory);
   return state.notes.find((note) => note.id === noteId);
 }
 
 function readStoredPins(userDataDirectory) {
-  const state = JSON.parse(
-    fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8"),
-  );
+  const state = readStoredState(userDataDirectory);
   return {
     tabsWindow: state.tabsWindow?.alwaysOnTop ?? null,
     notes: Object.fromEntries(state.notes.map((note) => [note.id, note.alwaysOnTop])),
@@ -3346,7 +3415,7 @@ async function chooseAppTheme(page, themeId) {
 
 function readStoredAppTheme(userDataDirectory) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(userDataDirectory, "notes.json"), "utf8")).appTheme;
+    return readStoredState(userDataDirectory).appTheme;
   } catch {
     return null;
   }

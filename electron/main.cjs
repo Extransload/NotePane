@@ -140,7 +140,6 @@ let installUpdateOnQuit = false;
 const announcedUpdateStates = new Set();
 // A printed PDF waiting for its save dialog, by the webContents id of the window it came from.
 const printedPdfs = new Map();
-const manuallyClosedStickyNoteIds = new Set();
 // Find queries waiting for a window to pick them up, keyed by window id. A
 // window that is still loading cannot receive `find:open` yet, so it pulls its
 // query on startup. A query belongs to the window it was sent to: it is dropped
@@ -153,6 +152,8 @@ let installedFontsPromise = null;
 const pendingEditorFlushes = new Map();
 let nextEditorFlushRequestId = 1;
 const EDITOR_FLUSH_TIMEOUT_MS = 1500;
+// How often notes.json, the copy for older versions, is brought up to date (design 8.2).
+const COMPAT_COPY_INTERVAL_MS = 60 * 1000;
 
 if (isWsl()) {
   // WSL's X/Wayland bridge can tear down Electron's GPU process between launches.
@@ -285,7 +286,7 @@ function createWindow(note, options = {}) {
       closedEntry?.noteId &&
       !closedEntry.closingProgrammatically
     ) {
-      manuallyClosedStickyNoteIds.add(closedEntry.noteId);
+      setStickyWindowClosed(closedEntry.noteId, true);
     }
     if (restoreTabsModeAfterLastStickyWindowClosed(closedEntry?.noteId)) {
       return;
@@ -431,8 +432,26 @@ function createDefaultStickyTheme(noteIndex = 0) {
   };
 }
 
+// Sticky windows closed by hand are kept in local/windows.json, so a restart in the sticky layout
+// leaves them closed. Like window bounds, losing one such write is fine.
+function setStickyWindowClosed(noteId, closed) {
+  try {
+    store.setStickyWindowClosed(noteId, closed);
+  } catch (error) {
+    console.error("[NotePane] Failed to save a closed sticky window:", error);
+  }
+}
+
+function clearClosedStickyWindows() {
+  try {
+    store.clearClosedStickyWindows();
+  } catch (error) {
+    console.error("[NotePane] Failed to save the closed sticky windows:", error);
+  }
+}
+
 function showAllNotes() {
-  manuallyClosedStickyNoteIds.clear();
+  clearClosedStickyWindows();
   syncWindowsForLayoutMode(undefined, { reopenClosedStickyWindows: true });
 
   for (const { window } of windows.values()) {
@@ -878,7 +897,7 @@ function restoreTabsModeAfterLastStickyWindowClosed(activeNoteId) {
     getMainTabsNote();
 
   store.updateLayoutMode("tabs");
-  manuallyClosedStickyNoteIds.clear();
+  clearClosedStickyWindows();
   buildMenu();
   syncWindowsForLayoutMode(activeNote?.id);
   broadcastLayoutMode("tabs");
@@ -1070,9 +1089,9 @@ function syncWindowsForLayoutMode(activeNoteId, options = {}) {
       closeWindowEntry(entry);
     }
   }
-  for (const closedNoteId of [...manuallyClosedStickyNoteIds]) {
+  for (const closedNoteId of store.listClosedStickyNoteIds()) {
     if (!noteIds.has(closedNoteId)) {
-      manuallyClosedStickyNoteIds.delete(closedNoteId);
+      setStickyWindowClosed(closedNoteId, false);
     }
   }
 
@@ -1091,7 +1110,7 @@ function syncWindowsForLayoutMode(activeNoteId, options = {}) {
     }
     for (const note of notes) {
       if (
-        manuallyClosedStickyNoteIds.has(note.id) &&
+        store.isStickyWindowClosed(note.id) &&
         !options.reopenClosedStickyWindows
       ) {
         continue;
@@ -1170,7 +1189,7 @@ async function applyLayoutMode(layoutMode, options = {}) {
   broadcastLayoutModeTransition({ phase: "start", ...transition });
   try {
     if (nextLayoutMode === "sticky") {
-      manuallyClosedStickyNoteIds.clear();
+      clearClosedStickyWindows();
     }
     buildMenu();
     if (willRecreateWindows) {
@@ -1197,7 +1216,7 @@ async function applyLayoutMode(layoutMode, options = {}) {
 function placeNotesOnStickyGrid(notes) {
   const placed = new Map();
   const visibleNotes = notes.filter(
-    (note) => !manuallyClosedStickyNoteIds.has(note.id),
+    (note) => !store.isStickyWindowClosed(note.id),
   );
   if (visibleNotes.length === 0) {
     return placed;
@@ -1789,7 +1808,7 @@ function installIpcHandlers() {
 
     let window;
     if (store.getLayoutMode() === "sticky") {
-      manuallyClosedStickyNoteIds.delete(note.id);
+      setStickyWindowClosed(note.id, false);
       window = ensureWindowForNote(note);
     } else {
       window = ensureTabsWindow(note.id);
@@ -2167,7 +2186,7 @@ function installIpcHandlers() {
       automaticBackupPath,
     });
     const activeNote = store.listNotes()[0];
-    manuallyClosedStickyNoteIds.clear();
+    clearClosedStickyWindows();
 
     setTimeout(async () => {
       if (!activeNote) {
@@ -2677,6 +2696,59 @@ function clamp(value, minimum, maximum) {
   return Math.min(Math.max(value, minimum), maximum);
 }
 
+// The workspace was made but is missing or unreadable (design 4장 1단계-3). Without sync there is
+// nowhere to download it from, so NotePane offers to rebuild it from notes.json (the copy kept for
+// older versions, at most a minute behind) or from the copy kept when the workspace was first
+// made. Returns false when the user quits instead.
+function recoverMissingWorkspace() {
+  const sources = store.getRecoverySources();
+  const offered = [
+    sources.find((source) => source.kind === "compat"),
+    sources.find((source) => source.kind === "pre-split"),
+  ].filter(Boolean).sort((a, b) => b.savedAt - a.savedAt);
+  const describe = (source) =>
+    `${source.fileName}, saved ${new Date(source.savedAt).toLocaleString()}: ` +
+    `${source.noteCount} notes, ${source.trashCount} in Trash`;
+  const buttons = [
+    ...offered.map((source) =>
+      source.kind === "compat" ? "Restore the latest copy" : "Restore the copy from the update"),
+    "Quit",
+  ];
+  const choice = dialog.showMessageBoxSync({
+    type: "warning",
+    title: "NotePane can't find your notes",
+    message: "The folder NotePane keeps your notes in is missing or can't be read.",
+    detail:
+      `NotePane can rebuild it from a copy it kept:\n\n${offered.map(describe).join("\n")}\n\n` +
+      "Nothing is deleted: the copies stay where they are.",
+    buttons,
+    defaultId: 0,
+    cancelId: buttons.length - 1,
+    noLink: true,
+  });
+  const source = offered[choice];
+  if (!source) {
+    return false;
+  }
+  try {
+    store.recoverFrom(source.path);
+    return true;
+  } catch (error) {
+    dialog.showErrorBox("NotePane could not restore your notes", error?.message ?? String(error));
+    return false;
+  }
+}
+
+// notes.json, kept for an older NotePane the user may open again (design 8.2): written when
+// anything changed, once a minute and on quit. A failed write is retried at the next one.
+function writeCompatCopy() {
+  try {
+    store?.writeCompatCopyIfChanged();
+  } catch (error) {
+    console.error("[NotePane] Failed to write notes.json for older versions:", error);
+  }
+}
+
 function reportStoreLoadIssues() {
   const issues = store.getLoadIssues();
   if (issues.length === 0 || quietTestMode) {
@@ -2723,6 +2795,11 @@ app.whenReady().then(() => {
   app.setName(APP_NAME);
 
   store = new StickyStore(app.getPath("userData"));
+  if (store.needsRecovery() && !recoverMissingWorkspace()) {
+    // Nothing was read or written: the copies stay as they are for another try.
+    app.exit(0);
+    return;
+  }
   protocol.handle("notepane-asset", (request) => {
     // AssetStore.read only accepts content-address names, so a request can
     // never reach a file outside the assets directory.
@@ -2753,8 +2830,16 @@ app.whenReady().then(() => {
   if (store.listNotes().length === 0) {
     store.createNote(nextWindowBounds());
   }
+  // A sticky layout whose every window was closed by hand would open with no window at all.
+  if (
+    store.getLayoutMode() === "sticky" &&
+    store.listNotes().every((note) => store.isStickyWindowClosed(note.id))
+  ) {
+    clearClosedStickyWindows();
+  }
 
   syncWindowsForLayoutMode();
+  setInterval(writeCompatCopy, COMPAT_COPY_INTERVAL_MS).unref?.();
   reportStoreLoadIssues();
   updateMode = resolveUpdateMode({
     isPackaged: app.isPackaged && !quietTestMode,
@@ -2864,6 +2949,7 @@ async function flushThenQuit() {
 // "Restart to update": the windows flush and close as for any quit, then the installer starts
 // and swaps the new app in once this process has ended.
 app.on("will-quit", () => {
+  writeCompatCopy();
   if (installUpdateOnQuit) {
     selfUpdater?.launchInstaller();
   }

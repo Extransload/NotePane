@@ -1,8 +1,27 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { randomUUID } = require("crypto");
 const { AssetStore, hasBase64DataUrl } = require("./assetStore.cjs");
 const { writeFileAtomic } = require("./atomicWrite.cjs");
+const { assignBlockIds } = require("./sync/noteFile.cjs");
+const { compareOrderKeys, isOrderKey, keyBetween, keysBetween, rekeyInOrder } = require("./sync/orderKey.cjs");
+const {
+  FILE_FORMAT,
+  compatState,
+  folderFileContent,
+  isCompatCopy,
+  itemFileName,
+  mergeOlderAppEdits,
+  noteFileContent,
+  readItemFiles,
+  readJsonFile,
+  recoverDirectorySwap,
+  removeFileIfPresent,
+  replaceDirectory,
+  workspacePaths,
+  writeJsonFile,
+} = require("./sync/workspace.cjs");
 // The renderer reads the same file (src/style/themes.js), so theme ids live in one place.
 const THEMES = require("./themes.json");
 
@@ -160,7 +179,6 @@ const NOTE_PANE_TEMPLATE_BLOCKS = Object.freeze([
     type: "paragraph",
   },
 ]);
-const NOTE_PANE_TEMPLATE_BLOCKS_JSON = JSON.stringify(NOTE_PANE_TEMPLATE_BLOCKS);
 const DEFAULT_EDITOR_FONT_FAMILY = "system";
 const DEFAULT_APP_FONT_FAMILY = "inter";
 const APP_ZOOM_LEVELS = Object.freeze([0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]);
@@ -244,10 +262,29 @@ const EDITOR_FONT_FAMILIES = new Set([
   "courier",
 ]);
 
+function createEmptyState() {
+  return {
+    appTheme: DEFAULT_APP_THEME,
+    layoutMode: DEFAULT_LAYOUT_MODE,
+    tabsWindow: DEFAULT_TABS_WINDOW,
+    editorPreferences: DEFAULT_EDITOR_PREFERENCES,
+    notes: [],
+    folders: [],
+  };
+}
+
+// The app's data on disk (docs/superpowers/specs/2026-12-02-remote-sync-design.md, 3장): one file
+// per note in workspace/notes and per folder in workspace/folders, this device's settings and
+// window state in local/, notes.json as a copy for older app versions, note-history.json and
+// assets/ as before. The store keeps the whole workspace in memory (`state`, the shape notes.json
+// had) and writes only what an operation changed.
 class StickyStore {
   constructor(userDataPath) {
     this.directoryPath = userDataPath;
-    this.filePath = path.join(userDataPath, "notes.json");
+    this.paths = workspacePaths(userDataPath);
+    // notes.json: the copy for older app versions (writeCompatCopy), and the file a first start
+    // after the update splits.
+    this.filePath = this.paths.compatFile;
     this.historyFilePath = path.join(userDataPath, "note-history.json");
     this.history = {};
     this.loadIssues = [];
@@ -255,20 +292,624 @@ class StickyStore {
     // still shows the old workspace can be told apart and refused.
     this.generation = 0;
     this.assets = new AssetStore(path.join(userDataPath, "assets"));
-    this.state = {
-      appTheme: DEFAULT_APP_THEME,
-      layoutMode: DEFAULT_LAYOUT_MODE,
-      tabsWindow: DEFAULT_TABS_WINDOW,
-      editorPreferences: DEFAULT_EDITOR_PREFERENCES,
-      notes: [],
-      folders: [],
-    };
-    this.load();
-    this.loadHistory();
-    this.migrateInlineAssets();
+    this.state = createEmptyState();
+    this.device = null;
+    // Sticky notes whose window the user closed (local/windows.json `closed`), so a restart in
+    // the sticky layout does not open them again.
+    this.closedStickyNoteIds = new Set();
+    // Folders collapsed in the sidebar on this device (local/device.json).
+    this.collapsedFolderIds = new Set();
+    // Set when the workspace is missing although it was made: nothing is read or written until
+    // recoverFrom picks a copy to rebuild it from (4장 1단계-3).
+    this.recovery = null;
+    // Whether notes.json is behind the workspace.
+    this.compatDirty = false;
+    this.open();
+    if (!this.recovery) {
+      this.finishOpening();
+    }
   }
 
-  // Moves base64 data URLs out of notes.json and note-history.json into
+  // Reads the workspace, first making it from notes.json when this is the first start after the
+  // update (4장 1단계-1, 2), then takes in what an older app changed in notes.json (8.2).
+  open() {
+    const { paths } = this;
+    recoverDirectorySwap(paths.workspaceDirectory);
+    const device = this.readLocalFile(paths.deviceFile, "device-corrupted");
+    this.device = {
+      deviceId: isNonEmptyString(device?.deviceId) ? device.deviceId : randomUUID(),
+      deviceName: isNonEmptyString(device?.deviceName) ? device.deviceName : os.hostname(),
+      splitDone: normalizeTimestamp(device?.splitDone),
+    };
+    if (!device) {
+      // The device ID is fixed before any note file names it, so a split that is cut short and
+      // run again writes the same files.
+      writeJsonFile(paths.deviceFile, {
+        format: FILE_FORMAT,
+        deviceId: this.device.deviceId,
+        deviceName: this.device.deviceName,
+      });
+    }
+
+    let legacy = null;
+    let windowStates = this.readWindowStates();
+    if (this.device.splitDone) {
+      this.applyDeviceSettings(device);
+      if (!this.workspaceIsReadable()) {
+        const sources = this.listRecoverySources();
+        if (sources.length > 0) {
+          this.recovery = { sources };
+          return;
+        }
+        this.startEmptyWorkspace();
+      }
+    } else {
+      legacy = this.readLegacyNotesFile();
+      if (!fs.existsSync(paths.workspaceDirectory)) {
+        this.keepPreSplitCopy();
+        this.buildWorkspace(legacy?.state.notes ?? [], legacy?.state.folders ?? []);
+        if (legacy) {
+          // The older app's view of the data just split, so its later edits can be told apart.
+          fs.mkdirSync(paths.localDirectory, { recursive: true });
+          fs.copyFileSync(paths.compatFile, paths.compatBaseFile);
+        }
+      }
+      // Settings come from notes.json: the original before the split, or the last copy written
+      // when only local/ went missing.
+      const source = legacy?.state ?? createEmptyState();
+      this.state.appTheme = source.appTheme;
+      this.state.layoutMode = source.layoutMode;
+      this.state.tabsWindow = source.tabsWindow;
+      this.state.editorPreferences = source.editorPreferences;
+      this.collapsedFolderIds = new Set(source.folders.filter((folder) => folder.collapsed).map((folder) => folder.id));
+      windowStates ??= windowStatesFromNotes(source.notes);
+    }
+
+    this.loadWorkspace(windowStates ?? new Map());
+    if (!this.device.splitDone) {
+      this.device.splitDone = Date.now();
+      this.writeWindows();
+      // The marker last: until it is written, a start finds no marker and finishes the split.
+      this.writeDevice();
+    } else if (device.deviceId !== this.device.deviceId) {
+      this.writeDevice();
+    }
+    this.importOlderAppEdits();
+  }
+
+  finishOpening() {
+    this.loadHistory();
+    this.migrateInlineAssets();
+    let compat = null;
+    try {
+      compat = fs.existsSync(this.filePath) ? readJsonFile(this.filePath) : null;
+    } catch {
+      compat = null;
+    }
+    if (this.compatDirty || !isCompatCopy(compat)) {
+      try {
+        this.writeCompatCopy();
+      } catch (error) {
+        console.error("[NotePane] Failed to write notes.json for older versions:", error);
+      }
+    }
+  }
+
+  // A local/ file, or null when it is missing; an unreadable one is moved aside and reported.
+  readLocalFile(filePath, backupPrefix) {
+    if (!fs.existsSync(filePath)) {
+      return null;
+    }
+    try {
+      const value = readJsonFile(filePath);
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error(`${path.basename(filePath)} does not hold an object.`);
+      }
+      return value;
+    } catch (error) {
+      this.backupCorruptedFile(filePath, backupPrefix, error);
+      console.error(`[NotePane] Failed to load ${path.basename(filePath)}:`, error);
+      return null;
+    }
+  }
+
+  // Window state by note ID from local/windows.json, or null when there is none.
+  readWindowStates() {
+    const value = this.readLocalFile(this.paths.windowsFile, "windows-corrupted");
+    if (!value) {
+      return null;
+    }
+    const windowsById = value.windows && typeof value.windows === "object" && !Array.isArray(value.windows)
+      ? value.windows
+      : {};
+    return new Map(Object.entries(windowsById).filter(([, state]) => state && typeof state === "object"));
+  }
+
+  applyDeviceSettings(device) {
+    this.state.appTheme = normalizeAppTheme(device.appTheme);
+    this.state.layoutMode = normalizeLayoutMode(device.layoutMode);
+    this.state.tabsWindow = normalizeTabsWindow(device.tabsWindow);
+    this.state.editorPreferences = normalizeEditorPreferences(
+      renameLegacyShortcutPreferences(device.editorPreferences),
+    );
+    this.collapsedFolderIds = new Set(
+      (Array.isArray(device.collapsedFolderIds) ? device.collapsedFolderIds : []).filter(isNonEmptyString),
+    );
+  }
+
+  // The notes folder is there and can be listed. An empty one is a workspace without notes.
+  workspaceIsReadable() {
+    try {
+      fs.readdirSync(this.paths.notesDirectory);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // notes.json and the copies kept when the workspace was first made, newest first: what a
+  // missing workspace can be rebuilt from.
+  listRecoverySources() {
+    const candidates = [this.paths.compatFile, ...listFilesStartingWith(this.directoryPath, "notes.pre-split-")
+      .map((fileName) => path.join(this.directoryPath, fileName))];
+    const sources = [];
+    for (const filePath of candidates) {
+      try {
+        const { state } = parseLegacyState(readJsonFile(filePath));
+        sources.push({
+          path: filePath,
+          fileName: path.basename(filePath),
+          kind: filePath === this.paths.compatFile ? "compat" : "pre-split",
+          savedAt: fs.statSync(filePath).mtimeMs,
+          noteCount: state.notes.filter((note) => !isTrashedNote(note)).length,
+          trashCount: state.notes.filter(isTrashedNote).length,
+        });
+      } catch {
+        // Not a copy that can be read; it is left where it is.
+      }
+    }
+    return sources.sort((a, b) => b.savedAt - a.savedAt);
+  }
+
+  needsRecovery() {
+    return this.recovery !== null;
+  }
+
+  getRecoverySources() {
+    return (this.recovery?.sources ?? []).map((source) => ({ ...source }));
+  }
+
+  // Rebuilds a missing workspace from one of getRecoverySources(). Nothing is deleted: an
+  // unreadable workspace is moved aside, and notes.json, which the copy for older versions
+  // overwrites next, is kept as notes.pre-recovery-<time>.json when it is not the source.
+  recoverFrom(sourcePath) {
+    const source = this.recovery?.sources.find((candidate) => candidate.path === sourcePath);
+    if (!source) {
+      throw new Error("That copy is not one NotePane can restore from.");
+    }
+    const { state } = parseLegacyState(readJsonFile(source.path));
+    const timestamp = fileTimestamp();
+    if (fs.existsSync(this.paths.workspaceDirectory)) {
+      fs.renameSync(this.paths.workspaceDirectory, `${this.paths.workspaceDirectory}.unreadable-${timestamp}`);
+    }
+    if (source.path !== this.paths.compatFile && fs.existsSync(this.paths.compatFile)) {
+      fs.copyFileSync(this.paths.compatFile, path.join(this.directoryPath, `notes.pre-recovery-${timestamp}.json`));
+    }
+    this.buildWorkspace(state.notes, state.folders);
+    const windowStates = this.readWindowStates() ?? new Map();
+    for (const [noteId, windowState] of windowStatesFromNotes(state.notes)) {
+      if (!windowStates.has(noteId)) {
+        windowStates.set(noteId, windowState);
+      }
+    }
+    this.recovery = null;
+    this.loadWorkspace(windowStates);
+    this.writeWindows();
+    this.compatDirty = true;
+    this.finishOpening();
+  }
+
+  // The workspace was made but is gone and nothing can rebuild it: start empty and say so.
+  startEmptyWorkspace() {
+    if (fs.existsSync(this.paths.workspaceDirectory)) {
+      const movedTo = `${this.paths.workspaceDirectory}.unreadable-${fileTimestamp()}`;
+      fs.renameSync(this.paths.workspaceDirectory, movedTo);
+      this.loadIssues.push({
+        fileName: "workspace",
+        backupPath: movedTo,
+        message: "The notes folder could not be read.",
+      });
+    } else {
+      this.loadIssues.push({
+        fileName: "workspace",
+        backupPath: null,
+        message: "The notes folder was missing.",
+      });
+    }
+    this.buildWorkspace([], []);
+  }
+
+  // notes.json read the way the release before the split read it, or null when there is none.
+  // An unreadable one is moved aside and reported, and the app starts empty, as before.
+  readLegacyNotesFile() {
+    if (!fs.existsSync(this.filePath)) {
+      return null;
+    }
+    try {
+      const legacy = parseLegacyState(JSON.parse(fs.readFileSync(this.filePath, "utf8")));
+      for (const note of legacy.unreadableNotes) {
+        this.loadIssues.push({
+          kind: "note",
+          fileName: path.basename(this.filePath),
+          noteTitle: note.title,
+          message: "The note's editor data could not be read.",
+        });
+      }
+      return legacy;
+    } catch (error) {
+      this.backupCorruptedFile(this.filePath, "notes-corrupted", error);
+      console.error("[NotePane] Failed to load notes.json:", error);
+      return null;
+    }
+  }
+
+  // Keeps the notes.json the split reads as notes.pre-split-<time>.json, once: a split that runs
+  // again after an interruption finds its copy already there.
+  keepPreSplitCopy() {
+    if (!fs.existsSync(this.filePath)) {
+      return;
+    }
+    const original = fs.readFileSync(this.filePath);
+    const kept = listFilesStartingWith(this.directoryPath, "notes.pre-split-")
+      .some((fileName) => fs.readFileSync(path.join(this.directoryPath, fileName)).equals(original));
+    if (!kept) {
+      writeFileAtomic(path.join(this.directoryPath, `notes.pre-split-${fileTimestamp()}.json`), original);
+    }
+  }
+
+  // Writes `notes` and `folders` (normalised, in display order) as a new workspace in one
+  // rename. Each gets an order key from its place and an ID on each block that has none.
+  buildWorkspace(notes, folders) {
+    const prepared = prepareForWorkspace(notes, folders);
+    replaceDirectory(this.paths.workspaceDirectory, (directory) => {
+      fs.mkdirSync(path.join(directory, "notes"), { recursive: true });
+      fs.mkdirSync(path.join(directory, "folders"), { recursive: true });
+      for (const note of prepared.notes) {
+        this.writeNote(note, path.join(directory, "notes"));
+      }
+      for (const folder of prepared.folders) {
+        this.writeFolder(folder, path.join(directory, "folders"));
+      }
+    });
+    return prepared;
+  }
+
+  // Loads every note and folder file. A file that does not parse is moved to
+  // workspace/unreadable and reported, which also stops the asset clean-up for this start.
+  loadWorkspace(windowStates) {
+    const editorPreferences = this.state.editorPreferences;
+    const notes = [];
+    const noteIds = new Set();
+    for (const { fileName, value } of this.readWorkspaceDirectory(this.paths.notesDirectory, "notes")) {
+      if (noteIds.has(value.id)) {
+        continue;
+      }
+      noteIds.add(value.id);
+      const note = normalizeNote(value, { editorPreferences, keepUnknownFields: true });
+      if (note.unreadableBlocksJSON && !value.unreadableBlocksJSON) {
+        this.loadIssues.push({
+          kind: "note",
+          fileName: `workspace/notes/${fileName}`,
+          noteTitle: note.title,
+          message: "The note's editor data could not be read.",
+        });
+      }
+      applyWindowState(note, windowStates.get(note.id));
+      if (windowStates.get(note.id)?.closed === true) {
+        this.closedStickyNoteIds.add(note.id);
+      }
+      this.renameMisnamedFile(this.paths.notesDirectory, fileName, note.id);
+      notes.push(note);
+    }
+
+    const folders = [];
+    const folderIds = new Set();
+    for (const { fileName, value } of this.readWorkspaceDirectory(this.paths.foldersDirectory, "folders")) {
+      if (folderIds.has(value.id)) {
+        continue;
+      }
+      folderIds.add(value.id);
+      const folder = normalizeFolder(value);
+      folder.collapsed = this.collapsedFolderIds.has(folder.id);
+      this.renameMisnamedFile(this.paths.foldersDirectory, fileName, folder.id);
+      folders.push(folder);
+    }
+
+    this.state.folders = clearMissingFolderParents(folders).sort(compareByOrderKey);
+    this.state.notes = clearMissingFolderIds(notes, this.state.folders);
+    // An item without a valid order key (written by hand, or by a version that lost it) goes
+    // after the others, oldest first.
+    for (const note of [...notes].filter((item) => !item.order).sort(sortNotesByCreatedAt)) {
+      note.order = keyBetween(maxOrderKey(notes), null);
+      this.writeNote(note);
+    }
+    for (const folder of folders.filter((item) => !item.order)) {
+      folder.order = keyBetween(maxOrderKey(folders), null);
+      this.writeFolder(folder);
+    }
+    this.state.folders.sort(compareByOrderKey);
+    this.refreshSortOrders();
+  }
+
+  readWorkspaceDirectory(directory, kind) {
+    let result;
+    try {
+      result = readItemFiles(directory);
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        throw error;
+      }
+      fs.mkdirSync(directory, { recursive: true });
+      return [];
+    }
+    for (const { fileName, error } of result.unreadable) {
+      const unreadableDirectory = path.join(this.paths.workspaceDirectory, "unreadable");
+      const movedTo = path.join(unreadableDirectory, `${kind}-${fileTimestamp()}-${fileName}`);
+      let preservedPath = movedTo;
+      try {
+        fs.mkdirSync(unreadableDirectory, { recursive: true });
+        fs.renameSync(path.join(directory, fileName), movedTo);
+      } catch {
+        preservedPath = path.join(directory, fileName);
+      }
+      this.loadIssues.push({
+        fileName: `workspace/${kind}/${fileName}`,
+        backupPath: preservedPath,
+        message: error?.message ?? String(error),
+      });
+      console.error(`[NotePane] Failed to load workspace/${kind}/${fileName}:`, error);
+    }
+    return result.items;
+  }
+
+  // A file whose name is not the one its ID gives (copied in by hand) takes that name, so the
+  // next write replaces it instead of making a second file for the same item.
+  renameMisnamedFile(directory, fileName, id) {
+    const expected = itemFileName(id);
+    if (fileName !== expected && !fs.existsSync(path.join(directory, expected))) {
+      try {
+        fs.renameSync(path.join(directory, fileName), path.join(directory, expected));
+      } catch (error) {
+        console.error(`[NotePane] Failed to rename ${fileName}:`, error);
+      }
+    }
+  }
+
+  // What an older app changed in notes.json since this app last wrote it (8.2), merged in
+  // without deleting anything. notes.json still carrying the marker was not touched.
+  importOlderAppEdits() {
+    if (!fs.existsSync(this.filePath)) {
+      return;
+    }
+    let edited;
+    try {
+      const parsed = readJsonFile(this.filePath);
+      if (isCompatCopy(parsed)) {
+        return;
+      }
+      edited = parseLegacyState(parsed).state;
+    } catch (error) {
+      this.backupCorruptedFile(this.filePath, "notes-corrupted", error);
+      console.error("[NotePane] Failed to load notes.json:", error);
+      return;
+    }
+    let base = null;
+    try {
+      base = parseLegacyState(readJsonFile(this.paths.compatBaseFile)).state;
+    } catch {
+      base = null;
+    }
+
+    const changes = mergeOlderAppEdits({
+      base: base && compatState(base),
+      current: this.compatView(),
+      edited: compatState(edited),
+    });
+    const editorPreferences = this.state.editorPreferences;
+    const changedNotes = new Set();
+    for (const { id, fields, added } of changes.notes) {
+      if (added) {
+        const note = normalizeNote({ ...fields, id, order: null }, { editorPreferences });
+        this.state.notes.push(note);
+        changedNotes.add(note);
+      } else {
+        const index = this.state.notes.findIndex((note) => note.id === id);
+        const note = normalizeNote({ ...this.state.notes[index], ...fields }, { editorPreferences, keepUnknownFields: true });
+        this.state.notes[index] = note;
+        changedNotes.add(note);
+      }
+    }
+    if (changes.noteOrder) {
+      const byId = new Map(this.state.notes.map((note) => [note.id, note]));
+      const ordered = changes.noteOrder.map((id) => byId.get(id)).filter(Boolean);
+      const keys = rekeyInOrder(ordered.map((note) => note.order));
+      ordered.forEach((note, index) => {
+        if (note.order !== keys[index]) {
+          note.order = keys[index];
+          changedNotes.add(note);
+        }
+      });
+    }
+    for (const note of this.state.notes.filter((item) => !item.order)) {
+      note.order = keyBetween(maxOrderKey(this.state.notes), null);
+      changedNotes.add(note);
+    }
+
+    const changedFolders = new Set();
+    let deviceChanged = false;
+    for (const { id, fields, added } of changes.folders) {
+      if (Object.hasOwn(fields, "collapsed")) {
+        deviceChanged = true;
+        if (fields.collapsed) {
+          this.collapsedFolderIds.add(id);
+        } else {
+          this.collapsedFolderIds.delete(id);
+        }
+      }
+      if (added) {
+        const folder = { ...normalizeFolder({ ...fields, id, order: null }), collapsed: fields.collapsed === true };
+        this.state.folders.push(folder);
+        changedFolders.add(folder);
+      } else {
+        const folder = this.getFolder(id);
+        folder.collapsed = this.collapsedFolderIds.has(id);
+        if (Object.hasOwn(fields, "name")) {
+          folder.name = normalizeFolderName(fields.name, folder.name);
+          changedFolders.add(folder);
+        }
+      }
+    }
+    if (changes.folderOrder) {
+      const ordered = changes.folderOrder.map((id) => this.getFolder(id)).filter(Boolean);
+      const keys = rekeyInOrder(ordered.map((folder) => folder.order));
+      ordered.forEach((folder, index) => {
+        if (folder.order !== keys[index]) {
+          folder.order = keys[index];
+          changedFolders.add(folder);
+        }
+      });
+    }
+    for (const folder of this.state.folders.filter((item) => !item.order)) {
+      folder.order = keyBetween(maxOrderKey(this.state.folders), null);
+      changedFolders.add(folder);
+    }
+
+    if (changes.root.appTheme) {
+      this.state.appTheme = normalizeAppTheme(changes.root.appTheme);
+    }
+    if (changes.root.layoutMode) {
+      this.state.layoutMode = normalizeLayoutMode(changes.root.layoutMode);
+    }
+    if (changes.root.tabsWindow) {
+      this.state.tabsWindow = normalizeTabsWindow(changes.root.tabsWindow);
+    }
+    if (changes.root.editorPreferences) {
+      this.state.editorPreferences = normalizeEditorPreferences(changes.root.editorPreferences);
+    }
+    deviceChanged ||= Object.keys(changes.root).length > 0;
+
+    this.state.folders = clearMissingFolderParents(this.state.folders).sort(compareByOrderKey);
+    clearMissingFolderIds(this.state.notes, this.state.folders);
+    for (const folder of changedFolders) {
+      this.writeFolder(folder);
+    }
+    for (const note of changedNotes) {
+      this.writeNote(note);
+    }
+    this.refreshSortOrders();
+    this.writeWindows();
+    if (deviceChanged) {
+      this.writeDevice();
+    }
+    this.compatDirty = true;
+  }
+
+  // The workspace as notes.json shows it to an older app.
+  compatView() {
+    return compatState({
+      ...this.state,
+      folders: this.state.folders,
+    });
+  }
+
+  // Writes notes.json for older app versions (8.2), then local/compat-base.json with the same
+  // content, which tells what an older app changed in it later.
+  writeCompatCopy() {
+    const value = this.compatView();
+    writeJsonFile(this.filePath, value);
+    writeJsonFile(this.paths.compatBaseFile, value);
+    this.compatDirty = false;
+  }
+
+  // Called once a minute and on quit.
+  writeCompatCopyIfChanged() {
+    if (this.compatDirty && !this.recovery) {
+      this.writeCompatCopy();
+    }
+  }
+
+  // Writes a note's file and keeps the fields it worked out (format, schema and the version
+  // fields) on the note in memory too, so it looks the same as when it is read back.
+  writeNote(note, directory = this.paths.notesDirectory) {
+    const content = noteFileContent(note, this.device.deviceId);
+    writeJsonFile(path.join(directory, itemFileName(note.id)), content);
+    const { format, schema, hash, vv, writtenBy } = content;
+    Object.assign(note, { format, schema, hash, vv, writtenBy });
+    this.compatDirty = true;
+  }
+
+  removeNoteFile(noteId) {
+    removeFileIfPresent(path.join(this.paths.notesDirectory, itemFileName(noteId)));
+    this.compatDirty = true;
+  }
+
+  writeFolder(folder, directory = this.paths.foldersDirectory) {
+    const content = folderFileContent(folder, this.device.deviceId);
+    writeJsonFile(path.join(directory, itemFileName(folder.id)), content);
+    const { format, hash, vv, writtenBy } = content;
+    Object.assign(folder, { format, hash, vv, writtenBy });
+    this.compatDirty = true;
+  }
+
+  removeFolderFile(folderId) {
+    removeFileIfPresent(path.join(this.paths.foldersDirectory, itemFileName(folderId)));
+    this.compatDirty = true;
+  }
+
+  // local/windows.json: each note's sticky window, which stays on this device.
+  writeWindows() {
+    const windowsById = {};
+    for (const note of this.state.notes) {
+      windowsById[note.id] = {
+        bounds: note.bounds,
+        alwaysOnTop: note.alwaysOnTop === true,
+        ...(this.closedStickyNoteIds.has(note.id) ? { closed: true } : {}),
+      };
+    }
+    writeJsonFile(this.paths.windowsFile, { format: FILE_FORMAT, windows: windowsById });
+    this.compatDirty = true;
+  }
+
+  // local/device.json: this device's identity and settings, and the split marker.
+  writeDevice() {
+    writeJsonFile(this.paths.deviceFile, {
+      format: FILE_FORMAT,
+      deviceId: this.device.deviceId,
+      deviceName: this.device.deviceName,
+      splitDone: this.device.splitDone,
+      appTheme: this.state.appTheme,
+      layoutMode: this.state.layoutMode,
+      tabsWindow: this.state.tabsWindow,
+      editorPreferences: this.state.editorPreferences,
+      collapsedFolderIds: [...this.collapsedFolderIds].sort(),
+    });
+    this.compatDirty = true;
+  }
+
+  // `sortOrder` is each note's rank by its order key: the number the renderer and notes.json
+  // order notes by.
+  refreshSortOrders() {
+    [...this.state.notes].sort(compareByOrderKey).forEach((note, index) => {
+      note.sortOrder = index + 1;
+    });
+  }
+
+  // The key after every note in the sidebar: where a new note, or one joining a folder, goes.
+  nextNoteOrderKey() {
+    return keyBetween(maxOrderKey(this.state.notes.filter((note) => !isTrashedNote(note))), null);
+  }
+
+  // Moves base64 data URLs out of the notes and note-history.json into
   // content-addressed asset files, then deletes assets nothing references.
   // With no data URL left it changes nothing, so it is safe on every startup.
   migrateInlineAssets() {
@@ -286,8 +927,8 @@ class StickyStore {
       let notes;
       let history;
       try {
-        // Every asset is written before either workspace file is touched, so a
-        // failure here leaves both files exactly as they were.
+        // Every asset is written before any workspace file is touched, so a
+        // failure here leaves every file exactly as it was.
         notes = this.state.notes.map((note) => this.externalizeContent(note));
         history = Object.fromEntries(
           Object.entries(this.history).map(([noteId, versions]) => [
@@ -302,15 +943,20 @@ class StickyStore {
         return;
       }
 
-      const timestamp = new Date().toISOString().replaceAll(":", "-");
+      const timestamp = fileTimestamp();
       try {
         if (notesNeedMigration) {
-          fs.copyFileSync(
-            this.filePath,
+          // The notes as they were, in notes.json's form, so the copy opens in any version.
+          writeJsonFile(
             path.join(this.directoryPath, `notes.pre-assets-${timestamp}.json`),
+            this.compatView(),
           );
-          this.state = { ...this.state, notes };
-          this.save();
+          notes.forEach((note, index) => {
+            if (hasInlineAsset(this.state.notes[index])) {
+              this.state.notes[index] = note;
+              this.writeNote(note);
+            }
+          });
         }
         if (historyNeedsMigration) {
           fs.copyFileSync(
@@ -341,6 +987,8 @@ class StickyStore {
     };
   }
 
+  // The assets every note in the workspace (trashed ones too), every history version and the
+  // settings refer to; the rest are deleted at startup.
   listReferencedAssetUrls() {
     const referenced = new Set();
     const collect = (record) => {
@@ -370,94 +1018,13 @@ class StickyStore {
     return referenced;
   }
 
-  load() {
-    if (!fs.existsSync(this.filePath)) {
-      this.state = {
-        appTheme: DEFAULT_APP_THEME,
-        layoutMode: DEFAULT_LAYOUT_MODE,
-        tabsWindow: DEFAULT_TABS_WINDOW,
-        editorPreferences: DEFAULT_EDITOR_PREFERENCES,
-        notes: [],
-        folders: [],
-      };
-      return;
-    }
-
-    try {
-      const parsed = JSON.parse(fs.readFileSync(this.filePath, "utf8"));
-      const parsedObject = parsed && typeof parsed === "object" ? parsed : {};
-      const notes = Array.isArray(parsed) ? parsed : parsedObject.notes;
-      if (!Array.isArray(notes)) {
-        throw new Error("notes.json does not contain a notes list.");
-      }
-      const rawNotes = notes;
-      const version = Number.isFinite(parsedObject.version)
-        ? parsedObject.version
-        : 1;
-      const resetLegacyAlwaysOnTop = version < 3;
-      const editorPreferences = normalizeEditorPreferences(
-        migrateLegacyEditorPreferences(parsedObject.editorPreferences, version),
-      );
-      const folders = normalizeFolders(parsedObject.folders);
-      this.state = {
-        appTheme: normalizeAppTheme(
-          Array.isArray(parsed)
-            ? inferLegacyAppTheme(rawNotes)
-            : parsedObject.appTheme ?? inferLegacyAppTheme(rawNotes),
-        ),
-        layoutMode: normalizeLayoutMode(parsedObject.layoutMode),
-        tabsWindow: normalizeTabsWindow(parsedObject.tabsWindow),
-        editorPreferences,
-        notes: clearMissingFolderIds(
-          backfillMissingSortOrders(
-            rawNotes.map((note) =>
-              normalizeNote(note, { resetLegacyAlwaysOnTop, editorPreferences }),
-            ),
-          ),
-          folders,
-        ),
-        folders,
-      };
-      for (const [index, note] of this.state.notes.entries()) {
-        if (note.unreadableBlocksJSON && !rawNotes[index]?.unreadableBlocksJSON) {
-          this.loadIssues.push({
-            kind: "note",
-            fileName: path.basename(this.filePath),
-            noteTitle: note.title,
-            message: "The note's editor data could not be read.",
-          });
-        }
-      }
-      // Before the tabs window had its own record, pinning it pinned the note it showed, and at
-      // launch it opened on the first listed note (getMainTabsNote in main.cjs). That note's pin
-      // becomes the tabs window's, and the note keeps it for its own sticky window.
-      if (parsedObject.tabsWindow === undefined && this.state.layoutMode === "tabs") {
-        this.state.tabsWindow = {
-          ...this.state.tabsWindow,
-          alwaysOnTop: this.listNotes()[0]?.alwaysOnTop === true,
-        };
-      }
-    } catch (error) {
-      this.backupCorruptedFile(this.filePath, "notes-corrupted", error);
-      this.state = {
-        appTheme: DEFAULT_APP_THEME,
-        layoutMode: DEFAULT_LAYOUT_MODE,
-        tabsWindow: DEFAULT_TABS_WINDOW,
-        editorPreferences: DEFAULT_EDITOR_PREFERENCES,
-        notes: [],
-        folders: [],
-      };
-      console.error("[NotePane] Failed to load notes.json:", error);
-    }
-  }
-
   getAppTheme() {
     return { ...this.state.appTheme };
   }
 
   updateAppTheme(appTheme) {
     this.state.appTheme = normalizeAppTheme(appTheme, this.state.appTheme);
-    this.save();
+    this.writeDevice();
     return this.getAppTheme();
   }
 
@@ -467,7 +1034,7 @@ class StickyStore {
 
   updateLayoutMode(layoutMode) {
     this.state.layoutMode = normalizeLayoutMode(layoutMode, this.state.layoutMode);
-    this.save();
+    this.writeDevice();
     return this.getLayoutMode();
   }
 
@@ -477,7 +1044,7 @@ class StickyStore {
 
   setTabsWindowAlwaysOnTop(alwaysOnTop) {
     this.state.tabsWindow = { ...this.state.tabsWindow, alwaysOnTop: Boolean(alwaysOnTop) };
-    this.save();
+    this.writeDevice();
     return this.getTabsWindow();
   }
 
@@ -485,7 +1052,7 @@ class StickyStore {
     const tabsWindow = normalizeTabsWindow({ ...this.state.tabsWindow, bounds });
     if (!isSameBounds(tabsWindow.bounds, this.state.tabsWindow?.bounds)) {
       this.state.tabsWindow = tabsWindow;
-      this.save();
+      this.writeDevice();
     }
     return this.getTabsWindow();
   }
@@ -499,14 +1066,14 @@ class StickyStore {
       editorPreferences,
       this.state.editorPreferences,
     );
-    this.save();
+    this.writeDevice();
     return this.getEditorPreferences();
   }
 
   listNotes() {
     return this.state.notes
       .filter((note) => !isTrashedNote(note))
-      .sort(sortNotesByOrder);
+      .sort(compareByOrderKey);
   }
 
   listTrash() {
@@ -541,7 +1108,7 @@ class StickyStore {
   }
 
   saveHistory() {
-    writeJsonAtomic(this.historyFilePath, {
+    writeJsonFile(this.historyFilePath, {
       version: NOTE_HISTORY_VERSION,
       notes: this.history,
     });
@@ -593,21 +1160,22 @@ class StickyStore {
     if (note && version.titleManuallyEdited) {
       note.title = version.title;
       note.titleManuallyEdited = true;
-      this.save();
+      this.writeNote(note);
     }
     return note;
   }
 
   createNote(bounds, options = {}) {
     const now = Date.now();
+    const id = randomUUID();
     const useDefaultTemplate = options?.template === "default";
     const seedDemoContent = Boolean(options?.seedDemoContent);
     const editorPreferences = this.getEditorPreferences();
     const note = normalizeNote({
-      id: randomUUID(),
+      id,
       title: DEFAULT_NOTE_TITLE,
       titleManuallyEdited: false,
-      blocksJSON: useDefaultTemplate ? NOTE_PANE_TEMPLATE_BLOCKS_JSON : null,
+      blocksJSON: useDefaultTemplate ? templateBlocksJSON(id) : null,
       markdown: "",
       bounds,
       theme: options?.theme ?? DEFAULT_NOTE_THEME,
@@ -620,13 +1188,15 @@ class StickyStore {
       folderId: this.getFolder(options?.folderId) ? options.folderId : null,
       tags: [],
       trashedAt: null,
-      sortOrder: nextNoteSortOrder(this.state.notes),
+      order: this.nextNoteOrderKey(),
       createdAt: now,
       updatedAt: now,
     });
 
     this.state.notes.push(note);
-    this.save();
+    this.refreshSortOrders();
+    this.writeNote(note);
+    this.writeWindows();
     return note;
   }
 
@@ -653,7 +1223,11 @@ class StickyStore {
     note.updatedAt = now;
     const templateNote =
       activeNotes.length === 1 ? this.createTemplateSessionNote(note, now) : null;
-    this.save();
+    this.writeNote(note);
+    if (templateNote) {
+      this.writeNote(templateNote);
+    }
+    this.writeWindows();
 
     const activeNote =
       templateNote ??
@@ -671,11 +1245,12 @@ class StickyStore {
 
   createTemplateSessionNote(sourceNote = {}, timestamp = Date.now()) {
     const editorPreferences = this.getEditorPreferences();
+    const id = randomUUID();
     const note = normalizeNote({
-      id: randomUUID(),
+      id,
       title: "NotePane",
       titleManuallyEdited: false,
-      blocksJSON: NOTE_PANE_TEMPLATE_BLOCKS_JSON,
+      blocksJSON: templateBlocksJSON(id),
       markdown: "",
       bounds: sourceNote.bounds,
       theme: DEFAULT_NOTE_THEME,
@@ -684,12 +1259,13 @@ class StickyStore {
       editorFontFamily:
         sourceNote.editorFontFamily ?? editorPreferences.editorFontFamily,
       trashedAt: null,
-      sortOrder: nextNoteSortOrder(this.state.notes),
+      order: this.nextNoteOrderKey(),
       createdAt: timestamp,
       updatedAt: timestamp,
     });
 
     this.state.notes.push(note);
+    this.refreshSortOrders();
     return note;
   }
 
@@ -708,7 +1284,8 @@ class StickyStore {
     note.trashedAt = null;
     note.alwaysOnTop = false;
     note.updatedAt = Date.now();
-    this.save();
+    this.writeNote(note);
+    this.writeWindows();
 
     return {
       restored: true,
@@ -732,9 +1309,12 @@ class StickyStore {
     }
 
     this.state.notes.splice(noteIndex, 1);
+    this.closedStickyNoteIds.delete(noteId);
     delete this.history[noteId];
-    this.save();
+    this.removeNoteFile(noteId);
+    this.writeWindows();
     this.saveHistory();
+    this.refreshSortOrders();
 
     return {
       deleted: true,
@@ -743,6 +1323,7 @@ class StickyStore {
     };
   }
 
+  // Only the notes whose order key has to change to give the new order are written.
   reorderNotes(orderedNoteIds) {
     const orderedIds = normalizeOrderedNoteIds(orderedNoteIds);
     const activeNotes = this.listNotes();
@@ -772,10 +1353,14 @@ class StickyStore {
       }
     }
 
+    const keys = rekeyInOrder(nextOrderedNotes.map((note) => note.order));
     nextOrderedNotes.forEach((note, index) => {
-      note.sortOrder = index + 1;
+      if (note.order !== keys[index]) {
+        note.order = keys[index];
+        this.writeNote(note);
+      }
     });
-    this.save();
+    this.refreshSortOrders();
 
     return {
       notes: this.listNotes(),
@@ -807,7 +1392,7 @@ class StickyStore {
     }
 
     note.updatedAt = Date.now();
-    this.save();
+    this.writeNote(note);
     return note;
   }
 
@@ -831,17 +1416,20 @@ class StickyStore {
     }
     note.blocksJSON = nextBlocksJSON;
     note.markdown = nextMarkdown;
+    // The editor sent the Markdown copy of these blocks.
+    delete note.markdownStale;
     if (!note.titleManuallyEdited) {
       note.title = deriveAutomaticTitleFromContent(note.blocksJSON, note.markdown);
     }
     note.seedDemoContent = false;
     note.updatedAt = Date.now();
-    this.save();
+    this.writeNote(note);
     return note;
   }
 
   // Bounds that did not change are not written again: every window that closes saves its bounds,
-  // and each write is a flushed file write that holds up the main process.
+  // and each write is a flushed file write that holds up the main process. Window state stays on
+  // this device (local/windows.json), so it is not an edit of the note.
   updateBounds(noteId, bounds) {
     const note = this.getNote(noteId);
     if (!note || !bounds) {
@@ -849,7 +1437,7 @@ class StickyStore {
     }
 
     if (this.setNoteBounds(note, bounds)) {
-      this.save();
+      this.writeWindows();
     }
     return note;
   }
@@ -864,7 +1452,7 @@ class StickyStore {
       }
     }
     if (changed) {
-      this.save();
+      this.writeWindows();
     }
   }
 
@@ -874,7 +1462,6 @@ class StickyStore {
       return false;
     }
     note.bounds = nextBounds;
-    note.updatedAt = Date.now();
     return true;
   }
 
@@ -885,13 +1472,44 @@ class StickyStore {
     }
 
     note.alwaysOnTop = Boolean(alwaysOnTop);
-    note.updatedAt = Date.now();
-    this.save();
+    this.writeWindows();
     return note;
   }
 
+  // A sticky window the user closed stays closed across restarts until the sticky layout is
+  // entered again, Show All NotePanes, or the note is opened.
+  isStickyWindowClosed(noteId) {
+    return this.closedStickyNoteIds.has(noteId);
+  }
+
+  listClosedStickyNoteIds() {
+    return [...this.closedStickyNoteIds];
+  }
+
+  setStickyWindowClosed(noteId, closed) {
+    if (closed === this.closedStickyNoteIds.has(noteId) || (closed && !this.getStoredNote(noteId))) {
+      return;
+    }
+    if (closed) {
+      this.closedStickyNoteIds.add(noteId);
+    } else {
+      this.closedStickyNoteIds.delete(noteId);
+    }
+    this.writeWindows();
+  }
+
+  clearClosedStickyWindows() {
+    if (this.closedStickyNoteIds.size === 0) {
+      return;
+    }
+    this.closedStickyNoteIds.clear();
+    this.writeWindows();
+  }
+
+  // Folders in display order, as the renderer knows them. `parentId` (folders inside folders) is
+  // kept in the folder files but has no place in the sidebar yet.
   listFolders() {
-    return this.state.folders.map((folder) => ({ ...folder }));
+    return this.state.folders.map(publicFolder);
   }
 
   getFolder(folderId) {
@@ -904,11 +1522,13 @@ class StickyStore {
     const folder = {
       id: randomUUID(),
       name: normalizeFolderName(payload?.name, DEFAULT_FOLDER_NAME),
+      parentId: null,
+      order: keyBetween(maxOrderKey(this.state.folders), null),
       collapsed: false,
     };
     this.state.folders.push(folder);
-    this.save();
-    return { ...folder };
+    this.writeFolder(folder);
+    return publicFolder(folder);
   }
 
   // Changes only the fields the payload carries, like updateAppearance. A blank
@@ -922,32 +1542,50 @@ class StickyStore {
 
     if (Object.hasOwn(payload, "name")) {
       folder.name = normalizeFolderName(payload.name, folder.name);
+      this.writeFolder(folder);
     }
     if (Object.hasOwn(payload, "collapsed")) {
       folder.collapsed = Boolean(payload.collapsed);
+      if (folder.collapsed) {
+        this.collapsedFolderIds.add(folder.id);
+      } else {
+        this.collapsedFolderIds.delete(folder.id);
+      }
+      this.writeDevice();
     }
-    this.save();
-    return { ...folder };
+    return publicFolder(folder);
   }
 
-  // Deleting a folder loses nothing: its notes, trashed ones included, move out
-  // to the ungrouped tabs.
+  // Deleting a folder loses nothing: its notes, trashed ones included, and the folders inside it
+  // move up to the folder around it, which today is always none: the ungrouped tabs.
   deleteFolder(folderId) {
     const index = this.state.folders.findIndex((folder) => folder.id === folderId);
     if (index < 0) {
       return false;
     }
 
-    this.state.folders.splice(index, 1);
-    for (const note of this.state.notes) {
-      if (note.folderId === folderId) {
-        note.folderId = null;
+    const [folder] = this.state.folders.splice(index, 1);
+    const parentId = folder.parentId ?? null;
+    for (const child of this.state.folders) {
+      if (child.parentId === folderId) {
+        child.parentId = parentId;
+        this.writeFolder(child);
       }
     }
-    this.save();
+    for (const note of this.state.notes) {
+      if (note.folderId === folderId) {
+        note.folderId = parentId;
+        this.writeNote(note);
+      }
+    }
+    this.removeFolderFile(folderId);
+    if (this.collapsedFolderIds.delete(folderId)) {
+      this.writeDevice();
+    }
     return true;
   }
 
+  // Moving a folder rewrites only that folder's order key.
   moveFolder(payload = {}) {
     const index = this.state.folders.findIndex((folder) => folder.id === payload?.id);
     const toIndex = Math.trunc(Number(payload?.toIndex));
@@ -955,14 +1593,22 @@ class StickyStore {
       return this.listFolders();
     }
 
-    const [folder] = this.state.folders.splice(index, 1);
-    this.state.folders.splice(clamp(toIndex, 0, this.state.folders.length), 0, folder);
-    this.save();
+    const folders = [...this.state.folders];
+    const [folder] = folders.splice(index, 1);
+    folders.splice(clamp(toIndex, 0, folders.length), 0, folder);
+    const keys = rekeyInOrder(folders.map((item) => item.order));
+    folders.forEach((item, position) => {
+      if (item.order !== keys[position]) {
+        item.order = keys[position];
+        this.writeFolder(item);
+      }
+    });
+    this.state.folders = folders;
     return this.listFolders();
   }
 
   // A folder id that names no folder means no folder. A note that changes group
-  // takes the next sort order, so it lands at the end of the group it joins.
+  // takes the next order key, so it lands at the end of the group it joins.
   setNoteFolder(payload = {}) {
     const note = this.getNote(payload?.noteId);
     if (!note) {
@@ -972,8 +1618,9 @@ class StickyStore {
     const folderId = this.getFolder(payload.folderId) ? payload.folderId : null;
     if (note.folderId !== folderId) {
       note.folderId = folderId;
-      note.sortOrder = nextNoteSortOrder(this.state.notes);
-      this.save();
+      note.order = this.nextNoteOrderKey();
+      this.refreshSortOrders();
+      this.writeNote(note);
     }
     return note;
   }
@@ -985,7 +1632,7 @@ class StickyStore {
     }
 
     note.tags = normalizeNoteTags(payload.tags);
-    this.save();
+    this.writeNote(note);
     return note;
   }
 
@@ -1003,15 +1650,26 @@ class StickyStore {
           typeof options.appVersion === "string" ? options.appVersion : null,
       },
       // Assets are inlined so the backup stays one self-contained file that
-      // older app versions can import.
-      data: {
-        ...JSON.parse(JSON.stringify(this.state)),
-        notes: this.state.notes.map((note) => ({
-          ...JSON.parse(JSON.stringify(note)),
-          blocksJSON: this.assets.inlineAssetUrls(note.blocksJSON),
-          markdown: this.assets.inlineAssetUrls(note.markdown),
+      // older app versions can import. A note's version fields describe this
+      // device's copy, so they stay out.
+      data: JSON.parse(JSON.stringify({
+        appTheme: this.state.appTheme,
+        layoutMode: this.state.layoutMode,
+        tabsWindow: this.state.tabsWindow,
+        editorPreferences: this.state.editorPreferences,
+        notes: this.state.notes.map((note) => {
+          const { hash, vv, writtenBy, base, ...rest } = note;
+          return {
+            ...rest,
+            blocksJSON: this.assets.inlineAssetUrls(note.blocksJSON),
+            markdown: this.assets.inlineAssetUrls(note.markdown),
+          };
+        }),
+        folders: this.state.folders.map((folder) => ({
+          ...publicFolder(folder),
+          ...(folder.parentId ? { parentId: folder.parentId } : {}),
         })),
-      },
+      })),
     };
   }
 
@@ -1028,48 +1686,36 @@ class StickyStore {
     };
   }
 
+  // Replaces the whole workspace with the backup's in one rename; a failure leaves the
+  // workspace as it was.
   restoreBackup(value, options = {}) {
     const normalizedBackup = normalizeBackup(value);
     const automaticBackupPath = options.automaticBackupPath;
 
     if (typeof automaticBackupPath === "string" && automaticBackupPath) {
-      writeJsonAtomic(
+      writeJsonFile(
         automaticBackupPath,
         this.createBackup({ appVersion: options.appVersion }),
       );
     }
 
-    const previousState = this.state;
-    this.state = {
-      ...normalizedBackup.data,
-      notes: normalizedBackup.data.notes.map((note) => this.externalizeContent(note)),
-    };
-    try {
-      this.save();
-    } catch (error) {
-      this.state = previousState;
-      throw error;
-    }
+    const { appTheme, layoutMode, tabsWindow, editorPreferences } = normalizedBackup.data;
+    const prepared = this.buildWorkspace(
+      normalizedBackup.data.notes.map((note) => this.externalizeContent(note)),
+      normalizedBackup.data.folders,
+    );
+    this.state = { appTheme, layoutMode, tabsWindow, editorPreferences, ...prepared };
+    this.collapsedFolderIds = new Set(prepared.folders.filter((folder) => folder.collapsed).map((folder) => folder.id));
+    this.closedStickyNoteIds.clear();
+    this.refreshSortOrders();
+    this.writeWindows();
+    this.writeDevice();
     this.generation += 1;
     return this.inspectBackup(normalizedBackup);
   }
 
   getGeneration() {
     return this.generation;
-  }
-
-  save() {
-    writeJsonAtomic(this.filePath, {
-      // Version 12 added folders and the notes' folderId and tags. An older file
-      // loads with no folders and every note ungrouped and untagged.
-      version: 12,
-      appTheme: this.state.appTheme,
-      layoutMode: this.state.layoutMode,
-      tabsWindow: this.state.tabsWindow,
-      editorPreferences: this.state.editorPreferences,
-      notes: this.state.notes,
-      folders: this.state.folders,
-    });
   }
 
   getLoadIssues() {
@@ -1084,10 +1730,9 @@ class StickyStore {
       return;
     }
 
-    const timestamp = new Date().toISOString().replaceAll(":", "-");
     const backupPath = path.join(
       this.directoryPath,
-      `${backupPrefix}-${timestamp}.json`,
+      `${backupPrefix}-${fileTimestamp()}.json`,
     );
     let preservedPath = backupPath;
     try {
@@ -1104,6 +1749,133 @@ class StickyStore {
       backupPath: preservedPath,
       message: error?.message ?? String(error),
     });
+  }
+}
+
+// notes.json as the release before the split read it: the notes, folders and settings,
+// normalised and migrated from older versions. Throws when it holds no notes list.
+function parseLegacyState(parsed) {
+  const parsedObject = parsed && typeof parsed === "object" ? parsed : {};
+  const rawNotes = Array.isArray(parsed) ? parsed : parsedObject.notes;
+  if (!Array.isArray(rawNotes)) {
+    throw new Error("notes.json does not contain a notes list.");
+  }
+  const version = Number.isFinite(parsedObject.version)
+    ? parsedObject.version
+    : 1;
+  const resetLegacyAlwaysOnTop = version < 3;
+  const editorPreferences = normalizeEditorPreferences(
+    migrateLegacyEditorPreferences(parsedObject.editorPreferences, version),
+  );
+  const folders = normalizeFolders(parsedObject.folders);
+  const notes = clearMissingFolderIds(
+    backfillMissingSortOrders(
+      rawNotes.map((note) =>
+        normalizeNote(note, { resetLegacyAlwaysOnTop, editorPreferences }),
+      ),
+    ),
+    folders,
+  );
+  const state = {
+    appTheme: normalizeAppTheme(
+      Array.isArray(parsed)
+        ? inferLegacyAppTheme(rawNotes)
+        : parsedObject.appTheme ?? inferLegacyAppTheme(rawNotes),
+    ),
+    layoutMode: normalizeLayoutMode(parsedObject.layoutMode),
+    tabsWindow: normalizeTabsWindow(parsedObject.tabsWindow),
+    editorPreferences,
+    notes,
+    folders,
+  };
+  // Before the tabs window had its own record, pinning it pinned the note it showed, and at
+  // launch it opened on the first listed note (getMainTabsNote in main.cjs). That note's pin
+  // becomes the tabs window's, and the note keeps it for its own sticky window.
+  if (parsedObject.tabsWindow === undefined && state.layoutMode === "tabs") {
+    const firstNote = notes.filter((note) => !isTrashedNote(note)).sort(sortNotesByOrder)[0];
+    state.tabsWindow = { ...state.tabsWindow, alwaysOnTop: firstNote?.alwaysOnTop === true };
+  }
+  return {
+    state,
+    unreadableNotes: notes.filter((note, index) => note.unreadableBlocksJSON && !rawNotes[index]?.unreadableBlocksJSON),
+  };
+}
+
+// Notes and folders as they enter the workspace: in display order (notes by sortOrder, folders
+// by list position), each with an order key from its place, and every block with an ID.
+function prepareForWorkspace(notes, folders) {
+  const orderedNotes = [...notes].sort(sortNotesByOrder);
+  const noteKeys = keysBetween(null, null, orderedNotes.length);
+  const preparedNotes = orderedNotes.map((note, index) => ({
+    ...note,
+    order: noteKeys[index],
+    blocksJSON: withDeterministicBlockIds(note.id, note.blocksJSON),
+  }));
+  const folderKeys = keysBetween(null, null, folders.length);
+  const preparedFolders = clearMissingFolderParents(folders.map((folder, index) => ({
+    ...normalizeFolder(folder),
+    order: folderKeys[index],
+    collapsed: folder.collapsed === true,
+  })));
+  clearMissingFolderIds(preparedNotes, preparedFolders);
+  return { notes: preparedNotes, folders: preparedFolders };
+}
+
+function windowStatesFromNotes(notes) {
+  return new Map(notes.map((note) => [note.id, { bounds: note.bounds, alwaysOnTop: note.alwaysOnTop }]));
+}
+
+function applyWindowState(note, windowState) {
+  note.bounds = normalizeBounds(windowState?.bounds, { width: 960, height: 720 });
+  note.alwaysOnTop = windowState?.alwaysOnTop === true;
+}
+
+function publicFolder(folder) {
+  return { id: folder.id, name: folder.name, collapsed: folder.collapsed === true };
+}
+
+function templateBlocksJSON(noteId) {
+  return JSON.stringify(assignBlockIds(noteId, NOTE_PANE_TEMPLATE_BLOCKS));
+}
+
+// `blocksJSON` with an ID on each block that has none (4장 1단계-5); unchanged when every block
+// has one or it does not parse.
+function withDeterministicBlockIds(noteId, blocksJSON) {
+  const blocks = parseBlocksJSON(blocksJSON);
+  if (!blocks) {
+    return blocksJSON;
+  }
+  const withIds = assignBlockIds(noteId, blocks);
+  return JSON.stringify(withIds) === JSON.stringify(blocks) ? blocksJSON : JSON.stringify(withIds);
+}
+
+// Notes and folders by order key, then creation and ID, so equal keys still sort the same way.
+function compareByOrderKey(a, b) {
+  return (
+    compareOrderKeys(a.order ?? "", b.order ?? "") ||
+    (a.createdAt ?? 0) - (b.createdAt ?? 0) ||
+    compareOrderKeys(a.id, b.id)
+  );
+}
+
+function maxOrderKey(items) {
+  return items.reduce((maximum, item) =>
+    item.order && (maximum === null || item.order > maximum) ? item.order : maximum, null);
+}
+
+function isNonEmptyString(value) {
+  return typeof value === "string" && value !== "";
+}
+
+function fileTimestamp() {
+  return new Date().toISOString().replaceAll(":", "-");
+}
+
+function listFilesStartingWith(directory, prefix) {
+  try {
+    return fs.readdirSync(directory).filter((fileName) => fileName.startsWith(prefix) && fileName.endsWith(".json")).sort();
+  } catch {
+    return [];
   }
 }
 
@@ -1190,10 +1962,10 @@ function hasInlineAsset(record) {
   return hasBase64DataUrl(record?.blocksJSON) || hasBase64DataUrl(record?.markdown);
 }
 
-function writeJsonAtomic(filePath, value) {
-  writeFileAtomic(filePath, JSON.stringify(value, null, 2));
-}
-
+// A note with every field this version knows checked. notes.json and backups keep only those, as
+// they always did (an older version's retired fields go). A note file (`keepUnknownFields`) keeps
+// the rest as they are: its sync fields, and fields a newer version wrote, so writing it back
+// never drops them (8장).
 function normalizeNote(value, options = {}) {
   const now = Date.now();
   const source = value && typeof value === "object" ? value : {};
@@ -1218,7 +1990,7 @@ function normalizeNote(value, options = {}) {
     ? normalizedSourceTitle
     : deriveAutomaticTitleFromContent(blocksJSON, markdown);
 
-  return {
+  const normalized = {
     id: typeof source.id === "string" && source.id ? source.id : randomUUID(),
     title,
     titleManuallyEdited,
@@ -1246,9 +2018,58 @@ function normalizeNote(value, options = {}) {
     tags: normalizeNoteTags(source.tags),
     trashedAt: normalizeTimestamp(source.trashedAt),
     sortOrder: normalizeSortOrder(source.sortOrder),
+    order: isOrderKey(source.order) ? source.order : null,
     createdAt: Number.isFinite(source.createdAt) ? source.createdAt : now,
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : now,
   };
+  if (!options.keepUnknownFields) {
+    return normalized;
+  }
+  const unknown = {};
+  for (const [key, fieldValue] of Object.entries(source)) {
+    if (!Object.hasOwn(normalized, key) && key !== "unreadableBlocksJSON" && fieldValue !== undefined) {
+      unknown[key] = fieldValue;
+    }
+  }
+  return { ...unknown, ...normalized };
+}
+
+// A folder: its name, the folder it sits in (`parentId`, null at the top) and its order key, with
+// fields this version does not know kept as they are. Collapsing is this device's, kept apart.
+function normalizeFolder(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const { collapsed, ...rest } = source;
+  return {
+    ...rest,
+    id: typeof source.id === "string" && source.id ? source.id : randomUUID(),
+    name: normalizeFolderName(source.name, DEFAULT_FOLDER_NAME),
+    parentId: typeof source.parentId === "string" && source.parentId ? source.parentId : null,
+    order: isOrderKey(source.order) ? source.order : null,
+  };
+}
+
+// A folder inside a folder that no longer exists moves to the top, and so does the folder with
+// the smallest ID in a loop of folders inside each other (6.3), so every device ends up alike.
+function clearMissingFolderParents(folders) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  for (const folder of folders) {
+    if (folder.parentId && !byId.has(folder.parentId)) {
+      folder.parentId = null;
+    }
+  }
+  for (const folder of folders) {
+    const chain = [];
+    let current = folder;
+    while (current?.parentId && !chain.includes(current)) {
+      chain.push(current);
+      current = byId.get(current.parentId);
+    }
+    if (current && chain.includes(current)) {
+      const loop = chain.slice(chain.indexOf(current));
+      loop.sort((a, b) => compareOrderKeys(a.id, b.id))[0].parentId = null;
+    }
+  }
+  return folders;
 }
 
 // Folders in display order. An entry that is not an object is dropped, and so is
@@ -1266,8 +2087,7 @@ function normalizeFolders(value) {
     }
     folderIds.add(id);
     folders.push({
-      id,
-      name: normalizeFolderName(source.name, DEFAULT_FOLDER_NAME),
+      ...normalizeFolder({ ...source, id }),
       collapsed: source.collapsed === true,
     });
   }
@@ -1329,16 +2149,6 @@ function sortNotesByOrder(a, b) {
       (b.sortOrder ?? Number.POSITIVE_INFINITY) ||
     (a.createdAt ?? 0) - (b.createdAt ?? 0)
   );
-}
-
-function nextNoteSortOrder(notes) {
-  return notes
-    .filter((note) => !isTrashedNote(note))
-    .reduce(
-      (maximum, note) =>
-        Math.max(maximum, Number.isFinite(note.sortOrder) ? note.sortOrder : 0),
-      0,
-    ) + 1;
 }
 
 function backfillMissingSortOrders(notes) {

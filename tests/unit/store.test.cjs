@@ -12,6 +12,7 @@ const {
   normalizeLook,
   normalizeNoteTags,
 } = require("../../electron/store.cjs");
+const { itemFileName } = require("../../electron/sync/workspace.cjs");
 
 test("creates, saves, and reloads a local note", () => {
   const directory = createTemporaryDirectory();
@@ -1377,11 +1378,20 @@ function writeLegacyWorkspace(directory) {
   }), "utf8");
 }
 
+// Every file the notes live in: the workspace's note files, notes.json (the copy for older
+// versions) and the version history.
 function readWorkspaceFiles(directory) {
+  const notesDirectory = path.join(directory, "workspace", "notes");
   return {
-    notes: fs.readFileSync(path.join(directory, "notes.json"), "utf8"),
+    notes: fs.readdirSync(notesDirectory).sort()
+      .map((fileName) => fs.readFileSync(path.join(notesDirectory, fileName), "utf8")).join("\n"),
+    compat: fs.readFileSync(path.join(directory, "notes.json"), "utf8"),
     history: fs.readFileSync(path.join(directory, "note-history.json"), "utf8"),
   };
+}
+
+function noteFilePath(directory, noteId) {
+  return path.join(directory, "workspace", "notes", itemFileName(noteId));
 }
 
 function listFiles(directory, prefix) {
@@ -1433,16 +1443,19 @@ test("migrates inline images in notes, trash and history once, keeping backups",
   assert.equal(listFiles(directory, "notes.pre-assets-").length, 1);
 });
 
-test("leaves the workspace files untouched when migration fails", () => {
+test("leaves every note as it was when migration fails", () => {
   const directory = createTemporaryDirectory();
   writeLegacyWorkspace(directory);
-  const before = readWorkspaceFiles(directory);
+  const historyBefore = fs.readFileSync(path.join(directory, "note-history.json"), "utf8");
   // A file where the assets directory should be makes every asset write fail.
   fs.writeFileSync(path.join(directory, "assets"), "not a directory", "utf8");
 
   const store = createStoreQuietly(directory);
 
-  assert.deepEqual(readWorkspaceFiles(directory), before);
+  const files = readWorkspaceFiles(directory);
+  assert.equal(files.history, historyBefore);
+  assert.match(files.notes, /;base64,/);
+  assert.match(JSON.parse(fs.readFileSync(noteFilePath(directory, "active-note"), "utf8")).blocksJSON, /;base64,/);
   assert.match(store.getNote("active-note").blocksJSON, /;base64,/);
   assert.equal(listFiles(directory, "notes.pre-assets-").length, 0);
 });
@@ -1454,9 +1467,8 @@ test("deletes unreferenced assets at startup but keeps ones used by trash and hi
   const assetsDirectory = path.join(directory, "assets");
   const orphan = path.join(assetsDirectory, `${"c".repeat(64)}.png`);
   fs.writeFileSync(orphan, "orphan");
-  const state = JSON.parse(fs.readFileSync(path.join(directory, "notes.json"), "utf8"));
-  state.notes = state.notes.filter((note) => note.id === "trashed-note");
-  fs.writeFileSync(path.join(directory, "notes.json"), JSON.stringify(state), "utf8");
+  // The references are read from the workspace's note files.
+  fs.rmSync(noteFilePath(directory, "active-note"));
 
   new StickyStore(directory);
 
@@ -1464,15 +1476,19 @@ test("deletes unreferenced assets at startup but keeps ones used by trash and hi
   assert.equal(listFiles(assetsDirectory, "").length, 1);
 });
 
-test("never collects assets when the notes file failed to load", () => {
+test("never collects assets when a note file failed to load", () => {
   const directory = createTemporaryDirectory();
   writeLegacyWorkspace(directory);
   new StickyStore(directory);
-  fs.writeFileSync(path.join(directory, "notes.json"), "{broken", "utf8");
+  const orphan = path.join(directory, "assets", `${"c".repeat(64)}.png`);
+  fs.writeFileSync(orphan, "orphan");
+  fs.writeFileSync(noteFilePath(directory, "trashed-note"), "{broken", "utf8");
 
-  createStoreQuietly(directory);
+  const store = createStoreQuietly(directory);
 
-  assert.equal(listFiles(path.join(directory, "assets"), "").length, 1);
+  assert.equal(store.getLoadIssues().length, 1);
+  assert.equal(fs.readFileSync(store.getLoadIssues()[0].backupPath, "utf8"), "{broken");
+  assert.equal(fs.existsSync(orphan), true);
 });
 
 test("exports backups with inline images and stores restored images as assets", () => {
@@ -1493,11 +1509,11 @@ test("exports backups with inline images and stores restored images as assets", 
   assert.doesNotMatch(fs.readFileSync(path.join(restoreDirectory, "notes.json"), "utf8"), /;base64,/);
 });
 
-test("retries a notes save while the file is briefly locked", () => {
+test("retries a note save while its file is briefly locked", () => {
   const directory = createTemporaryDirectory();
   const store = new StickyStore(directory);
   const note = store.createNote({ width: 900, height: 700 });
-  const notesPath = path.join(directory, "notes.json");
+  const notesPath = noteFilePath(directory, note.id);
 
   const attempts = withFailingRenames(notesPath, ["EPERM", "EBUSY"], () =>
     store.updateContent({
@@ -1509,14 +1525,14 @@ test("retries a notes save while the file is briefly locked", () => {
 
   assert.deepEqual(attempts, ["EPERM", "EBUSY", null]);
   assert.equal(new StickyStore(directory).getNote(note.id).markdown, "Locked once");
-  assert.deepEqual(fs.readdirSync(directory).filter((name) => name.endsWith(".tmp")), []);
+  assert.deepEqual(fs.readdirSync(path.dirname(notesPath)).filter((name) => name.endsWith(".tmp")), []);
 });
 
-test("rethrows a notes save failure that a retry cannot fix", () => {
+test("rethrows a note save failure that a retry cannot fix", () => {
   const directory = createTemporaryDirectory();
   const store = new StickyStore(directory);
   const note = store.createNote({ width: 900, height: 700 });
-  const notesPath = path.join(directory, "notes.json");
+  const notesPath = noteFilePath(directory, note.id);
   const attempts = [];
 
   assert.throws(
@@ -1535,14 +1551,14 @@ test("rethrows a notes save failure that a retry cannot fix", () => {
     { code: "ENOSPC" },
   );
   assert.deepEqual(attempts, ["ENOSPC"]);
-  assert.deepEqual(fs.readdirSync(directory).filter((name) => name.endsWith(".tmp")), []);
+  assert.deepEqual(fs.readdirSync(path.dirname(notesPath)).filter((name) => name.endsWith(".tmp")), []);
 });
 
-test("flushes the temporary notes file to disk before renaming it", () => {
+test("flushes a note's temporary file to disk before renaming it", () => {
   const directory = createTemporaryDirectory();
   const store = new StickyStore(directory);
   const note = store.createNote({ width: 900, height: 700 });
-  const notesPath = path.join(directory, "notes.json");
+  const notesPath = noteFilePath(directory, note.id);
   const events = [];
   const originalFsync = fs.fsyncSync;
   const originalRename = fs.renameSync;
