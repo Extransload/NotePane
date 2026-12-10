@@ -7,7 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const { createHash } = require("crypto");
-const { writeFileAtomic } = require("../atomicWrite.cjs");
+const { renameWithRetry, writeFileAtomic } = require("../atomicWrite.cjs");
 const { assignBlockIds, canonicalJson, noteHash } = require("./noteFile.cjs");
 const { mergeNote, versionNoteId } = require("./merge.cjs");
 
@@ -47,6 +47,8 @@ function workspacePaths(userDataPath) {
   return {
     userDataPath,
     localDirectory,
+    // Note and folder files that did not parse, moved out of the workspace and kept.
+    unreadableDirectory: path.join(userDataPath, "unreadable"),
     deviceFile: path.join(localDirectory, "device.json"),
     windowsFile: path.join(localDirectory, "windows.json"),
     compatBaseFile: path.join(localDirectory, "compat-base.json"),
@@ -71,8 +73,9 @@ function itemFileName(id) {
   return `_${createHash("sha256").update(String(id)).digest("hex").slice(0, 40)}.json`;
 }
 
-function writeJsonFile(filePath, value) {
-  writeFileAtomic(filePath, JSON.stringify(value, null, 2));
+// `createDirectory: false` for a file that must not bring back a missing folder.
+function writeJsonFile(filePath, value, options) {
+  writeFileAtomic(filePath, JSON.stringify(value, null, 2), options);
 }
 
 function readJsonFile(filePath) {
@@ -106,8 +109,11 @@ function removeFileIfPresent(filePath) {
 }
 
 // Replaces `directory` with one `build(temporaryDirectory)` fills, in one rename: the new
-// directory is built beside it, marked complete, then swapped in. A crash leaves either the old
-// directory or the complete new one, which recoverDirectorySwap puts in place on the next start.
+// directory is built beside it, marked complete, then swapped in. Each rename is retried while a
+// file is briefly locked, as atomicWrite does. When the new directory cannot be moved in, the old
+// one is put back and the error thrown, so the caller still has what it had. A crash leaves the
+// old directory, or the complete new one, which recoverDirectorySwap puts in place on the next
+// start. Removing the old copy afterwards is clean-up: its failure does not undo the swap.
 function replaceDirectory(directory, build) {
   const next = `${directory}.next`;
   const previous = `${directory}.previous`;
@@ -120,13 +126,30 @@ function replaceDirectory(directory, build) {
     fs.rmSync(next, { recursive: true, force: true });
     throw error;
   }
-  if (fs.existsSync(directory)) {
+  const hadDirectory = fs.existsSync(directory);
+  if (hadDirectory) {
     fs.rmSync(previous, { recursive: true, force: true });
-    fs.renameSync(directory, previous);
+    renameWithRetry(directory, previous);
   }
-  fs.renameSync(next, directory);
-  fs.rmSync(path.join(directory, BUILD_COMPLETE_FILE), { force: true });
-  fs.rmSync(previous, { recursive: true, force: true });
+  try {
+    renameWithRetry(next, directory);
+  } catch (error) {
+    // Not complete any more: if putting the old one back fails too, the next start restores it
+    // (recoverDirectorySwap) instead of finishing a swap the caller was told had failed.
+    fs.rmSync(path.join(next, BUILD_COMPLETE_FILE), { force: true });
+    if (hadDirectory) {
+      renameWithRetry(previous, directory);
+    }
+    fs.rmSync(next, { recursive: true, force: true });
+    throw error;
+  }
+  try {
+    fs.rmSync(path.join(directory, BUILD_COMPLETE_FILE), { force: true });
+    fs.rmSync(previous, { recursive: true, force: true });
+  } catch (error) {
+    // Left for recoverDirectorySwap on the next start.
+    console.error(`[NotePane] Failed to remove the replaced ${path.basename(directory)}:`, error);
+  }
 }
 
 // Finishes or undoes a replaceDirectory a crash interrupted.
@@ -135,13 +158,13 @@ function recoverDirectorySwap(directory) {
   const previous = `${directory}.previous`;
   if (!fs.existsSync(directory)) {
     if (fs.existsSync(path.join(next, BUILD_COMPLETE_FILE))) {
-      fs.renameSync(next, directory);
-      fs.rmSync(path.join(directory, BUILD_COMPLETE_FILE), { force: true });
+      renameWithRetry(next, directory);
     } else if (fs.existsSync(previous)) {
-      fs.renameSync(previous, directory);
+      renameWithRetry(previous, directory);
     }
   }
   if (fs.existsSync(directory)) {
+    fs.rmSync(path.join(directory, BUILD_COMPLETE_FILE), { force: true });
     fs.rmSync(next, { recursive: true, force: true });
     fs.rmSync(previous, { recursive: true, force: true });
   } else {

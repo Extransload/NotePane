@@ -7,7 +7,7 @@ const os = require("os");
 const path = require("path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { StickyStore } = require("../../electron/store.cjs");
+const { StickyStore, openStickyStore } = require("../../electron/store.cjs");
 const { assignBlockIds, noteHash } = require("../../electron/sync/noteFile.cjs");
 const { isOrderKey, keyBetween, keysBetween, rekeyInOrder } = require("../../electron/sync/orderKey.cjs");
 const { itemFileName, replaceDirectory, recoverDirectorySwap } = require("../../electron/sync/workspace.cjs");
@@ -357,23 +357,60 @@ test("a split cut short before the workspace is in place runs again to the same 
 test("a workspace swap cut short between its two renames is finished on the next start", () => {
   const directory = createTemporaryDirectory();
   const target = path.join(directory, "workspace");
-  replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "old.txt"), "old"));
+  // What a power cut right after the old directory was moved aside leaves.
+  fs.mkdirSync(`${target}.previous`);
+  fs.writeFileSync(path.join(`${target}.previous`, "old.txt"), "old");
+  fs.mkdirSync(`${target}.next`);
+  fs.writeFileSync(path.join(`${target}.next`, "new.txt"), "new");
+  fs.writeFileSync(path.join(`${target}.next`, ".complete"), "");
+
+  recoverDirectorySwap(target);
+  assert.deepEqual(listNames(target), ["new.txt"]);
+  assert.deepEqual(listNames(directory), ["workspace"]);
+});
+
+// fs.renameSync failing onto `target` with each listed code in turn, then working again.
+function withFailingRenamesOnto(target, codes, action) {
   const originalRename = fs.renameSync;
+  const remaining = [...codes];
   fs.renameSync = (from, to) => {
-    if (to === target) {
-      throw Object.assign(new Error("power cut"), { code: "EIO" });
+    if (to === target && remaining.length > 0) {
+      const code = remaining.shift();
+      throw Object.assign(new Error(`${code}: simulated rename failure`), { code });
     }
     return originalRename(from, to);
   };
   try {
-    assert.throws(() => replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "new.txt"), "new")));
+    return action();
   } finally {
     fs.renameSync = originalRename;
   }
+}
+
+test("a directory swap whose new directory cannot be moved in puts the old one back", () => {
+  const directory = createTemporaryDirectory();
+  const target = path.join(directory, "workspace");
+  replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "old.txt"), "old"));
+
+  assert.throws(
+    () => withFailingRenamesOnto(target, ["EIO"], () =>
+      replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "new.txt"), "new"))),
+    { code: "EIO" },
+  );
+  assert.deepEqual(listNames(target), ["old.txt"]);
+  assert.deepEqual(listNames(directory), ["workspace"]);
+
+  // When even putting it back fails, the next start brings the old one back, not the new one.
+  assert.throws(() => withFailingRenamesOnto(target, ["EIO", "EIO"], () =>
+    replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "new.txt"), "new"))));
   assert.equal(fs.existsSync(target), false);
   recoverDirectorySwap(target);
+  assert.deepEqual(listNames(target), ["old.txt"]);
+
+  // A rename blocked for a moment by a scanner is tried again.
+  withFailingRenamesOnto(target, ["EPERM", "EBUSY"], () =>
+    replaceDirectory(target, (next) => fs.writeFileSync(path.join(next, "new.txt"), "new")));
   assert.deepEqual(listNames(target), ["new.txt"]);
-  assert.deepEqual(listNames(directory), ["workspace"]);
 });
 
 test("a start that finds the workspace but no marker only writes the marker again", () => {
@@ -712,4 +749,155 @@ test("notes.json that still carries the marker is not read back", () => {
   writeJson(path.join(directory, "notes.json"), state);
 
   assert.equal(new StickyStore(directory).getNote("beta").title, "Beta");
+});
+
+// ---- Review fixes: nothing kept aside loses its images or files ----------------------------------
+
+function imageBlocks(url) {
+  return JSON.stringify([{ id: "image-block", type: "image", props: { url }, children: [] }]);
+}
+
+test("a recovery deletes no image that the moved-aside workspace or a kept copy still uses", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  const inCopy = store.assets.put(Buffer.from("used by notes.json only"), "image/png");
+  const inWorkspace = store.assets.put(Buffer.from("used by the workspace only"), "image/png");
+  store.updateContent({ noteId: "beta", blocksJSON: imageBlocks(inCopy), markdown: "" });
+  store.writeCompatCopyIfChanged();
+  // Added after the last copy was written: only the workspace knows it.
+  store.updateContent({ noteId: "alpha", blocksJSON: imageBlocks(inWorkspace), markdown: "" });
+  // The notes folder can no longer be listed.
+  const notesDirectory = path.join(directory, "workspace", "notes");
+  fs.renameSync(notesDirectory, path.join(directory, "workspace", "notes-moved"));
+  fs.writeFileSync(notesDirectory, "not a folder");
+
+  const recovering = new StickyStore(directory);
+  assert.equal(recovering.needsRecovery(), true);
+  // The copy from the update knows neither picture.
+  recovering.recoverFrom(recovering.getRecoverySources().find((source) => source.kind === "pre-split").path);
+  assert.ok(fs.existsSync(recovering.assets.filePathFor(inCopy)));
+  assert.ok(fs.existsSync(recovering.assets.filePathFor(inWorkspace)));
+  const issue = recovering.getLoadIssues().find((candidate) => candidate.kind === "recovered");
+  assert.match(issue.backupPath, /workspace\.unreadable-/);
+
+  // Later starts clean up, but keep what the kept copies use.
+  const orphan = recovering.assets.put(Buffer.from("used by nothing"), "image/png");
+  const later = new StickyStore(directory);
+  assert.equal(later.getLoadIssues().length, 0);
+  assert.equal(fs.existsSync(later.assets.filePathFor(orphan)), false);
+  assert.ok(fs.existsSync(later.assets.filePathFor(inCopy)));
+  assert.ok(fs.existsSync(later.assets.filePathFor(inWorkspace)));
+});
+
+test("a backup import whose swap fails keeps the workspace and the app's edits", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  const backupSource = new StickyStore(createTemporaryDirectory());
+  backupSource.createNote({ width: 900, height: 700 });
+  const backup = backupSource.createBackup();
+  const workspace = path.join(directory, "workspace");
+
+  assert.throws(() => withFailingRenamesOnto(workspace, ["EIO"], () => store.restoreBackup(backup)), { code: "EIO" });
+  assert.deepEqual(store.listNotes().map((note) => note.id), ["alpha", "beta"]);
+  store.updateContent({ noteId: "beta", blocksJSON: imageBlocks("https://example.com/a.png"), markdown: "after" });
+
+  const reloaded = new StickyStore(directory);
+  assert.deepEqual(reloaded.listNotes().map((note) => note.id), ["alpha", "beta"]);
+  assert.deepEqual(reloaded.listTrash().map((note) => note.id), ["gamma"]);
+  assert.equal(reloaded.getNote("beta").markdown, "after");
+  assert.deepEqual(listNames(directory).filter((name) => name.startsWith("workspace")), ["workspace"]);
+});
+
+test("when the old workspace cannot even be put back, saves fail and the next start restores it", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  const backupSource = new StickyStore(createTemporaryDirectory());
+  backupSource.createNote({ width: 900, height: 700 });
+  const backup = backupSource.createBackup();
+  const workspace = path.join(directory, "workspace");
+
+  assert.throws(() => withFailingRenamesOnto(workspace, ["EIO", "EIO"], () => store.restoreBackup(backup)));
+  assert.equal(fs.existsSync(workspace), false);
+  // A save does not make a new workspace holding this one note.
+  assert.throws(
+    () => store.updateContent({ noteId: "beta", blocksJSON: imageBlocks("https://example.com/a.png"), markdown: "x" }),
+    { code: "ENOENT" },
+  );
+  assert.equal(fs.existsSync(workspace), false);
+
+  const reloaded = new StickyStore(directory);
+  assert.deepEqual(reloaded.listNotes().map((note) => note.id), ["alpha", "beta"]);
+  assert.deepEqual(reloaded.listTrash().map((note) => note.id), ["gamma"]);
+});
+
+test("a backup import whose clean-up fails is still the workspace the app shows", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  const backupSource = new StickyStore(createTemporaryDirectory());
+  const imported = backupSource.createNote({ width: 900, height: 700 });
+  const backup = backupSource.createBackup();
+  const previous = path.join(directory, "workspace.previous");
+  const originalRm = fs.rmSync;
+  fs.rmSync = (target, options) => {
+    if (target === previous && fs.existsSync(previous)) {
+      throw Object.assign(new Error("EBUSY: simulated"), { code: "EBUSY" });
+    }
+    return originalRm(target, options);
+  };
+  try {
+    quietly(() => store.restoreBackup(backup));
+  } finally {
+    fs.rmSync = originalRm;
+  }
+  assert.deepEqual(store.listNotes().map((note) => note.id), [imported.id]);
+  const reloaded = new StickyStore(directory);
+  assert.deepEqual(reloaded.listNotes().map((note) => note.id), [imported.id]);
+  assert.equal(fs.existsSync(previous), false);
+});
+
+test("a save after the workspace went away while the app ran fails, and the next start offers recovery", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  store.writeCompatCopyIfChanged();
+  fs.rmSync(path.join(directory, "workspace"), { recursive: true });
+
+  assert.throws(() => store.setNoteTags({ noteId: "beta", tags: ["lost"] }), { code: "ENOENT" });
+  assert.throws(() => store.createFolder({ name: "Lost" }), { code: "ENOENT" });
+  assert.equal(fs.existsSync(path.join(directory, "workspace")), false);
+  assert.equal(new StickyStore(directory).needsRecovery(), true);
+});
+
+test("a note file that could not be read is kept through a backup import", () => {
+  const directory = createTemporaryDirectory();
+  writeReleaseUserData(directory);
+  const store = new StickyStore(directory);
+  const backup = store.createBackup();
+  fs.writeFileSync(noteFile(directory, "beta"), "{broken", "utf8");
+
+  const reloaded = quietly(() => new StickyStore(directory));
+  const kept = reloaded.getLoadIssues()[0].backupPath;
+  assert.equal(path.dirname(kept), path.join(directory, "unreadable"));
+  reloaded.restoreBackup(backup);
+  assert.equal(fs.readFileSync(kept, "utf8"), "{broken");
+});
+
+test("a store that cannot open reports why, naming the data folder", () => {
+  const directory = createTemporaryDirectory();
+  // A file where the data folder should be: nothing in it can be read or written.
+  const userDataPath = path.join(directory, "NotePane");
+  fs.writeFileSync(userDataPath, "not a folder");
+  let failure = null;
+  const store = openStickyStore(userDataPath, (reported) => {
+    failure = reported;
+  });
+  assert.equal(store, null);
+  assert.ok(failure.detail.includes(userDataPath));
+  assert.ok(failure.error instanceof Error);
+  assert.equal(fs.readFileSync(userDataPath, "utf8"), "not a folder");
+  assert.ok(openStickyStore(createTemporaryDirectory(), () => assert.fail("opened")) instanceof StickyStore);
 });

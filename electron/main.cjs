@@ -25,7 +25,7 @@ if (process.env.BLOCKNOTE_STICKY_QUIET === "1") {
   app.setActivationPolicy?.("accessory");
 }
 const {
-  StickyStore,
+  openStickyStore,
   DEFAULT_KEYBOARD_SHORTCUTS,
   normalizeBlocksJSON,
   stepAppZoom,
@@ -2761,6 +2761,11 @@ function reportStoreLoadIssues() {
         return `The note "${issue.noteTitle}" has editor data that could not be read. ` +
           `It opens empty; the original data is kept in ${issue.fileName} as unreadableBlocksJSON.`;
       }
+      if (issue.kind === "recovered") {
+        return `Your notes were restored from ${issue.fileName}.` +
+          (issue.backupPath ? ` The notes folder that could not be read was kept at:\n${issue.backupPath}` : "") +
+          "\nUnused images are not cleaned up on this start.";
+      }
       return issue.backupPath
         ? `${issue.fileName} was moved to:\n${issue.backupPath}`
         : `${issue.fileName} could not be preserved (${issue.message}).`;
@@ -2794,7 +2799,23 @@ app.whenReady().then(() => {
   app.name = APP_NAME;
   app.setName(APP_NAME);
 
-  store = new StickyStore(app.getPath("userData"));
+  store = openStickyStore(app.getPath("userData"), (failure) => {
+    console.error("[NotePane] Failed to open the data folder:", failure.error);
+    if (!quietTestMode) {
+      dialog.showMessageBoxSync({
+        type: "error",
+        title: failure.title,
+        message: failure.message,
+        detail: failure.detail,
+        buttons: ["Quit"],
+        noLink: true,
+      });
+    }
+  });
+  if (!store) {
+    app.exit(1);
+    return;
+  }
   if (store.needsRecovery() && !recoverMissingWorkspace()) {
     // Nothing was read or written: the copies stay as they are for another try.
     app.exit(0);

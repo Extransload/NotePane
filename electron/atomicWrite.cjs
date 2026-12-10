@@ -30,8 +30,12 @@ function renameWithRetry(fromPath, toPath) {
 
 // Writes data to a sibling temporary file, flushes it to disk, then renames it
 // over filePath, so a crash or power loss leaves either the old or the new file.
-function writeFileAtomic(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+// With `createDirectory: false` a missing folder is an error (ENOENT) instead of
+// being made: a note file must not bring back a workspace folder that is gone.
+function writeFileAtomic(filePath, data, { createDirectory = true } = {}) {
+  if (createDirectory) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  }
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
     const descriptor = fs.openSync(temporaryPath, "w");
@@ -50,5 +54,6 @@ function writeFileAtomic(filePath, data) {
 }
 
 module.exports = {
+  renameWithRetry,
   writeFileAtomic,
 };

@@ -489,8 +489,10 @@ class StickyStore {
     }
     const { state } = parseLegacyState(readJsonFile(source.path));
     const timestamp = fileTimestamp();
-    if (fs.existsSync(this.paths.workspaceDirectory)) {
-      fs.renameSync(this.paths.workspaceDirectory, `${this.paths.workspaceDirectory}.unreadable-${timestamp}`);
+    const movedTo = `${this.paths.workspaceDirectory}.unreadable-${timestamp}`;
+    const workspaceWasThere = fs.existsSync(this.paths.workspaceDirectory);
+    if (workspaceWasThere) {
+      fs.renameSync(this.paths.workspaceDirectory, movedTo);
     }
     if (source.path !== this.paths.compatFile && fs.existsSync(this.paths.compatFile)) {
       fs.copyFileSync(this.paths.compatFile, path.join(this.directoryPath, `notes.pre-recovery-${timestamp}.json`));
@@ -503,6 +505,14 @@ class StickyStore {
       }
     }
     this.recovery = null;
+    // Reported, which also keeps the asset clean-up from running against the restored copy
+    // alone: notes added after that copy may use images it does not know.
+    this.loadIssues.push({
+      kind: "recovered",
+      fileName: source.fileName,
+      backupPath: workspaceWasThere ? movedTo : null,
+      message: "The notes folder was missing or unreadable, so the notes were restored from a copy.",
+    });
     this.loadWorkspace(windowStates);
     this.writeWindows();
     this.compatDirty = true;
@@ -585,7 +595,7 @@ class StickyStore {
   }
 
   // Loads every note and folder file. A file that does not parse is moved to
-  // workspace/unreadable and reported, which also stops the asset clean-up for this start.
+  // userData/unreadable and reported, which also stops the asset clean-up for this start.
   loadWorkspace(windowStates) {
     const editorPreferences = this.state.editorPreferences;
     const notes = [];
@@ -653,7 +663,8 @@ class StickyStore {
       return [];
     }
     for (const { fileName, error } of result.unreadable) {
-      const unreadableDirectory = path.join(this.paths.workspaceDirectory, "unreadable");
+      // Outside the workspace, so a backup import that replaces the workspace keeps it.
+      const unreadableDirectory = this.paths.unreadableDirectory;
       const movedTo = path.join(unreadableDirectory, `${kind}-${fileTimestamp()}-${fileName}`);
       let preservedPath = movedTo;
       try {
@@ -842,7 +853,10 @@ class StickyStore {
   // fields) on the note in memory too, so it looks the same as when it is read back.
   writeNote(note, directory = this.paths.notesDirectory) {
     const content = noteFileContent(note, this.device.deviceId);
-    writeJsonFile(path.join(directory, itemFileName(note.id)), content);
+    // A missing folder fails the write rather than being made: a workspace that went away while
+    // the app ran is not replaced by one holding this note alone, and the next start offers
+    // recovery (4장 1단계-3).
+    writeJsonFile(path.join(directory, itemFileName(note.id)), content, { createDirectory: false });
     const { format, schema, hash, vv, writtenBy } = content;
     Object.assign(note, { format, schema, hash, vv, writtenBy });
     this.compatDirty = true;
@@ -855,7 +869,7 @@ class StickyStore {
 
   writeFolder(folder, directory = this.paths.foldersDirectory) {
     const content = folderFileContent(folder, this.device.deviceId);
-    writeJsonFile(path.join(directory, itemFileName(folder.id)), content);
+    writeJsonFile(path.join(directory, itemFileName(folder.id)), content, { createDirectory: false });
     const { format, hash, vv, writtenBy } = content;
     Object.assign(folder, { format, hash, vv, writtenBy });
     this.compatDirty = true;
@@ -1015,7 +1029,56 @@ class StickyStore {
     if (icon?.startsWith("notepane-asset:")) {
       referenced.add(icon);
     }
+    // Copies NotePane kept rather than deleted keep their images too, so restoring one later
+    // finds its pictures: an unreadable workspace moved aside, unreadable note files, and the
+    // notes.json copies from the split and from a recovery.
+    for (const filePath of this.listKeptCopyFiles()) {
+      let text;
+      try {
+        text = fs.readFileSync(filePath, "utf8");
+      } catch {
+        continue;
+      }
+      for (const url of AssetStore.referencedUrls(text)) {
+        referenced.add(url);
+      }
+    }
     return referenced;
+  }
+
+  listKeptCopyFiles() {
+    const files = [];
+    const walk = (directory) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(directory, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          walk(entryPath);
+        } else if (entry.isFile()) {
+          files.push(entryPath);
+        }
+      }
+    };
+    let names;
+    try {
+      names = fs.readdirSync(this.directoryPath);
+    } catch {
+      return files;
+    }
+    for (const name of names) {
+      const entryPath = path.join(this.directoryPath, name);
+      if (name.startsWith("workspace.unreadable-") || entryPath === this.paths.unreadableDirectory) {
+        walk(entryPath);
+      } else if (/^notes\.pre-(split|recovery)-.*\.json$/.test(name)) {
+        files.push(entryPath);
+      }
+    }
+    return files;
   }
 
   getAppTheme() {
@@ -3172,8 +3235,27 @@ function normalizeLook(value) {
   };
 }
 
+// Opens the store, or reports why it could not: `onFailure({ title, message, detail })` gets a
+// message naming the data folder, and null is returned. Opening reads and may migrate files, and
+// any of that can fail (a read-only or full disk, a folder where a file should be).
+function openStickyStore(userDataPath, onFailure) {
+  try {
+    return new StickyStore(userDataPath);
+  } catch (error) {
+    onFailure({
+      title: "NotePane could not open its data",
+      message: "NotePane could not read or set up the folder it keeps your notes in, so it will quit.",
+      detail: `${error?.message ?? String(error)}\n\nData folder: ${userDataPath}\n\n` +
+        "Nothing was deleted. Check that the folder can be written to and that the disk has space, then open NotePane again.",
+      error,
+    });
+    return null;
+  }
+}
+
 module.exports = {
   StickyStore,
+  openStickyStore,
   NOTE_PANE_BACKUP_FORMAT,
   NOTE_PANE_BACKUP_VERSION,
   DEFAULT_NOTE_TITLE,

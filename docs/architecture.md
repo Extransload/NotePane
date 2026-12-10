@@ -204,8 +204,18 @@ userData/
   the marker (only `local/` lost) is kept and only the marker and settings are written again, from `notes.json`.
 - Marker but no readable `workspace/notes`: recovery. The store reads and writes nothing and main asks
   (`recoverMissingWorkspace`) whether to rebuild from `notes.json` or `notes.pre-split-*`, or quit; rebuilding moves an
-  unreadable workspace aside and keeps the `notes.json` it replaces as `notes.pre-recovery-<time>.json`. With no copy
-  at all the app starts empty and reports it.
+  unreadable workspace aside (`workspace.unreadable-<time>`) and keeps the `notes.json` it replaces as
+  `notes.pre-recovery-<time>.json`. That start reports the recovery (a `recovered` load issue) and so cleans up no
+  assets. With no copy at all the app starts empty and reports it.
+- A note or folder file that does not parse is moved to `userData/unreadable/`, outside the workspace, so a backup
+  import keeps it. The images that `workspace.unreadable-*`, `unreadable/`, `notes.pre-split-*` and
+  `notes.pre-recovery-*` use count as used (`listKeptCopyFiles`), so restoring one of them later finds its pictures.
+- Note and folder writes never create a missing folder: if `workspace/` goes away while the app runs, saves fail
+  and the next start offers recovery, instead of a new workspace holding only the notes saved since.
+- `replaceDirectory` retries each rename while a file is briefly locked. When the new directory cannot be moved in,
+  it puts the old one back and throws; if even that fails, the new one loses its completion mark, so the next start
+  restores the old one. Failing to delete the replaced copy afterwards is only logged.
+- A store that cannot open at all (`openStickyStore`) shows an error naming the data folder, and the app quits.
 - `notes.json` is written in the 0.5.19 form (`version` 12, numeric `sortOrder`, window state on each note) with
   `writtenByNewApp: true`, then `compat-base.json` with the same content: at startup when anything changed, once a
   minute when anything changed (`writeCompatCopy` in main) and on quit. A `notes.json` without the marker at startup
@@ -237,7 +247,8 @@ Uploaded media never stays in note JSON. Upload and crop store bytes through the
 import, backup restore) is moved into an asset file on save. On startup the store migrates inline images left in
 the note files and `note-history.json` (keeping `notes.pre-assets-<timestamp>.json`, in the `notes.json` form, and
 `note-history.pre-assets-<timestamp>.json`), then deletes asset files that no note file, trashed note, history
-version or setting references. It skips both steps when a store file failed to load. Workspace
+version, setting or kept copy (see Storage layout) references. It skips both steps when a store file failed to load
+or the workspace was just recovered. Workspace
 backups and Markdown export inline the assets again, so those files stay self-contained. The browser preview has no
 asset store and keeps data URLs.
 
