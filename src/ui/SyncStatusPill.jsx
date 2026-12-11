@@ -29,13 +29,20 @@ const STATE_ICONS = {
   "data-missing": AlertCircle,
 };
 
-// The states that need no words: the glyph says them, and the tooltip names them.
+// The states that need no words: the glyph says them, and the tooltip names them. Edits waiting
+// for the typing to pause are "pending", a quiet grey cloud, until they really go up.
 function getGlyphState(status) {
   switch (status?.state) {
     case "synced":
       return "done";
     case "syncing":
-      return (status.pendingCount ?? 0) > 0 ? "uploading" : "receiving";
+      if (status.uploadingNoteIds?.length) {
+        return "uploading";
+      }
+      if (status.transferring) {
+        return "receiving";
+      }
+      return "pending";
     case "offline":
       return "offline";
     default:
@@ -45,8 +52,9 @@ function getGlyphState(status) {
 
 const GLYPH_LABELS = {
   done: "Synced",
-  uploading: "Syncing…",
-  receiving: "Syncing…",
+  pending: "Saved here, uploading shortly",
+  uploading: "Uploading…",
+  receiving: "Getting changes…",
   offline: "Offline",
 };
 

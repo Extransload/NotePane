@@ -2062,10 +2062,12 @@ function installIpcHandlers() {
       baseBodyHash: payload?.baseBodyHash,
     });
 
+    if (note) {
+      // The note being typed in: its upload waits for the typing to pause.
+      syncEngine?.noteChanged(resolvedNoteId);
+    }
     if (note && (note.title !== previousTitle || wasTemplateSeed || merged)) {
       broadcastNotesChanged({ activeNote: note });
-    } else if (note) {
-      syncEngine?.noteChanged();
     }
 
     return merged ? { note, merged: true } : note;

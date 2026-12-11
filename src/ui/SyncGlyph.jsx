@@ -4,6 +4,7 @@
  * - "uploading" / "receiving": a comet of light runs round a faint ring while a small cloud's
  *   arrow rises or falls in the middle.
  * - "done": the ring closes in green and a check draws itself in.
+ * - "pending": a quiet grey cloud: edits saved here, going up once the typing pauses.
  * - "offline": a grey cloud with a stroke through it.
  * The pieces stay mounted and CSS moves between them (src/styles/sync.css `.sync-glyph`).
  * `size` is the outer box in px.

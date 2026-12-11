@@ -335,14 +335,22 @@ test("the header pill follows the sync state and opens Settings > Sync", async (
   await expect.poll(() => shows(".sync-glyph-comet")).toBe(false);
   await expect(pill(page)).toHaveAttribute("data-tone", "quiet");
 
-  await setStatus(page, { state: "syncing", label: "Syncing…", pendingCount: 1 });
-  await expect(pill(page)).toHaveAccessibleName("Sync: Syncing…");
+  // Edits saved here and waiting for the typing to pause: a quiet cloud, no comet.
+  await setStatus(page, { state: "syncing", label: "Syncing…", pendingCount: 1, uploadingNoteIds: [] });
+  await expect(pill(page)).toHaveAccessibleName("Sync: Saved here, uploading shortly");
+  await expect(glyph).toHaveAttribute("data-state", "pending");
+  await expect.poll(() => shows(".sync-glyph-comet")).toBe(false);
+
+  await setStatus(page, { uploadingNoteIds: ["todo"] });
+  await expect(pill(page)).toHaveAccessibleName("Sync: Uploading…");
   await expect(glyph).toHaveAttribute("data-state", "busy");
   await expect(glyph).toHaveAttribute("data-direction", "up");
   await expect.poll(() => shows(".sync-glyph-comet")).toBe(true);
   await expect.poll(() => shows(".sync-glyph-check")).toBe(false);
-  await setStatus(page, { pendingCount: 0 });
+  await setStatus(page, { pendingCount: 0, uploadingNoteIds: [], transferring: true });
   await expect(glyph).toHaveAttribute("data-direction", "down");
+  await expect(pill(page)).toHaveAccessibleName("Sync: Getting changes…");
+  await setStatus(page, { transferring: false });
 
   await setStatus(page, { state: "offline", label: "Offline" });
   await expect(pill(page)).toHaveAccessibleName("Sync: Offline");
@@ -838,12 +846,17 @@ test("the open note shows its own sync state in the editor corner", async ({ pag
   await setStatus(page, { state: "syncing", label: "Syncing…", pendingNoteIds: ["other"], transferring: false });
   await expect(chip).toHaveCount(0);
 
+  // This note's edits waiting for the typing to pause say nothing either: they are saved here.
   await setStatus(page, { pendingNoteIds: ["todo"] });
+  await page.waitForTimeout(1000);
+  await expect(chip).toHaveCount(0);
+
+  await setStatus(page, { uploadingNoteIds: ["todo"] });
   await expect(chip).toHaveAttribute("data-state", "uploading");
   await expect(chip).toHaveAccessibleName("Uploading this note");
   await expect(chip).toHaveText("");
 
-  await setStatus(page, { state: "synced", label: "Synced", pendingNoteIds: [] });
+  await setStatus(page, { state: "synced", label: "Synced", pendingNoteIds: [], uploadingNoteIds: [] });
   await expect(chip).toHaveAttribute("data-state", "done");
   await expect(chip.locator(".sync-glyph")).toHaveAttribute("data-state", "done");
   await expect(chip).toHaveCount(0, { timeout: 4000 });
@@ -866,7 +879,7 @@ test("a moment of sync work does not blink the header and editor glyphs", async 
     const element = document.querySelector("[data-testid=sync-status-pill] .sync-glyph");
     const observer = new MutationObserver(() => states.add(element.dataset.state));
     observer.observe(element, { attributes: true, attributeFilter: ["data-state"] });
-    window.fakeSync.set({ state: "syncing", label: "Syncing…", pendingCount: 1, pendingNoteIds: ["todo"] });
+    window.fakeSync.set({ state: "syncing", label: "Syncing…", pendingCount: 1, pendingNoteIds: ["todo"], uploadingNoteIds: ["todo"] });
     await new Promise((resolve) => setTimeout(resolve, 300));
     window.fakeSync.set({ state: "synced", label: "Synced", pendingCount: 0, pendingNoteIds: [] });
     await new Promise((resolve) => setTimeout(resolve, 1200));

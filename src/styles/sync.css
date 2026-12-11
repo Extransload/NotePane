@@ -1437,7 +1437,8 @@ body.is-exporting .note-sync-dock {
   --glyph-tone: var(--icon-tone-export);
 }
 
-.sync-glyph[data-state="offline"] {
+.sync-glyph[data-state="offline"],
+.sync-glyph[data-state="pending"] {
   --glyph-tone: var(--sticky-muted-color);
 }
 
@@ -1519,7 +1520,8 @@ body.is-exporting .note-sync-dock {
   transform: scale(0.4);
 }
 
-.sync-glyph[data-state="offline"] .sync-glyph-cloud {
+.sync-glyph[data-state="offline"] .sync-glyph-cloud,
+.sync-glyph[data-state="pending"] .sync-glyph-cloud {
   transform: scale(1.12);
 }
 
@@ -1537,7 +1539,8 @@ body.is-exporting .note-sync-dock {
   animation: syncArrowFall 1.1s ease-in-out infinite;
 }
 
-.sync-glyph[data-state="offline"] .sync-glyph-arrow {
+.sync-glyph[data-state="offline"] .sync-glyph-arrow,
+.sync-glyph[data-state="pending"] .sync-glyph-arrow {
   opacity: 0;
 }
 

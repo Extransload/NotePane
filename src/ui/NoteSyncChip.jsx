@@ -6,18 +6,18 @@ import { SyncGlyph } from "./SyncGlyph.jsx";
 // How long the check stays after this note's sync ends.
 const SYNCED_SHOWN_MS = 1600;
 
-// What the open note's sync icon shows: "uploading" while this note has edits not uploaded yet,
+// What the open note's sync icon shows: "uploading" while this note is going up right now,
 // "receiving" while a round takes changes in, "offline" while its edits wait for the network,
-// else nothing.
+// else nothing. Edits saved here and waiting for the typing to pause show nothing: they are safe
+// on this device and go up in a few seconds.
 export function getNoteSyncState(status, noteId) {
   if (!isSyncConnected(status)) {
     return null;
   }
-  const pending = status.pendingNoteIds?.includes(noteId) ?? false;
   if (status.state === "offline") {
-    return pending ? "offline" : null;
+    return status.pendingNoteIds?.includes(noteId) ? "offline" : null;
   }
-  if (pending) {
+  if (status.state === "syncing" && status.uploadingNoteIds?.includes(noteId)) {
     return "uploading";
   }
   return status.state === "syncing" && status.transferring ? "receiving" : null;

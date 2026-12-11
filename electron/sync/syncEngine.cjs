@@ -50,8 +50,10 @@ const POLL_FOCUSED_MIN_MS = 3 * SECOND;
 const POLL_FOCUSED_MAX_MS = 10 * SECOND;
 const POLL_MIN_MS = 15 * SECOND;
 const POLL_MAX_MS = 2 * MINUTE;
-// A save here starts a round this soon after it, so a burst of saves goes up together.
-const SAVE_SETTLE_MS = 2 * SECOND;
+// An edit goes up once typing in its note has paused this long, and at the latest this long after
+// the first edit not yet uploaded, so a burst of small edits is one upload.
+const UPLOAD_IDLE_MS = 4 * SECOND;
+const UPLOAD_MAX_WAIT_MS = 30 * SECOND;
 // A note is uploaded again no sooner than this after its last upload, unless sync is flushed.
 const UPLOAD_GAP_MS = 5 * SECOND;
 // The first device lists Drive again this long after making vault.bin (5.5).
@@ -230,6 +232,11 @@ class SyncEngine {
     this.pollDelay = POLL_MIN_MS;
     this.focused = false;
     this.uploadDueAt = null;
+    // Per note: when it was last edited here, when its first edit not yet uploaded was, and the
+    // notes going up right now.
+    this.lastEditAt = new Map();
+    this.firstEditAt = new Map();
+    this.uploadingIds = new Set();
     this.transferring = false;
     this.timer = null;
     this.started = false;
@@ -471,6 +478,7 @@ class SyncEngine {
       // For the open editor's own sync chip: notes with edits not uploaded yet, and whether this
       // round is moving anything.
       pendingNoteIds: pending.filter((id) => this.store.getStoredNote(id)),
+      uploadingNoteIds: [...this.uploadingIds],
       transferring: this.transferring,
       // Deletions, choices and merges written down but not done yet (shown before a disconnect, 3.3).
       pendingIntentCount: intents.length,
@@ -1068,13 +1076,21 @@ class SyncEngine {
     }
   }
 
-  // A note was saved here: sync again within SAVE_SETTLE_MS.
-  noteChanged() {
+  // Something was saved here: sync once typing pauses. `noteId` names the note whose content
+  // changed, so its upload waits for the pause (UPLOAD_IDLE_MS); other changes go up then too.
+  noteChanged(noteId = null) {
     if (!this.isConnected()) {
       return;
     }
+    if (noteId) {
+      const now = this.clock.now();
+      this.lastEditAt.set(noteId, now);
+      if (!this.firstEditAt.has(noteId)) {
+        this.firstEditAt.set(noteId, now);
+      }
+    }
     this.pollDelay = this.pollRange()[0];
-    this.schedule(SAVE_SETTLE_MS);
+    this.schedule(UPLOAD_IDLE_MS);
     this.emitStatus();
   }
 
@@ -1803,11 +1819,34 @@ class SyncEngine {
     const planBase = base ?? { hash: null, vv: {} };
     const baseOnDrive = Boolean(base) && versions.some((version) => version.hash === base.hash && sameVector(version.vv, base.vv));
     const steps = planNote({ heads, base: planBase, localHash: local.hash, deviceId: this.store.getDeviceId(), baseOnDrive });
+    // While the user is still typing in a note, a plain upload of it waits until the typing pauses
+    // for UPLOAD_IDLE_MS, but never longer than UPLOAD_MAX_WAIT_MS after the first edit not yet
+    // uploaded, so a burst of small edits goes up once. Anything that brings another device's
+    // version in runs at once.
+    const lastEditAt = this.lastEditAt.get(id);
+    const firstEditAt = this.firstEditAt.get(id) ?? lastEditAt;
+    if (
+      !context.flush && lastEditAt !== undefined && steps.length === 1 && steps[0].type === "upload" &&
+      this.clock.now() - lastEditAt < UPLOAD_IDLE_MS && this.clock.now() - firstEditAt < UPLOAD_MAX_WAIT_MS
+    ) {
+      context.uploadLater = true;
+      const dueAt = Math.min(lastEditAt + UPLOAD_IDLE_MS, firstEditAt + UPLOAD_MAX_WAIT_MS);
+      context.uploadDueAt = Math.min(context.uploadDueAt ?? Infinity, dueAt);
+      return;
+    }
     for (const step of steps) {
       if (step.type === "receive") {
         await this.receive(adapter, id, step.head, local.hash, context, "interval");
       } else if (step.type === "upload") {
-        await this.uploadItem(adapter, id, base ? step.parents : [], step.vv, context);
+        // The editor's own sync icon turns busy only while its note is really going up.
+        this.uploadingIds.add(id);
+        this.emitStatus();
+        try {
+          await this.uploadItem(adapter, id, base ? step.parents : [], step.vv, context);
+          this.firstEditAt.delete(id);
+        } finally {
+          this.uploadingIds.delete(id);
+        }
       } else if (step.type === "reupload") {
         await this.reuploadBase(adapter, id, base, context);
       } else if (step.type === "mergeLocal") {

@@ -571,3 +571,41 @@ test("this device's own uploads coming back from Drive do not count as something
   assert.ok(!states.includes("syncing"), `the own upload's echo showed ${states.join(", ")}`);
   assert.ok(note.id);
 }));
+
+test("a burst of small edits goes up once the typing pauses, and at most 30 s after it began", withWorld(async (world) => {
+  const mac = addDevice(world, "Mac");
+  const pc = addDevice(world, "PC");
+  await connectAll([mac, pc]);
+  const note = createNote(mac, "Plan", ["one"]);
+  await syncAll([mac, pc]);
+  // Long after its last upload, so only the pause rule can hold the edits back.
+  world.advance(60_000);
+  const uploads = () => driveFiles(world).filter((file) => file.name.startsWith(`note-${note.id}.`)).map((file) => file.name).sort().join();
+  const before = uploads();
+
+  // Typing: a save every second; rounds in between upload nothing.
+  for (let second = 0; second < 3; second += 1) {
+    editNote(mac, note.id, ["one", `typing ${second}`]);
+    mac.engine.noteChanged(note.id);
+    await mac.engine.runRound();
+    world.advance(1000);
+  }
+  assert.equal(mac.engine.getStatus().pendingCount, 1);
+  assert.equal(uploads(), before, "nothing went up while typing");
+
+  // The typing pauses: the next round uploads it once.
+  world.advance(4000);
+  await mac.engine.runRound();
+  assert.equal(mac.engine.getStatus().pendingCount, 0);
+
+  // Typing that never pauses still goes up 30 s after its first unsent edit.
+  for (let second = 0; second <= 30; second += 1) {
+    editNote(mac, note.id, ["one", `long ${second}`]);
+    mac.engine.noteChanged(note.id);
+    await mac.engine.runRound();
+    world.advance(1000);
+  }
+  assert.equal(mac.engine.getStatus().pendingCount <= 1, true);
+  await pc.engine.syncNow();
+  assert.match(texts(pc.store.getStoredNote(note.id)).join(" "), /long (2[89]|30)/);
+}));
