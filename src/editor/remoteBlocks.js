@@ -199,6 +199,17 @@ export function planRemoteBlocks({ from, to, current }) {
   return { removals, replacements, placements, complete };
 }
 
+/**
+ * The top-level blocks of `after` that `before` did not have as they are: new ones and changed
+ * ones (children included), in `after`'s order. With no `before`, every block.
+ */
+export function changedTopLevelIds(before, after) {
+  const beforeMap = blocksById(before);
+  return (Array.isArray(after) ? after : [])
+    .filter((block) => block?.id && !sameValue(beforeMap.get(block.id), block))
+    .map((block) => block.id);
+}
+
 export function isRemotePlanEmpty(plan) {
   return plan.replacements.length === 0 && plan.removals.length === 0 && plan.placements.length === 0;
 }

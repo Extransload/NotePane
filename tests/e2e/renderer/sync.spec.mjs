@@ -671,10 +671,31 @@ const caretBlockId = (page) => page.evaluate(() => {
   return element?.closest(".bn-block-outer")?.getAttribute("data-id") ?? null;
 });
 
+// Whether the caret is collapsed at the very end of block `id`'s text, both on screen and in the
+// editor's own state (ProseMirror reads a DOM selection change a moment later; a transaction in
+// between puts the caret back where its state still had it).
+const caretAtEnd = (page, id) => page.evaluate((blockId) => {
+  const selection = window.getSelection();
+  const content = document.querySelector(`.bn-block-outer[data-id="${blockId}"] .bn-inline-content`);
+  if (!selection?.isCollapsed || !content || !content.contains(selection.anchorNode)) {
+    return false;
+  }
+  const rest = document.createRange();
+  rest.setStart(selection.anchorNode, selection.anchorOffset);
+  rest.setEnd(content, content.childNodes.length);
+  const state = document.querySelector(".ProseMirror")?.editor?.state;
+  const head = state?.selection.$head;
+  const stateAtEnd = Boolean(head) && state.selection.empty &&
+    head.parentOffset === head.parent.content.size && head.parent.textContent === content.textContent;
+  return rest.toString() === "" && stateAtEnd;
+}, id);
+
+// Clicks the block and moves the caret to its end, waiting until the editor really put it there
+// (the click can land mid-line and End is taken in a moment later).
 async function placeCaretAtEnd(page, id) {
   await blockText(page, id).click();
   await page.keyboard.press("End");
-  await expect.poll(() => caretBlockId(page)).toBe(id);
+  await expect.poll(() => caretAtEnd(page, id)).toBe(true);
 }
 
 const remoteBlocks = (page, texts) => page.evaluate((entries) =>
@@ -691,7 +712,8 @@ test("another device's change comes in while the caret stays in an untouched blo
   const newHash = await page.evaluate((next) => window.fakeNotes.remote("todo", next), blocks);
 
   await expect(blockText(page, "todo-1")).toHaveText("Write the API contract (from MacBook Air)");
-  expect(await caretBlockId(page)).toBe("todo-3");
+  // The caret is where the user left it: the end of the untouched line.
+  expect(await caretAtEnd(page, "todo-3")).toBe(true);
   // Taking the change in is not an edit of this device: nothing was saved for it.
   await page.waitForTimeout(400);
   expect(await page.evaluate(() => window.fakeNotes.saves.length)).toBe(0);
@@ -895,4 +917,29 @@ test("a moment of sync work does not blink the header and editor glyphs", async 
   });
   expect(seen).toEqual([]);
   await expect(page.getByTestId("note-sync-chip")).toHaveCount(0);
+});
+
+test("a note another device changed in the background marks its tab and lights up what changed when opened", async ({ page }) => {
+  await openApp(page, { withVersionNote: true });
+  const miniRow = page.locator(".session-tab-row").filter({ has: page.locator(".session-version-tag", { hasText: "Mac mini" }) });
+  await expect(miniRow).toHaveCount(1);
+  await expect(miniRow.locator(".session-sync-arrival")).toHaveCount(0);
+
+  const blocks = await remoteBlocks(page, [
+    ["v-1", "Write the API contract"],
+    ["v-2", "Review the sync mockup today and tomorrow"],
+    ["v-3", "Book the trip"],
+  ]);
+  await page.evaluate((next) => window.fakeNotes.remote("todo-mini", next), blocks);
+  // The open note is untouched; the other tab gets the mark.
+  await expect(miniRow.locator(".session-sync-arrival")).toHaveAttribute("aria-label", "Updated on another device");
+  await expect(page.locator(".has-sync-arrival")).toHaveCount(1);
+
+  await miniRow.locator(".session-name").click();
+  await expect(blockText(page, "v-2")).toHaveText("Review the sync mockup today and tomorrow");
+  // Only the changed block lights up, and the mark is gone.
+  await expect(page.locator('.bn-block-outer[data-id="v-2"]')).toHaveClass(/is-remote-reveal/);
+  await expect(page.locator('.bn-block-outer[data-id="v-1"]')).not.toHaveClass(/is-remote-reveal/);
+  await expect(page.locator(".session-sync-arrival")).toHaveCount(0);
+  await expect(page.locator('.bn-block-outer[data-id="v-2"]')).not.toHaveClass(/is-remote-reveal/, { timeout: 5000 });
 });

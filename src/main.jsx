@@ -282,13 +282,15 @@ import { UpdatePill } from "./ui/UpdatePill.jsx";
 import { useSync } from "./hooks/useSync.js";
 import { useRemoteNoteContent } from "./hooks/useRemoteNoteContent.js";
 import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
+import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
+import { changedTopLevelIds } from "./editor/remoteBlocks.js";
 import { findNoteToCheck, getVersionNoteDeviceName } from "./model/sync.js";
 import { SyncStatusPill } from "./ui/SyncStatusPill.jsx";
 import { SyncOverlays } from "./ui/SyncOverlays.jsx";
 import { SyncRemovedNoteOverlay, VersionNoteBanner } from "./ui/syncDialogs.jsx";
 import { useFindInNote } from "./hooks/useFindInNote.js";
 import { FindInNote, getFindSeedText } from "./editor/findInNote.js";
-import { RemoteHighlight } from "./editor/remoteHighlight.js";
+import { RemoteHighlight, highlightRemoteBlocks } from "./editor/remoteHighlight.js";
 import { NoteSyncChip } from "./ui/NoteSyncChip.jsx";
 import { FindBar } from "./ui/FindBar.jsx";
 import { useNoteSearchPalette } from "./hooks/useNoteSearchPalette.js";
@@ -404,6 +406,7 @@ function App({ bindTestThemeSetter }) {
     note,
     onRestoreTrashedNote: restoreTrashedNote,
   });
+  const syncArrivals = useSyncArrivals({ available: sync.available, notes, noteId: note?.id ?? null });
   const sessionUndoStickyToast = useMemo(
     () =>
       sessionUndoToast && {
@@ -685,6 +688,7 @@ function App({ bindTestThemeSetter }) {
         onRenameRequested={setPendingRenameNoteId}
         onPendingRenameHandled={() => setPendingRenameNoteId(null)}
         sync={sync}
+        syncArrivals={syncArrivals}
       />
       </EditorErrorBoundary>
       <StickyToast toast={sessionUndoStickyToast} timer={sessionUndoToastTimer} />
@@ -747,6 +751,7 @@ function StickyEditor({
   onRenameRequested,
   onPendingRenameHandled,
   sync,
+  syncArrivals,
 }) {
   const parsedStoredBlocks = useMemo(
     () => parseBlocksJSON(note.blocksJSON),
@@ -1172,6 +1177,29 @@ function StickyEditor({
     lastSavedBlocksRef,
     saveNowRef,
   });
+
+  // Opened after another device changed it (src/hooks/useSyncArrivals.js): what changed since
+  // this window last had it lights up top to bottom, the first of it scrolled into view, and the
+  // tab's mark goes.
+  const syncArrival = useMemo(() => syncArrivals?.peek(note.id) ?? null, []);
+  useEffect(() => {
+    if (!syncArrival) {
+      return undefined;
+    }
+    syncArrivals.take(note.id);
+    const ids = changedTopLevelIds(parseBlocksJSON(syncArrival.before) ?? [], parsedStoredBlocks ?? []);
+    if (ids.length === 0) {
+      return undefined;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      highlightRemoteBlocks(editor, ids, { reveal: true });
+      editor.domElement
+        ?.querySelector(`.bn-block-outer[data-id="${CSS.escape(ids[0])}"]`)
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // Once per opened note: the editor remounts for another note.
+  }, []);
 
   const {
     getCurrentNoteSnapshot,
@@ -2208,10 +2236,11 @@ function StickyEditor({
         removingSessionIds.has(sessionNote.id) ? "is-leaving" : "",
         draggingSessionNoteId === sessionNote.id ? "is-dragging" : "",
         sessionNote.versionOf ? "is-sync-version" : "",
+        sessionNote.id !== note.id && syncArrivals?.unseen.has(sessionNote.id) ? "has-sync-arrival" : "",
       ]
         .filter(Boolean)
         .join(" "),
-    [draggingSessionNoteId, enteringSessionIds, note.id, removingSessionIds],
+    [draggingSessionNoteId, enteringSessionIds, note.id, removingSessionIds, syncArrivals?.unseen],
   );
 
   const setSessionTabRowRef = useCallback((noteId, element) => {
@@ -2579,6 +2608,9 @@ function StickyEditor({
             {getVersionNoteDeviceName(sync.status, sessionNote) && (
               <span className="session-version-tag">{getVersionNoteDeviceName(sync.status, sessionNote)}</span>
             )}
+            {sessionNote.id !== note.id && syncArrivals?.unseen.has(sessionNote.id) && (
+              <span className="session-sync-arrival" role="img" aria-label="Updated on another device" title="Updated on another device" />
+            )}
           </button>
         ) : (
           <>
@@ -2642,6 +2674,9 @@ function StickyEditor({
               </span>
               {getVersionNoteDeviceName(sync.status, sessionNote) && (
                 <span className="session-version-tag">{getVersionNoteDeviceName(sync.status, sessionNote)}</span>
+              )}
+              {sessionNote.id !== note.id && syncArrivals?.unseen.has(sessionNote.id) && (
+                <span className="session-sync-arrival" role="img" aria-label="Updated on another device" title="Updated on another device" />
               )}
             </button>
             <span className="session-tab-trailing">
