@@ -19,43 +19,82 @@
     padding 160ms ease;
 }
 
-/* Tabs layout: the open note's title, centred over the window as a native title bar centres it.
-   Text only, so the whole header stays a drag region. */
-.sticky-header-title {
+/* Tabs layout: the open note's title, centred over the window as a native title bar centres it,
+   with the save state hanging off its right end so the title never moves when it shows. Text
+   only, so the whole header stays a drag region. */
+.sticky-header-center {
   position: absolute;
   top: 50%;
   left: 50%;
+  display: flex;
+  align-items: center;
   max-width: min(46%, 520px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.sticky-header-title {
+  min-width: 0;
   overflow: hidden;
   color: var(--sticky-text-color);
   font: 650 13px/1.2 var(--notepane-ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
 }
 
 .save-status {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 7px;
   color: var(--sticky-muted-color);
   font: 600 11px/1 var(--notepane-ui-font);
   white-space: nowrap;
+  transform: translateY(-50%);
   pointer-events: none;
+}
+
+.save-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .save-status[data-status="failed"] {
   color: var(--sticky-danger-color);
 }
 
-/* "Saved" stays a moment, then fades out. */
+/* Saving: a small dot that breathes. It waits a moment before showing, so a quick save never
+   flickers. */
+.save-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  animation: saveStatusPulse 1100ms ease-in-out 400ms infinite;
+}
+
+@keyframes saveStatusPulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+/* Saved: the check stays a moment, then fades out. */
 .save-status[data-status="saved"] .save-status-label {
-  display: inline-block;
-  animation: saveStatusFade 2400ms ease forwards;
+  animation: saveStatusFade 1600ms ease forwards;
 }
 
 @keyframes saveStatusFade {
   0%,
-  60% {
+  50% {
     opacity: 1;
   }
   100% {
@@ -213,10 +252,16 @@
   }
 }
 
-/* Without motion, "Saved" disappears at once when the fade would end. */
+/* Without motion, the check disappears at once when the fade would end, and the saving dot
+   holds still. */
 @media (prefers-reduced-motion: reduce) {
   .save-status[data-status="saved"] .save-status-label {
     animation-timing-function: steps(1, end);
+  }
+
+  .save-status-dot {
+    animation: none;
+    opacity: 0.6;
   }
 }
 

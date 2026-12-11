@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Check,
   Maximize2,
   Minimize2,
 } from "lucide-react";
@@ -23,8 +24,9 @@ const SAVE_STATUS_LABELS = {
   failed: "Not saved - retrying",
 };
 
-// The tabs header's save status. `sequence` changes with every report, so a new "Saved" shows
-// and fades again.
+// The tabs header's save state, right of the note title: a pulsing dot while saving, a check that
+// fades once saved, and words only when a save failed. `sequence` changes with every report, so a
+// new "Saved" shows and fades again. The words are always there for screen readers.
 export function SaveStatus({ status, sequence }) {
   const label = SAVE_STATUS_LABELS[status];
   return (
@@ -33,10 +35,13 @@ export function SaveStatus({ status, sequence }) {
       role="status"
       data-testid="save-status"
       data-status={status}
+      title={label}
     >
       {label && (
         <span key={sequence} className="save-status-label">
-          {label}
+          {status === "saving" && <span className="save-status-dot" aria-hidden="true" />}
+          {status === "saved" && <Check size={12} strokeWidth={2.6} aria-hidden="true" />}
+          <span className={status === "failed" ? undefined : "sr-only"}>{label}</span>
         </span>
       )}
     </span>

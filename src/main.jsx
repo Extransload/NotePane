@@ -992,7 +992,13 @@ function StickyEditor({
   } = useNoteAppearance(note.id);
   const sessionTabRowsRef = useRef(new Map());
   const previousSessionTabRectsRef = useRef(null);
-  const lastSavedBlocksRef = useRef("");
+  // What the note holds on disk, as the editor serializes it, so opening a note (and any
+  // transaction the editor's extensions make on mount) is not taken for an edit to write. A
+  // template seed or a Markdown-only note starts empty: its blocks are new and get written.
+  const lastSavedBlocksRef = useRef(null);
+  if (lastSavedBlocksRef.current === null) {
+    lastSavedBlocksRef.current = parsedStoredBlocks ? JSON.stringify(editor.document) : "";
+  }
   const isSidebarCompact = normalizedLayoutMode === "tabs" && !isSidebarOpen;
   const sidebarState = isSidebarCompact ? "compact" : "expanded";
   const sidebarStyle = {
@@ -1502,10 +1508,9 @@ function StickyEditor({
     }
 
     // The template is already in the editor; writing it marks the note as no
-    // longer a template seed. `lastSavedBlocksRef` starts empty, so the queue
-    // writes the document even though no edit was made.
+    // longer a template seed, so it is written even though no edit was made.
     isEditorDirtyRef.current = true;
-    const savedNote = electronApi ? await saveNow() : null;
+    const savedNote = electronApi ? await saveNow({ force: true }) : null;
     const nextNote = savedNote?.id
       ? savedNote
       : {
@@ -2676,12 +2681,15 @@ function StickyEditor({
         <div className="sticky-drag-strip" aria-hidden="true" />
         {normalizedLayoutMode === "tabs" && (
           <>
-            <div className="sticky-header-title" data-testid="sticky-header-title">
-              {getSessionDisplayTitle(
-                visibleSessionNotes.find((sessionNote) => sessionNote.id === note.id) ?? note,
-              )}
+            {/* The title stays centred; the save state hangs off its right end. */}
+            <div className="sticky-header-center">
+              <div className="sticky-header-title" data-testid="sticky-header-title">
+                {getSessionDisplayTitle(
+                  visibleSessionNotes.find((sessionNote) => sessionNote.id === note.id) ?? note,
+                )}
+              </div>
+              <SaveStatus status={saveStatus.status} sequence={saveStatus.sequence} />
             </div>
-            <SaveStatus status={saveStatus.status} sequence={saveStatus.sequence} />
             {sync.available && (
               <SyncStatusPill status={sync.status} onOpen={openSyncFromPill} />
             )}
