@@ -21,8 +21,9 @@ const BUILD_COMPLETE_FILE = ".complete";
 
 // Fields of a note the store keeps in memory but never in its note file: window state belongs to
 // this device (local/windows.json), and `sortOrder` is the note's rank, worked out from `order`
-// for the renderer and for notes.json. The version fields are worked out on every write.
-const NOTE_MEMORY_FIELDS = new Set(["bounds", "alwaysOnTop", "sortOrder", "hash", "vv", "writtenBy"]);
+// for the renderer and for notes.json. The version fields are worked out on every write, and so is
+// `bodyHash`, the hash of the blocks alone that an editor echoes back when it saves (5.3).
+const NOTE_MEMORY_FIELDS = new Set(["bounds", "alwaysOnTop", "sortOrder", "hash", "vv", "writtenBy", "bodyHash"]);
 // A folder's collapse state belongs to this device (local/device.json).
 const FOLDER_MEMORY_FIELDS = new Set(["collapsed", "hash", "vv", "writtenBy"]);
 

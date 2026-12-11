@@ -38,6 +38,7 @@ export function useNotePersistence({
   saveTimerRef,
   setNoteVersions,
   setTitle,
+  remoteContent,
 }) {
   const saveQueueRef = useRef(Promise.resolve());
   const retryNowRef = useRef(null);
@@ -69,9 +70,13 @@ export function useNotePersistence({
     blocksJSON: JSON.stringify(editor.document),
   }), [editor, note]);
 
-  const performSave = useCallback(async () => {
+  // `force` writes unchanged blocks too, to give main the Markdown copy of a version it merged.
+  // Every save names the version the editor started from (`baseBodyHash`); when main had a newer
+  // one it merges and answers `{ note, merged: true }`, and the merge comes into the editor
+  // through `remoteContent` (src/hooks/useRemoteNoteContent.js, design 5.3).
+  const performSave = useCallback(async (force = false) => {
     const blocksJSON = JSON.stringify(editor.document);
-    if (blocksJSON === lastSavedBlocksRef.current) {
+    if (!force && blocksJSON === lastSavedBlocksRef.current) {
       isEditorDirtyRef.current = false;
       return null;
     }
@@ -84,19 +89,33 @@ export function useNotePersistence({
       markdown = "";
     }
 
-    const savedNote = await electronApi.saveContent({
+    const result = await electronApi.saveContent({
       noteId: note.id,
       blocksJSON,
       markdown,
+      baseBodyHash: remoteContent?.getBaseBodyHash(),
     });
+    const merged = Boolean(result?.merged);
+    const savedNote = merged ? result.note : result;
+    // Main answers null when it wrote nothing (a note it no longer has): the edits are not saved,
+    // so they stay unsaved and the save is retried, with the usual failure notice.
+    if (result === null || (merged && !savedNote)) {
+      throw new Error("The note was not found, so it was not saved.");
+    }
     lastSavedBlocksRef.current = blocksJSON;
-    isEditorDirtyRef.current = JSON.stringify(editor.document) !== blocksJSON;
+    const sentBlocks = JSON.parse(blocksJSON);
+    if (merged && savedNote) {
+      remoteContent?.applyMergedSave(savedNote, sentBlocks, blocksJSON);
+    } else if (savedNote) {
+      remoteContent?.adoptSaved(savedNote, sentBlocks);
+    }
+    isEditorDirtyRef.current = JSON.stringify(editor.document) !== lastSavedBlocksRef.current;
     if (savedNote?.id) {
       setTitle(getNoteDisplayTitle(savedNote, editor.document));
       onNoteChanged(savedNote);
     }
     return savedNote ?? null;
-  }, [editor, note.id, onNoteChanged, onSaveStateChanged]);
+  }, [editor, note.id, onNoteChanged, onSaveStateChanged, remoteContent]);
 
   const waitForRetry = useCallback((delayMs) => new Promise((resolve) => {
     const run = () => {
@@ -122,7 +141,7 @@ export function useNotePersistence({
     const pendingSave = saveQueueRef.current.then(async () => {
       for (let attempt = 1; ; attempt += 1) {
         try {
-          const savedNote = await performSave();
+          const savedNote = await performSave(Boolean(options.force));
           onSaveStateChanged?.({ status: "saved" });
           if (isEditorDirtyRef.current) {
             saveTimerRef.current = window.setTimeout(() => {

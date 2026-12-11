@@ -16,6 +16,7 @@ const {
   net,
   protocol,
   screen,
+  safeStorage,
   systemPreferences,
 } = require("electron");
 
@@ -55,6 +56,15 @@ const {
   startAppUpdates,
 } = require("./appUpdates.cjs");
 const { createMacSelfUpdater } = require("./macSelfUpdate.cjs");
+const {
+  GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET,
+  TEST_FAKE_DRIVE_DIRECTORY,
+  isSyncAvailable,
+} = require("./sync/config.cjs");
+const { createFakeDrive, createGoogleDrive } = require("./sync/drive.cjs");
+const { createGoogleAuth, createSecretsStore } = require("./sync/googleAuth.cjs");
+const { createSyncEngine } = require("./sync/syncEngine.cjs");
 const packageInfo = require("../package.json");
 
 const APP_NAME = "NotePane";
@@ -124,6 +134,10 @@ const BACKGROUND_MIME_BY_EXTENSION = Object.freeze({
 });
 
 let store;
+// Device sync through Google Drive (electron/sync/syncEngine.cjs), made right after the store.
+let syncEngine = null;
+// How long a quit waits for the last sync round before it goes on (design 3.3: upload on quit).
+const SYNC_QUIT_FLUSH_TIMEOUT_MS = 5000;
 let quitting = false;
 let flushedBeforeQuit = false;
 // Set from the start of a quit (before its flush) until it is called off.
@@ -609,6 +623,8 @@ function broadcastEditorPreferences(editorPreferences) {
 }
 
 function broadcastNotesChanged(payload = {}) {
+  // Every local change of notes or folders goes through here: sync uploads it soon (3.3).
+  syncEngine?.noteChanged();
   const notes = store.listNotes();
   const trash = store.listTrash();
   const folders = store.listFolders();
@@ -624,6 +640,168 @@ function broadcastNotesChanged(payload = {}) {
       });
     }
   }
+}
+
+// Notes and folders that arrived from other devices (design 2단계-6, 5.3). No window opens or
+// closes for them: a new note joins the lists with its sticky window closed, and an open editor
+// whose note changed (`noteIds`) or went away (`removedNoteIds`) reads it again itself.
+function broadcastSyncedNotes({ noteIds = [], createdNoteIds = [], removedNoteIds = [] } = {}) {
+  const notes = store.listNotes();
+  const trash = store.listTrash();
+  const folders = store.listFolders();
+  for (const { window } of windows.values()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send("notes:changed", {
+        reason: "sync",
+        noteIds,
+        createdNoteIds,
+        removedNoteIds,
+        notes,
+        trash,
+        folders,
+        activeNote: null,
+      });
+    }
+  }
+  buildMenu();
+}
+
+function broadcastSyncStatus(status) {
+  for (const { window } of windows.values()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send("sync:status", status);
+    }
+  }
+}
+
+// The sync engine with Google sign-in and Drive, or without them in a build that has no Google
+// client ID yet: then the Sync page says sync is not available. A test run may give a local folder
+// as Drive (TEST_FAKE_DRIVE_DIRECTORY). Whatever fails here leaves the app working, with sync off
+// and the failure in its status.
+function startSync() {
+  const available = isSyncAvailable();
+  try {
+    const secrets = createSecretsStore({
+      filePath: path.join(app.getPath("userData"), "local", "secrets.json"),
+      safeStorage,
+    });
+    const { auth, drive } = TEST_FAKE_DRIVE_DIRECTORY
+      ? createTestDrive(secrets)
+      : createGoogleDriveAccess(secrets, available);
+    syncEngine = createSyncEngine({
+      store,
+      drive,
+      auth,
+      secrets,
+      available,
+      events: { notesChanged: broadcastSyncedNotes },
+    });
+  } catch (error) {
+    console.error("[NotePane] Sync could not be set up:", error);
+    syncEngine = createSyncEngine({
+      store,
+      secrets: { read: () => ({}), update: () => ({}), write() {}, clear() {} },
+      available,
+      startError: error,
+      events: { notesChanged: broadcastSyncedNotes },
+    });
+  }
+  syncEngine.onStatus(broadcastSyncStatus);
+  syncEngine.start();
+  // The app coming forward polls sooner; going back uploads what is left (3.3).
+  app.on("browser-window-focus", () => syncEngine.setFocused(true));
+  app.on("browser-window-blur", () => {
+    setTimeout(() => {
+      if (!BrowserWindow.getFocusedWindow()) {
+        syncEngine.setFocused(false);
+      }
+    }, 0);
+  });
+}
+
+function createGoogleDriveAccess(secrets, available) {
+  if (!available) {
+    return { auth: null, drive: null };
+  }
+  const auth = createGoogleAuth({
+    clientId: GOOGLE_CLIENT_ID,
+    clientSecret: GOOGLE_CLIENT_SECRET,
+    secrets,
+    openExternal: (url) => shell.openExternal(url),
+    fetch: (url, init) => net.fetch(url, init),
+  });
+  const drive = createGoogleDrive({
+    getAccessToken: (options) => auth.getAccessToken(options),
+    fetch: (url, init) => net.fetch(url, init),
+  });
+  return { auth, drive };
+}
+
+// Test runs only: the folder in TEST_FAKE_DRIVE_DIRECTORY as everyone's Drive, and a sign-in that
+// answers at once with a test account, remembered in secrets.json as a real one would be.
+function createTestDrive(secrets) {
+  const account = { id: "test-account", email: "test@example.com" };
+  const auth = {
+    async signIn() {
+      secrets.update({ testSignedIn: true });
+      return { accountId: account.id, email: account.email };
+    },
+    cancelSignIn() {},
+    forgetTokens() {
+      secrets.update({ testSignedIn: null });
+    },
+  };
+  return { auth, drive: createFakeDrive(TEST_FAKE_DRIVE_DIRECTORY, { account }) };
+}
+
+// A sync action for the renderer: a Drive failure comes back as { ok: false, error }.
+async function runSyncAction(action) {
+  try {
+    return await action();
+  } catch (error) {
+    console.error("[NotePane] Sync action failed:", error);
+    return { ok: false, error: { code: "failed", message: error?.message ?? String(error) } };
+  }
+}
+
+// The last sync round before quitting, for at most SYNC_QUIT_FLUSH_TIMEOUT_MS.
+async function flushSyncBeforeQuit() {
+  if (!syncEngine) {
+    return;
+  }
+  let timer;
+  await Promise.race([
+    syncEngine.flush(),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SYNC_QUIT_FLUSH_TIMEOUT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  syncEngine.stop();
+}
+
+// Attachments this device's notes use that have not arrived from Google Drive yet (design 6.4):
+// a sync round first, then the user decides whether a backup or export goes on without them.
+async function confirmMissingAttachments(window) {
+  if (!syncEngine?.isConnected()) {
+    return true;
+  }
+  await syncEngine.syncNow();
+  const missing = syncEngine.getStatus().missingAssetCount;
+  if (!missing) {
+    return true;
+  }
+  const place = process.platform === "darwin" ? "this Mac" : "this PC";
+  const { response } = await dialog.showMessageBox(window, {
+    type: "warning",
+    message: `${missing} attachment${missing === 1 ? " is" : "s are"} not on ${place} yet`,
+    detail: "They are still on their way from Google Drive. Continue without them?",
+    buttons: ["Continue", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return response === 0;
 }
 
 function resolveActiveNoteForWindow(entry, activeNote) {
@@ -1727,6 +1905,11 @@ function installIpcHandlers() {
   });
 
   ipcMain.handle("trash:purge", (event, noteId) => {
+    const purged = typeof noteId === "string" ? store.getStoredNote(noteId) : null;
+    if (purged?.trashedAt) {
+      // The intent to delete it on every device is written before the note goes (6.1).
+      syncEngine?.recordPurge(purged);
+    }
     const result = typeof noteId === "string"
       ? store.purgeNote(noteId)
       : {
@@ -1795,6 +1978,8 @@ function installIpcHandlers() {
     if (entry?.noteId) {
       persistWindowBounds(window);
       entry.noteId = note.id;
+      // Moving to another note uploads what was written in the last one (3.3).
+      void syncEngine?.flush();
     }
 
     return note;
@@ -1860,20 +2045,30 @@ function installIpcHandlers() {
       throw new Error("The workspace was replaced; this window's content is stale.");
     }
 
+    if (!store.getStoredNote(resolvedNoteId)) {
+      // Deleted for good on another device while this editor had it open: the edit calls that
+      // deletion off and the note comes back (design 6.1), so the save is never dropped.
+      syncEngine?.reviveDeleted(resolvedNoteId);
+    }
     const previousNote = store.getNote(resolvedNoteId);
     const previousTitle = previousNote?.title;
     const wasTemplateSeed = previousNote?.seedDemoContent === true;
-    const note = store.updateContent({
+    // `baseBodyHash` is the bodyHash of the content the editor took in last; a save on top of an
+    // older body is merged with what arrived since (design 5.3).
+    const { note, merged } = store.saveEditorContent({
       noteId: resolvedNoteId,
       blocksJSON: payload?.blocksJSON,
       markdown: payload?.markdown,
+      baseBodyHash: payload?.baseBodyHash,
     });
 
-    if (note && (note.title !== previousTitle || wasTemplateSeed)) {
+    if (note && (note.title !== previousTitle || wasTemplateSeed || merged)) {
       broadcastNotesChanged({ activeNote: note });
+    } else if (note) {
+      syncEngine?.noteChanged();
     }
 
-    return note;
+    return merged ? { note, merged: true } : note;
   });
 
   ipcMain.handle("notes:update-appearance", (event, payload) => {
@@ -1914,6 +2109,10 @@ function installIpcHandlers() {
   });
 
   ipcMain.handle("folders:delete", (_event, folderId) => {
+    const folder = store.getFolder(folderId);
+    if (folder) {
+      syncEngine?.recordFolderDelete(folder);
+    }
     const deleted = store.deleteFolder(folderId);
     if (deleted) {
       broadcastNotesChanged();
@@ -2081,6 +2280,9 @@ function installIpcHandlers() {
     if (!window) {
       throw new Error("No active window found for export.");
     }
+    if (!(await confirmMissingAttachments(window))) {
+      return { canceled: true, count: 0 };
+    }
     const format = payload?.format === "html" ? "html" : "md";
     const entries = Array.isArray(payload?.entries) ? payload.entries : [];
     const parent = await chooseExportDirectory(window);
@@ -2124,6 +2326,9 @@ function installIpcHandlers() {
     }
 
     await flushEditorWindows();
+    if (!(await confirmMissingAttachments(window))) {
+      return { canceled: true, filePath: null, summary: null };
+    }
     const backup = store.createBackup({ appVersion: app.getVersion() });
     const defaultName = `NotePane Backup ${formatBackupTimestamp(new Date())}.notepane`;
     const result = await saveBuffer({
@@ -2153,9 +2358,26 @@ function installIpcHandlers() {
 
     const backup = readBackupFile(selection.filePath);
     const summary = store.inspectBackup(backup);
+    // While sync is on, a backup only adds notes (design 6.5): replacing everything would be
+    // taken as deleting on every device.
+    const additive = syncEngine?.isConnected() === true;
     const confirmation = backupImportConfirmOverride === "1"
       ? { response: 0 }
-      : await dialog.showMessageBox(window, {
+      : await dialog.showMessageBox(window, additive
+        ? {
+          type: "question",
+          title: "Import NotePane backup?",
+          message: "Add the notes from this backup?",
+          detail:
+            `Sync is on, so notes in the backup are added and nothing here is replaced or removed. ` +
+            "A note that differs from the one here comes in as a copy named \"(imported)\". " +
+            "To replace everything with the backup, disconnect sync first.",
+          buttons: ["Add notes", "Cancel"],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        }
+        : {
           type: "warning",
           title: "Import NotePane backup?",
           message: "Replace the current NotePane workspace?",
@@ -2181,6 +2403,21 @@ function installIpcHandlers() {
       "Backups",
       `Before import ${formatBackupTimestamp(new Date())}.notepane`,
     );
+    if (additive) {
+      const addedSummary = store.importBackupAdditively(backup, {
+        appVersion: app.getVersion(),
+        automaticBackupPath,
+        isDeletedNoteId: (noteId) => syncEngine.isDeletedNoteId(noteId),
+      });
+      broadcastNotesChanged();
+      buildMenu();
+      return {
+        canceled: false,
+        imported: true,
+        summary: addedSummary,
+        automaticBackupPath,
+      };
+    }
     const restoredSummary = store.restoreBackup(backup, {
       appVersion: app.getVersion(),
       automaticBackupPath,
@@ -2212,6 +2449,48 @@ function installIpcHandlers() {
       automaticBackupPath,
     };
   }));
+
+  // Device sync (design 2단계): the Sync page, the header status and the choices it asks for.
+  ipcMain.handle("sync:get-status", () => syncEngine.getStatus());
+  ipcMain.handle("sync:connect", (_event, payload) =>
+    runSyncAction(() => syncEngine.connect({ startEmpty: payload?.startEmpty === true })));
+  ipcMain.handle("sync:disconnect", () => runSyncAction(async () => {
+    await flushEditorWindows();
+    return syncEngine.disconnect();
+  }));
+  ipcMain.handle("sync:sync-now", () => runSyncAction(async () => {
+    await flushEditorWindows();
+    return syncEngine.syncNow();
+  }));
+  ipcMain.handle("sync:list-devices", () => syncEngine.listDevices());
+  ipcMain.handle("sync:remove-device", (_event, deviceId) =>
+    runSyncAction(() => syncEngine.removeDevice(String(deviceId ?? ""))));
+  ipcMain.handle("sync:delete-drive-data", () => runSyncAction(() => syncEngine.deleteDriveData()));
+  ipcMain.handle("sync:choose-version", (_event, payload) => runSyncAction(() => syncEngine.chooseVersion({
+    noteId: String(payload?.noteId ?? ""),
+    keep: String(payload?.keep ?? ""),
+  })));
+  ipcMain.handle("sync:show-recovery-code", () => syncEngine.showRecoveryCode());
+  ipcMain.handle("sync:enter-recovery-code", (_event, code) =>
+    runSyncAction(() => syncEngine.enterRecoveryCode(String(code ?? ""))));
+  ipcMain.handle("sync:rotate-key", () => runSyncAction(() => syncEngine.rotateKey()));
+  ipcMain.handle("sync:confirm-code-saved", () => syncEngine.confirmCodeSaved());
+  ipcMain.handle("sync:confirm-deletions", (_event, payload) =>
+    runSyncAction(() => syncEngine.confirmDeletions({ deleteHere: payload?.deleteHere === true })));
+  ipcMain.handle("sync:list-recently-deleted", () => syncEngine.listRecentlyDeleted());
+  ipcMain.handle("sync:restore-deleted", (_event, noteId) =>
+    runSyncAction(() => syncEngine.restoreDeleted(String(noteId ?? ""))));
+  ipcMain.handle("sync:restore-sync-data", () => runSyncAction(() => syncEngine.restoreSyncData()));
+  ipcMain.handle("sync:dismiss-prompt", () => syncEngine.dismissPrompt());
+  ipcMain.handle("sync:dismiss-kept", (_event, noteId) => syncEngine.dismissKept(String(noteId ?? "")));
+  ipcMain.handle("sync:show-safety-copy", () => {
+    const safetyCopyPath = syncEngine.getStatus().joinResult?.safetyCopyPath;
+    if (!safetyCopyPath || !fs.existsSync(safetyCopyPath)) {
+      return { ok: false };
+    }
+    shell.showItemInFolder(safetyCopyPath);
+    return { ok: true };
+  });
 
   ipcMain.handle("assets:store", (_event, payload) => {
     const bytes = payload?.bytes;
@@ -2843,6 +3122,7 @@ app.whenReady().then(() => {
       },
     });
   });
+  startSync();
   installIpcHandlers();
   buildMenu();
   // Before any window opens, so none loads a picture larger than the displays.
@@ -2960,6 +3240,7 @@ async function flushThenQuit() {
     }
     return;
   }
+  await flushSyncBeforeQuit();
   flushedBeforeQuit = true;
   for (const entry of windows.values()) {
     entry.flushedBeforeClose = true;

@@ -130,4 +130,32 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
     ipcRenderer.on("notes:changed", listener);
     return () => ipcRenderer.removeListener("notes:changed", listener);
   },
+  // Device sync (electron/sync/syncEngine.cjs). The status and every result come from main
+  // unchanged; `onStatus` hears the `sync:status` broadcast.
+  sync: {
+    getStatus: () => ipcRenderer.invoke("sync:get-status"),
+    connect: (options) => ipcRenderer.invoke("sync:connect", options),
+    disconnect: () => ipcRenderer.invoke("sync:disconnect"),
+    syncNow: () => ipcRenderer.invoke("sync:sync-now"),
+    listDevices: () => ipcRenderer.invoke("sync:list-devices"),
+    removeDevice: (deviceId) => ipcRenderer.invoke("sync:remove-device", deviceId),
+    deleteDriveData: () => ipcRenderer.invoke("sync:delete-drive-data"),
+    chooseVersion: (payload) => ipcRenderer.invoke("sync:choose-version", payload),
+    showRecoveryCode: () => ipcRenderer.invoke("sync:show-recovery-code"),
+    enterRecoveryCode: (code) => ipcRenderer.invoke("sync:enter-recovery-code", code),
+    rotateKey: () => ipcRenderer.invoke("sync:rotate-key"),
+    confirmCodeSaved: () => ipcRenderer.invoke("sync:confirm-code-saved"),
+    confirmDeletions: (payload) => ipcRenderer.invoke("sync:confirm-deletions", payload),
+    listRecentlyDeleted: () => ipcRenderer.invoke("sync:list-recently-deleted"),
+    restoreDeleted: (noteId) => ipcRenderer.invoke("sync:restore-deleted", noteId),
+    restoreSyncData: () => ipcRenderer.invoke("sync:restore-sync-data"),
+    dismissPrompt: () => ipcRenderer.invoke("sync:dismiss-prompt"),
+    dismissKept: (noteId) => ipcRenderer.invoke("sync:dismiss-kept", noteId),
+    showSafetyCopy: () => ipcRenderer.invoke("sync:show-safety-copy"),
+    onStatus: (callback) => {
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("sync:status", listener);
+      return () => ipcRenderer.removeListener("sync:status", listener);
+    },
+  },
 });

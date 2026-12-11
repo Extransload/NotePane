@@ -32,14 +32,19 @@ function renameWithRetry(fromPath, toPath) {
 // over filePath, so a crash or power loss leaves either the old or the new file.
 // With `createDirectory: false` a missing folder is an error (ENOENT) instead of
 // being made: a note file must not bring back a workspace folder that is gone.
-function writeFileAtomic(filePath, data, { createDirectory = true } = {}) {
+// `mode` (for example 0o600) applies from the moment the temporary file exists,
+// so a secret is never readable by others even briefly.
+function writeFileAtomic(filePath, data, { createDirectory = true, mode } = {}) {
   if (createDirectory) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
   }
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    const descriptor = fs.openSync(temporaryPath, "w");
+    const descriptor = fs.openSync(temporaryPath, "w", mode ?? 0o666);
     try {
+      if (mode !== undefined) {
+        fs.fchmodSync(descriptor, mode);
+      }
       fs.writeFileSync(descriptor, data);
       fs.fsyncSync(descriptor);
     } finally {

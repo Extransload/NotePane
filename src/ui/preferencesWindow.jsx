@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  Cloud,
   Download,
   Eye,
   FileText,
@@ -24,6 +25,9 @@ import {
 import {
   version as PACKAGE_VERSION,
 } from "../../package.json";
+import {
+  electronApi,
+} from "../constants.js";
 import {
   preventFocusLoss,
 } from "../editor/images.js";
@@ -62,6 +66,10 @@ import {
   SettingsGroup,
 } from "./settingsControls.jsx";
 import {
+  SyncDeletedNotesSection,
+  SyncPreferencesPage,
+} from "./syncPreferences.jsx";
+import {
   TrashPreferencesSection,
 } from "./trashPreferences.jsx";
 
@@ -71,6 +79,9 @@ const PICKER_THEMES = listBuiltInThemes();
 // a setting changes (General, then how it looks, the window, the sidebar, the note, the search
 // palette and the keys), then the data. A group heading only labels its pages; it is not a tab.
 // Page ids stay as stored by older versions (`theme` is Appearance, `shortcuts` is Keyboard).
+// Sync shows only where the desktop app has a sync bridge (never in the browser preview).
+const HAS_SYNC = Boolean(electronApi?.sync);
+
 export const PREFERENCE_PAGE_GROUPS = [
   {
     label: "App",
@@ -89,6 +100,7 @@ export const PREFERENCE_PAGE_GROUPS = [
     pages: [
       { id: "trash", label: "Trash", Icon: Trash2 },
       { id: "backup", label: "Backup", Icon: Download },
+      ...(HAS_SYNC ? [{ id: "sync", label: "Sync", Icon: Cloud }] : []),
     ],
   },
 ];
@@ -194,6 +206,13 @@ export const SETTINGS_INDEX = [
   { page: "trash", id: "trashDeletedNotes", selector: ".preferences-trash-section", title: "Deleted notes", description: "Restore deleted notes or delete them for good.", keywords: "trash deleted restore purge bin recycle" },
   { page: "backup", id: "exportBackup", title: "Export a backup", description: "Saves every note and setting to a .notepane file.", keywords: "backup export save data file workspace" },
   { page: "backup", id: "importBackup", title: "Import a backup", description: "Replaces your notes with a .notepane file.", keywords: "backup import restore data file workspace" },
+  ...(HAS_SYNC ? [
+    { page: "sync", id: "syncConnect", selector: ".sync-hero, [data-setting-id='syncConnect']", title: "Sync with Google Drive", description: "Keeps your notes the same on every device.", keywords: "sync google drive account cloud devices connect sign in status" },
+    { page: "sync", id: "syncRecoveryCode", title: "Recovery code", description: "The code a new device needs to sync.", keywords: "sync recovery code key encryption show" },
+    { page: "sync", id: "syncChangeKey", title: "Change key", description: "Locks synced notes with a new key and code.", keywords: "sync key rotate leaked lost device encryption" },
+    { page: "sync", id: "syncDisconnect", title: "Disconnect this device", description: "Stops syncing here; notes stay.", keywords: "sync disconnect sign out turn off" },
+    { page: "sync", id: "syncDeleteDriveData", title: "Delete synced data from Google Drive", description: "Removes NotePane's data from your Drive.", keywords: "sync delete drive data remove erase" },
+  ] : []),
   ...PREFERENCE_SHORTCUT_COMMANDS.map((command) => ({
     page: "shortcuts",
     id: `shortcut-${command.id}`,
@@ -271,6 +290,8 @@ export function PreferencesWindow({
   onPickBackground,
   onRestoreTrashedNote,
   onPurgeTrashedNote,
+  sync = null,
+  onOpenSyncDialog,
   onClose,
 }) {
   const { rootProps } = usePresenceContext();
@@ -581,14 +602,21 @@ export function PreferencesWindow({
         );
       case "trash":
         return (
-          <TrashPreferencesSection
-            trashedNotes={trashedNotes}
-            onRestoreNote={onRestoreTrashedNote}
-            onPurgeNote={onPurgeTrashedNote}
-          />
+          <>
+            {sync?.available && <SyncDeletedNotesSection sync={sync} />}
+            <TrashPreferencesSection
+              trashedNotes={trashedNotes}
+              onRestoreNote={onRestoreTrashedNote}
+              onPurgeNote={onPurgeTrashedNote}
+            />
+          </>
         );
       case "backup":
         return renderBackupPage();
+      case "sync":
+        return sync?.available ? (
+          <SyncPreferencesPage sync={sync} onOpenSyncDialog={onOpenSyncDialog} />
+        ) : null;
       case "shortcuts":
         return (
           <KeyboardShortcutsSection

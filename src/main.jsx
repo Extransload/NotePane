@@ -279,6 +279,13 @@ import { useLaunchIntro } from "./hooks/useLaunchIntro.js";
 import { LaunchIntro } from "./ui/LaunchIntro.jsx";
 import { useAppUpdate } from "./hooks/useAppUpdate.js";
 import { UpdatePill } from "./ui/UpdatePill.jsx";
+import { useSync } from "./hooks/useSync.js";
+import { useRemoteNoteContent } from "./hooks/useRemoteNoteContent.js";
+import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
+import { findNoteToCheck, getVersionNoteDeviceName } from "./model/sync.js";
+import { SyncStatusPill } from "./ui/SyncStatusPill.jsx";
+import { SyncOverlays } from "./ui/SyncOverlays.jsx";
+import { SyncRemovedNoteOverlay, VersionNoteBanner } from "./ui/syncDialogs.jsx";
 import { useFindInNote } from "./hooks/useFindInNote.js";
 import { FindInNote, getFindSeedText } from "./editor/findInNote.js";
 import { FindBar } from "./ui/FindBar.jsx";
@@ -387,6 +394,13 @@ function App({ bindTestThemeSetter }) {
   useLookStyles(editorPreferences.look, {
     scheme: normalizeAppTheme(appTheme).mode,
     layoutMode: normalizeLayoutMode(layoutMode),
+  });
+  const sync = useSync();
+  const syncRemovalNotice = useSyncRemovalNotice({
+    available: sync.available,
+    layoutMode,
+    note,
+    onRestoreTrashedNote: restoreTrashedNote,
   });
   const sessionUndoStickyToast = useMemo(
     () =>
@@ -668,9 +682,20 @@ function App({ bindTestThemeSetter }) {
         pendingRenameNoteId={pendingRenameNoteId}
         onRenameRequested={setPendingRenameNoteId}
         onPendingRenameHandled={() => setPendingRenameNoteId(null)}
+        sync={sync}
       />
       </EditorErrorBoundary>
       <StickyToast toast={sessionUndoStickyToast} timer={sessionUndoToastTimer} />
+      <StickyToast toast={syncRemovalNotice.toast} timer={syncRemovalNotice.timer} />
+      <Presence when={syncRemovalNotice.overlay}>
+        {(notice) => (
+          <SyncRemovedNoteOverlay
+            notice={notice}
+            onBringBack={() => void syncRemovalNotice.bringBack()}
+            onClose={syncRemovalNotice.closeWindow}
+          />
+        )}
+      </Presence>
       {launchIntro}
     </>
   );
@@ -719,6 +744,7 @@ function StickyEditor({
   pendingRenameNoteId,
   onRenameRequested,
   onPendingRenameHandled,
+  sync,
 }) {
   const parsedStoredBlocks = useMemo(
     () => parseBlocksJSON(note.blocksJSON),
@@ -1128,6 +1154,16 @@ function StickyEditor({
     }
   }, [showExportToast]);
 
+  const saveNowRef = useRef(null);
+  const remoteContent = useRemoteNoteContent({
+    editor,
+    note,
+    initialBlocks: parsedStoredBlocks,
+    isEditorDirtyRef,
+    lastSavedBlocksRef,
+    saveNowRef,
+  });
+
   const {
     getCurrentNoteSnapshot,
     retrySaveNow,
@@ -1147,7 +1183,9 @@ function StickyEditor({
     saveTimerRef,
     setNoteVersions,
     setTitle,
+    remoteContent,
   });
+  saveNowRef.current = saveNow;
 
   // Runs on every editor change. Unchanged entries and an already empty active list keep their
   // arrays, so React skips the renders: a new array each keystroke chained synchronous renders
@@ -1215,9 +1253,13 @@ function StickyEditor({
     }
     updateAutomaticTitleFromBlocks(editor.document);
     refreshTableOfContents();
+    // Another device's version coming in is not an edit to save (design 5.3-6).
+    if (remoteContent.isApplying()) {
+      return;
+    }
     isEditorDirtyRef.current = true;
     scheduleSave();
-  }, [editor, refreshTableOfContents, scheduleSave, updateAutomaticTitleFromBlocks]);
+  }, [editor, refreshTableOfContents, remoteContent, scheduleSave, updateAutomaticTitleFromBlocks]);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -1258,13 +1300,14 @@ function StickyEditor({
       const blocks = JSON.parse(restored.blocksJSON);
       editor.replaceBlocks(editor.document, blocks);
       lastSavedBlocksRef.current = restored.blocksJSON;
+      remoteContent.adoptShown(restored);
       setTitle(restored.title);
       onNoteChanged(restored);
       setNoteVersions(await electronApi.listNoteVersions(note.id));
     } finally {
       setIsVersionBusy(false);
     }
-  }, [editor, note.id, onNoteChanged, saveNow]);
+  }, [editor, note.id, onNoteChanged, remoteContent, saveNow]);
 
   useEffect(() => {
     refreshTableOfContents();
@@ -1492,6 +1535,16 @@ function StickyEditor({
   const openPreferences = useCallback(() => {
     openPreferencesPage("theme");
   }, [openPreferencesPage]);
+
+  // The sync pill opens Settings > Sync, or the confirmation itself while deletions from another
+  // device wait for an answer.
+  const openSyncFromPill = useCallback((status) => {
+    if (status?.state === "deletions-to-confirm") {
+      sync.setRequest({ type: "deletions" });
+      return;
+    }
+    openPreferencesPage("sync");
+  }, [openPreferencesPage, sync]);
 
   const requestNewSession = useCallback(() => {
     closeExclusiveOverlays();
@@ -2146,6 +2199,7 @@ function StickyEditor({
         enteringSessionIds.has(sessionNote.id) ? "is-entering" : "",
         removingSessionIds.has(sessionNote.id) ? "is-leaving" : "",
         draggingSessionNoteId === sessionNote.id ? "is-dragging" : "",
+        sessionNote.versionOf ? "is-sync-version" : "",
       ]
         .filter(Boolean)
         .join(" "),
@@ -2409,7 +2463,9 @@ function StickyEditor({
 
   usePendingSaveFlush({
     appearanceTimerRef,
+    editor,
     isEditorDirtyRef,
+    noteId: note.id,
     pendingAppearanceRef,
     pendingSessionAppearanceRef,
     retrySaveNow,
@@ -2512,6 +2568,9 @@ function StickyEditor({
             <span className="session-name">
               {getSessionDisplayTitle(sessionNote)}
             </span>
+            {getVersionNoteDeviceName(sync.status, sessionNote) && (
+              <span className="session-version-tag">{getVersionNoteDeviceName(sync.status, sessionNote)}</span>
+            )}
           </button>
         ) : (
           <>
@@ -2573,6 +2632,9 @@ function StickyEditor({
               <span className="session-name">
                 {getSessionDisplayTitle(sessionNote)}
               </span>
+              {getVersionNoteDeviceName(sync.status, sessionNote) && (
+                <span className="session-version-tag">{getVersionNoteDeviceName(sync.status, sessionNote)}</span>
+              )}
             </button>
             <span className="session-tab-trailing">
               {index < 9 && (
@@ -2620,6 +2682,9 @@ function StickyEditor({
               )}
             </div>
             <SaveStatus status={saveStatus.status} sequence={saveStatus.sequence} />
+            {sync.available && (
+              <SyncStatusPill status={sync.status} onOpen={openSyncFromPill} />
+            )}
             <UpdatePill
               update={appUpdate}
               onDownload={downloadUpdate}
@@ -2735,6 +2800,10 @@ function StickyEditor({
           >
             <div className="session-sidebar-topbar">
               <NotePaneWordmark />
+              {/* Windows draws no header in the tabs layout, so the sync state sits here. */}
+              {sync.available && !shouldRenderChromeHeader && (
+                <SyncStatusPill status={sync.status} compact={isSidebarCompact} onOpen={openSyncFromPill} />
+              )}
               <button
                 type="button"
                 className="sidebar-toggle has-tooltip"
@@ -2981,6 +3050,13 @@ function StickyEditor({
                 Add default template
               </button>
             </div>
+          )}
+          {sync.available && findNoteToCheck(sync.status, note.id) && (
+            <VersionNoteBanner
+              entry={findNoteToCheck(sync.status, note.id)}
+              noteId={note.id}
+              onCompare={() => sync.setRequest({ type: "compare", noteId: note.id })}
+            />
           )}
           {/* A sticky window stays a bare note: its tag row shows only once the note has tags,
               which are added from the tabs window. */}
@@ -3306,10 +3382,23 @@ function StickyEditor({
             onImportBackup={importDataBackup}
             onRestoreTrashedNote={onRestoreTrashedNote}
             onPurgeTrashedNote={onPurgeTrashedNote}
+            sync={sync}
+            onOpenSyncDialog={sync.setRequest}
             onClose={() => closeOverlay("preferencesWindow")}
           />
         )}
       </Presence>
+      {sync.available && (
+        <SyncOverlays
+          sync={sync}
+          layoutMode={normalizedLayoutMode}
+          noteCount={notes.filter((candidate) => !candidate.trashedAt).length}
+          request={sync.request}
+          onRequestChange={sync.setRequest}
+          onOpenSyncPage={() => openPreferencesPage("sync")}
+          onMoveNoteToTrash={(noteId) => onDeleteNote(noteId)}
+        />
+      )}
       <StickyToast toast={exportToast} timer={exportToastTimer} />
       <Presence when={notePalette.query !== null ? notePalette : null}>
         {(palette) => (

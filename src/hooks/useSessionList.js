@@ -25,7 +25,7 @@ import {
 } from "../model/notes.js";
 import { normalizeFolderName } from "../model/folders.js";
 import { normalizeTags } from "../model/tags.js";
-import { hasPendingSave, waitForPendingSave } from "../model/pendingSaves.js";
+import { flushEditor, hasPendingSave, waitForPendingSave } from "../model/pendingSaves.js";
 import { useTimedToast } from "./useTimedToast.js";
 import {
   normalizeAppTheme,
@@ -183,6 +183,8 @@ export function useSessionList({
   useEffect(() => {
     noteRef.current = note;
   }, [note]);
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
 
   // Showing a note whose previous editor is still writing would load the
   // pre-save content from disk and then save it back over the edit.
@@ -212,6 +214,14 @@ export function useSessionList({
         setFolders(payload.folders);
       }
       const currentNoteId = noteRef.current?.id;
+      const fromSync = payload?.reason === "sync";
+      const currentRemoved = Boolean(currentNoteId) &&
+        !nextNotes.some((item) => item.id === currentNoteId);
+      // A sticky window whose note another device removed keeps showing it, under a notice that
+      // offers it back or closes the window (design 6.2, src/hooks/useSyncRemovalNotice.js).
+      if (fromSync && currentRemoved && normalizeLayoutMode(layoutModeRef.current) === "sticky") {
+        return;
+      }
       const candidate = activeNote?.id
         ? activeNote
         : nextNotes.find((item) => item.id === currentNoteId) ?? nextNotes[0] ?? null;
@@ -219,6 +229,12 @@ export function useSessionList({
         return;
       }
       if (candidate.id !== currentNoteId) {
+        if (fromSync && currentRemoved) {
+          // The edits still waiting in the editor (a debounce, an IME composition) are saved
+          // before another note takes its place.
+          void flushEditor(currentNoteId).then(() => adoptNote(candidate));
+          return;
+        }
         void adoptNote(candidate);
         return;
       }

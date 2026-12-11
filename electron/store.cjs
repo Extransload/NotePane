@@ -1,10 +1,11 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { randomUUID } = require("crypto");
+const { createHash, randomUUID } = require("crypto");
 const { AssetStore, hasBase64DataUrl } = require("./assetStore.cjs");
 const { writeFileAtomic } = require("./atomicWrite.cjs");
-const { assignBlockIds } = require("./sync/noteFile.cjs");
+const { assignBlockIds, canonicalJson } = require("./sync/noteFile.cjs");
+const { MergeConflict, mergeBlocks, versionNoteId } = require("./sync/merge.cjs");
 const { compareOrderKeys, isOrderKey, keyBetween, keysBetween, rekeyInOrder } = require("./sync/orderKey.cjs");
 const {
   FILE_FORMAT,
@@ -22,6 +23,7 @@ const {
   workspacePaths,
   writeJsonFile,
 } = require("./sync/workspace.cjs");
+const { recentlyDeletedDirectory } = require("./sync/syncLocal.cjs");
 // The renderer reads the same file (src/style/themes.js), so theme ids live in one place.
 const THEMES = require("./themes.json");
 
@@ -30,6 +32,11 @@ const NOTE_PANE_BACKUP_FORMAT = "notepane-backup";
 const NOTE_PANE_BACKUP_VERSION = 1;
 const NOTE_HISTORY_VERSION = 2;
 const MAX_NOTE_HISTORY = 50;
+// "Before sync" versions (design 5.1) take at most this many places per note, beside the
+// MAX_NOTE_HISTORY of this device's own versions, so arriving edits never push those out.
+const MAX_BEFORE_SYNC_HISTORY = 10;
+// The bodies an editor may still hold per note, to merge a save made on top of one (5.3).
+const MAX_REMEMBERED_BODIES = 20;
 const NOTE_HISTORY_INTERVAL_MS = 5 * 60 * 1000;
 const AUTO_NOTE_TITLE_MAX_LENGTH = 48;
 const DEFAULT_FOLDER_NAME = "New folder";
@@ -304,6 +311,9 @@ class StickyStore {
     this.recovery = null;
     // Whether notes.json is behind the workspace.
     this.compatDirty = false;
+    // Bodies an open editor may have been handed, by note ID then bodyHash (5.3): a save made on
+    // top of one is merged with what arrived since instead of overwriting it.
+    this.bodies = new Map();
     this.open();
     if (!this.recovery) {
       this.finishOpening();
@@ -606,6 +616,7 @@ class StickyStore {
       }
       noteIds.add(value.id);
       const note = normalizeNote(value, { editorPreferences, keepUnknownFields: true });
+      this.rememberBody(note);
       if (note.unreadableBlocksJSON && !value.unreadableBlocksJSON) {
         this.loadIssues.push({
           kind: "note",
@@ -859,6 +870,7 @@ class StickyStore {
     writeJsonFile(path.join(directory, itemFileName(note.id)), content, { createDirectory: false });
     const { format, schema, hash, vv, writtenBy } = content;
     Object.assign(note, { format, schema, hash, vv, writtenBy });
+    this.rememberBody(note);
     this.compatDirty = true;
   }
 
@@ -1030,8 +1042,9 @@ class StickyStore {
       referenced.add(icon);
     }
     // Copies NotePane kept rather than deleted keep their images too, so restoring one later
-    // finds its pictures: an unreadable workspace moved aside, unreadable note files, and the
-    // notes.json copies from the split and from a recovery.
+    // finds its pictures: an unreadable workspace moved aside, unreadable note files, the
+    // notes.json copies from the split and from a recovery, and notes another device deleted for
+    // good that wait in "Deleted on other devices" (local/recently-deleted).
     for (const filePath of this.listKeptCopyFiles()) {
       let text;
       try {
@@ -1078,6 +1091,7 @@ class StickyStore {
         files.push(entryPath);
       }
     }
+    walk(recentlyDeletedDirectory(this.paths.localDirectory));
     return files;
   }
 
@@ -1195,17 +1209,14 @@ class StickyStore {
       markdown: this.assets.externalizeDataUrls(
         typeof snapshot.markdown === "string" ? snapshot.markdown : note.markdown,
       ),
-      source:
-        snapshot.source === "manual" || snapshot.source === "restore"
-          ? snapshot.source
-          : "auto",
+      source: NOTE_VERSION_SOURCES.has(snapshot.source) ? snapshot.source : "auto",
     };
     const versions = this.listNoteVersions(noteId);
     const latest = versions[0];
     if (latest && latest.blocksJSON === version.blocksJSON && latest.markdown === version.markdown) {
       return latest;
     }
-    this.history[noteId] = [version, ...versions].slice(0, MAX_NOTE_HISTORY);
+    this.history[noteId] = trimHistory([version, ...versions]);
     this.saveHistory();
     return version;
   }
@@ -1469,25 +1480,140 @@ class StickyStore {
     const nextMarkdown = typeof markdown === "string"
       ? this.assets.externalizeDataUrls(markdown)
       : "";
+    this.setNoteContent(note, nextBlocksJSON, nextMarkdown);
+    return note;
+  }
+
+  setNoteContent(note, nextBlocksJSON, nextMarkdown, { markdownStale = false } = {}) {
     const contentChanged = note.blocksJSON !== nextBlocksJSON || note.markdown !== nextMarkdown;
-    const latestVersion = this.listNoteVersions(noteId)[0];
+    const latestVersion = this.listNoteVersions(note.id)[0];
     if (
       contentChanged &&
       (!latestVersion || Date.now() - latestVersion.createdAt >= NOTE_HISTORY_INTERVAL_MS)
     ) {
-      this.createNoteVersion(noteId, { ...note, source: "auto" });
+      this.createNoteVersion(note.id, { ...note, source: "auto" });
     }
     note.blocksJSON = nextBlocksJSON;
     note.markdown = nextMarkdown;
-    // The editor sent the Markdown copy of these blocks.
-    delete note.markdownStale;
+    if (markdownStale) {
+      note.markdownStale = true;
+    } else {
+      // The editor sent the Markdown copy of these blocks.
+      delete note.markdownStale;
+    }
     if (!note.titleManuallyEdited) {
       note.title = deriveAutomaticTitleFromContent(note.blocksJSON, note.markdown);
     }
     note.seedDemoContent = false;
     note.updatedAt = Date.now();
     this.writeNote(note);
-    return note;
+  }
+
+  // An editor's save (5.3). `baseBodyHash` is the bodyHash of the content the editor last took
+  // in. When the stored body has moved on since (a version from another device arrived), the
+  // save is merged three ways with it instead of overwriting it; when that cannot be done, or the
+  // body the editor started from is no longer known here, the editor's content stays the note and
+  // the stored content becomes a version note (5.4). A note in the trash (moved there on another
+  // device while it was open) takes the save as well. A save that changes nothing writes nothing.
+  // Returns { note, merged }.
+  saveEditorContent({ noteId, blocksJSON, markdown, baseBodyHash }) {
+    const note = this.getStoredNote(noteId);
+    if (!note) {
+      return { note: null, merged: false };
+    }
+    const editorBlocksJSON = normalizeBlocksJSON(this.assets.externalizeDataUrls(blocksJSON));
+    const editorMarkdown = typeof markdown === "string" ? this.assets.externalizeDataUrls(markdown) : "";
+    if (typeof baseBodyHash !== "string") {
+      this.setNoteContent(note, editorBlocksJSON, editorMarkdown);
+      return { note, merged: false };
+    }
+    const editorBodyHash = noteBodyHash(editorBlocksJSON);
+    if (editorBodyHash === note.bodyHash) {
+      if (baseBodyHash === note.bodyHash && editorMarkdown !== note.markdown) {
+        this.setNoteContent(note, editorBlocksJSON, editorMarkdown);
+      }
+      return { note, merged: baseBodyHash !== note.bodyHash };
+    }
+    if (baseBodyHash === note.bodyHash) {
+      this.setNoteContent(note, editorBlocksJSON, editorMarkdown);
+      return { note, merged: false };
+    }
+
+    const bodies = this.bodies.get(noteId);
+    let mergedBlocks = null;
+    if (bodies?.has(baseBodyHash)) {
+      try {
+        mergedBlocks = mergeBlocks(
+          parseBlocksJSON(bodies.get(baseBodyHash)) ?? [],
+          parseBlocksJSON(note.blocksJSON) ?? [],
+          parseBlocksJSON(editorBlocksJSON) ?? [],
+        );
+      } catch (error) {
+        if (!(error instanceof MergeConflict)) {
+          throw error;
+        }
+      }
+    }
+    if (mergedBlocks) {
+      const mergedJSON = JSON.stringify(mergedBlocks);
+      const mergedHash = noteBodyHash(mergedJSON);
+      if (mergedHash === note.bodyHash) {
+        return { note, merged: true };
+      }
+      if (mergedHash === editorBodyHash) {
+        this.setNoteContent(note, editorBlocksJSON, editorMarkdown);
+      } else {
+        // The Markdown copy is made by an editor from the merged blocks (src/editor/noteConversion.js).
+        this.setNoteContent(note, mergedJSON, note.markdown, { markdownStale: true });
+      }
+      return { note, merged: true };
+    }
+
+    // The two bodies cannot be merged: the stored one, which came from another device, becomes a
+    // version note beside this one, and the editor's content stays the note.
+    this.recordBeforeSync(noteId, { always: true });
+    this.addVersionNote(note);
+    this.setNoteContent(note, editorBlocksJSON, editorMarkdown);
+    return { note, merged: true };
+  }
+
+  // A copy of `note` as it is now, as the version note of its content (5.4): an ID made from the
+  // note and its hash, so making it again makes the same note, right after the note.
+  addVersionNote(note) {
+    const id = versionNoteId(note.id, note.hash);
+    if (this.getStoredNote(id)) {
+      return this.getStoredNote(id);
+    }
+    const { base, hash, vv, writtenBy, bodyHash, sortOrder, ...content } = note;
+    const following = this.listNotes().find((candidate) => compareByOrderKey(candidate, note) > 0);
+    const versionNote = normalizeNote({
+      ...content,
+      id,
+      versionOf: { noteId: note.id, fromHash: hash, device: writtenBy ?? null },
+      order: keyBetween(note.order ?? null, following?.order ?? null),
+    }, { editorPreferences: this.state.editorPreferences, keepUnknownFields: true });
+    this.state.notes.push(versionNote);
+    this.closedStickyNoteIds.add(id);
+    this.refreshSortOrders();
+    this.writeNote(versionNote);
+    this.writeWindows();
+    return versionNote;
+  }
+
+  // Keeps the body a note is handed out with, so a save an editor makes on top of it can be
+  // merged later (saveEditorContent).
+  rememberBody(note) {
+    note.bodyHash = noteBodyHash(note.blocksJSON);
+    let bodies = this.bodies.get(note.id);
+    if (!bodies) {
+      bodies = new Map();
+      this.bodies.set(note.id, bodies);
+    }
+    bodies.delete(note.bodyHash);
+    bodies.set(note.bodyHash, note.blocksJSON);
+    while (bodies.size > MAX_REMEMBERED_BODIES) {
+      bodies.delete(bodies.keys().next().value);
+    }
   }
 
   // Bounds that did not change are not written again: every window that closes saves its bounds,
@@ -1721,7 +1847,7 @@ class StickyStore {
         tabsWindow: this.state.tabsWindow,
         editorPreferences: this.state.editorPreferences,
         notes: this.state.notes.map((note) => {
-          const { hash, vv, writtenBy, base, ...rest } = note;
+          const { hash, vv, writtenBy, base, bodyHash, ...rest } = note;
           return {
             ...rest,
             blocksJSON: this.assets.inlineAssetUrls(note.blocksJSON),
@@ -1775,6 +1901,288 @@ class StickyStore {
     this.writeDevice();
     this.generation += 1;
     return this.inspectBackup(normalizedBackup);
+  }
+
+  // ---- Device sync (design 2단계): the workspace access electron/sync/syncEngine.cjs needs ----
+
+  getDeviceId() {
+    return this.device.deviceId;
+  }
+
+  getDeviceName() {
+    return this.device.deviceName;
+  }
+
+  // A new device ID (7.1): joining a vault, or a copy of this device found running elsewhere.
+  // Notes take it into their working vector on their next write.
+  setDeviceId(deviceId) {
+    this.device.deviceId = deviceId;
+    this.writeDevice();
+  }
+
+  listAllNotes() {
+    return [...this.state.notes];
+  }
+
+  listAllFolders() {
+    return [...this.state.folders];
+  }
+
+  // A note or folder as a version on Drive: its file without this device's base and the version
+  // fields, which the engine sets itself, and the hash naming that content.
+  syncedNoteContent(note) {
+    const { base, hash, vv, writtenBy, ...content } = noteFileContent(note, this.device.deviceId);
+    return { hash, content };
+  }
+
+  syncedFolderContent(folder) {
+    const { base, hash, vv, writtenBy, ...content } = folderFileContent(folder, this.device.deviceId);
+    return { hash, content };
+  }
+
+  // Writes a version that arrived (or a merge) as the note's working copy with `base` as its base
+  // version: the base content is already in local/sync-base (3장 쓰기 순서). Window state stays
+  // this device's; a note new here gets a closed sticky window, so it never opens on its own
+  // (2단계-6). When the content changes, what it was is kept as a "Before sync" version, at the
+  // usual interval or, for content that is replaced rather than merged, always (5.1).
+  applySyncedNote(content, { base, writtenBy = null, history = "interval" }) {
+    const existing = this.getStoredNote(content.id);
+    const note = normalizeNote({ ...content, base }, {
+      editorPreferences: this.state.editorPreferences,
+      keepUnknownFields: true,
+    });
+    delete note.markdownStale;
+    if (content.markdownStale === true) {
+      note.markdownStale = true;
+    }
+    note.hash = base.hash;
+    note.writtenBy = writtenBy;
+    const contentChanged = Boolean(existing) && (
+      existing.blocksJSON !== note.blocksJSON || existing.markdown !== note.markdown || existing.title !== note.title
+    );
+    if (contentChanged && history !== "none") {
+      this.recordBeforeSync(existing.id, { always: history === "always" });
+    }
+    if (existing) {
+      note.bounds = existing.bounds;
+      note.alwaysOnTop = existing.alwaysOnTop;
+      this.state.notes[this.state.notes.indexOf(existing)] = note;
+    } else {
+      this.state.notes.push(note);
+      this.closedStickyNoteIds.add(note.id);
+    }
+    this.writeNote(note);
+    if (!existing) {
+      this.writeWindows();
+    }
+    this.refreshSortOrders();
+    return { note, created: !existing, contentChanged };
+  }
+
+  applySyncedFolder(content, { base, writtenBy = null }) {
+    const existing = this.getFolder(content.id);
+    const folder = { ...normalizeFolder({ ...content, base }), collapsed: this.collapsedFolderIds.has(content.id) };
+    folder.hash = base.hash;
+    folder.writtenBy = writtenBy;
+    if (existing) {
+      this.state.folders[this.state.folders.indexOf(existing)] = folder;
+    } else {
+      this.state.folders.push(folder);
+    }
+    this.writeFolder(folder);
+    this.state.folders = clearMissingFolderParents(this.state.folders).sort(compareByOrderKey);
+    return { folder, created: !existing };
+  }
+
+  // The version this device's copy now stands on, once it is on Drive; the content stays.
+  setNoteSyncBase(noteId, base) {
+    const note = this.getStoredNote(noteId);
+    if (note) {
+      note.base = base;
+      this.writeNote(note);
+    }
+    return note;
+  }
+
+  setFolderSyncBase(folderId, base) {
+    const folder = this.getFolder(folderId);
+    if (folder) {
+      folder.base = base;
+      this.writeFolder(folder);
+    }
+    return folder;
+  }
+
+  // Sets fields of a note as an edit of this device (undefined removes one): choosing between
+  // versions (5.4), moving a note out of a deleted folder (6.3), placing a joining device's notes
+  // after the ones on Drive (5.5). `history: "always"` keeps the content it replaces.
+  updateSyncedNote(noteId, fields, { history = null } = {}) {
+    const note = this.getStoredNote(noteId);
+    if (!note) {
+      return null;
+    }
+    if (history === "always") {
+      this.recordBeforeSync(noteId, { always: true });
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) {
+        delete note[key];
+      } else {
+        note[key] = value;
+      }
+    }
+    if (Object.hasOwn(fields, "blocksJSON") && !note.titleManuallyEdited) {
+      note.title = deriveAutomaticTitleFromContent(note.blocksJSON, note.markdown);
+    }
+    this.writeNote(note);
+    this.refreshSortOrders();
+    return note;
+  }
+
+  // Takes a note out of the workspace for good because another device deleted it (6.1). Its
+  // version history stays, so a restore from "Deleted on other devices" finds it again.
+  removeSyncedNote(noteId) {
+    const index = this.state.notes.findIndex((note) => note.id === noteId);
+    if (index < 0) {
+      return null;
+    }
+    const [note] = this.state.notes.splice(index, 1);
+    this.closedStickyNoteIds.delete(noteId);
+    this.bodies.delete(noteId);
+    this.removeNoteFile(noteId);
+    this.writeWindows();
+    this.refreshSortOrders();
+    return note;
+  }
+
+  // Puts a note back, as kept in local/recently-deleted, with its base (6.1 Restore).
+  addSyncedNote(record) {
+    const note = normalizeNote(record, { editorPreferences: this.state.editorPreferences, keepUnknownFields: true });
+    if (this.getStoredNote(note.id)) {
+      return this.getStoredNote(note.id);
+    }
+    this.state.notes.push(note);
+    this.writeNote(note);
+    this.writeWindows();
+    this.refreshSortOrders();
+    return note;
+  }
+
+  // Gives a note a new ID and no base (6.1: a note without a base whose ID Drive holds a
+  // deletion record for). Its history and window go with it.
+  renameNote(noteId, newId) {
+    const note = this.getStoredNote(noteId);
+    if (!note || this.getStoredNote(newId)) {
+      return null;
+    }
+    this.removeNoteFile(noteId);
+    note.id = newId;
+    delete note.base;
+    if (this.history[noteId]) {
+      this.history[newId] = this.history[noteId];
+      delete this.history[noteId];
+      this.saveHistory();
+    }
+    if (this.closedStickyNoteIds.delete(noteId)) {
+      this.closedStickyNoteIds.add(newId);
+    }
+    this.bodies.delete(noteId);
+    this.writeNote(note);
+    this.writeWindows();
+    return note;
+  }
+
+  // Keeps a note's content as a "Before sync" version before a synced change replaces it (5.1):
+  // after the usual interval since the last version, or `always` for content that is replaced
+  // rather than merged.
+  recordBeforeSync(noteId, { always = false } = {}) {
+    const note = this.getNote(noteId);
+    if (!note) {
+      return null;
+    }
+    const latest = this.listNoteVersions(noteId)[0];
+    if (!always && latest && Date.now() - latest.createdAt < NOTE_HISTORY_INTERVAL_MS) {
+      return null;
+    }
+    return this.createNoteVersion(noteId, { ...note, source: "before-sync" });
+  }
+
+  // When synced changes leave no note outside the trash, a fresh one takes its place as when the
+  // last note is moved to the trash here (11장). It is example content, so it is not uploaded.
+  ensureActiveNote() {
+    if (this.listNotes().length > 0) {
+      return null;
+    }
+    const note = this.createTemplateSessionNote({}, Date.now());
+    this.writeNote(note);
+    this.writeWindows();
+    return note;
+  }
+
+  // A backup taken in while sync is on only adds (6.5): a note already here with the same content
+  // is skipped, one with other content or an ID Drive holds a deletion record for comes in under
+  // a new ID ("<title> (imported)"), the rest comes in as it is. Nothing here is removed or
+  // replaced. Folders missing here are added.
+  importBackupAdditively(value, { isDeletedNoteId = () => false, automaticBackupPath, appVersion } = {}) {
+    const normalizedBackup = normalizeBackup(value);
+    if (typeof automaticBackupPath === "string" && automaticBackupPath) {
+      writeJsonFile(automaticBackupPath, this.createBackup({ appVersion }));
+    }
+    const editorPreferences = this.state.editorPreferences;
+    for (const source of normalizedBackup.data.folders) {
+      if (!this.getFolder(source.id)) {
+        const folder = {
+          ...normalizeFolder(source),
+          parentId: null,
+          order: keyBetween(maxOrderKey(this.state.folders), null),
+          collapsed: false,
+        };
+        this.state.folders.push(folder);
+        this.writeFolder(folder);
+      }
+    }
+    let added = 0;
+    let skipped = 0;
+    const ordered = [...normalizedBackup.data.notes].sort(sortNotesByOrder);
+    for (const source of ordered) {
+      const incoming = this.externalizeContent(source);
+      incoming.blocksJSON = withDeterministicBlockIds(incoming.id, incoming.blocksJSON);
+      const existing = this.getStoredNote(incoming.id);
+      let id = incoming.id;
+      let title = incoming.title;
+      let titleManuallyEdited = incoming.titleManuallyEdited;
+      if (existing) {
+        const same = existing.blocksJSON === incoming.blocksJSON && existing.title === incoming.title &&
+          canonicalJson(existing.tags) === canonicalJson(incoming.tags) && existing.trashedAt === incoming.trashedAt;
+        if (same) {
+          skipped += 1;
+          continue;
+        }
+        id = randomUUID();
+        title = `${incoming.title} (imported)`;
+        titleManuallyEdited = true;
+      } else if (isDeletedNoteId(incoming.id)) {
+        id = randomUUID();
+      }
+      const note = normalizeNote({
+        ...incoming,
+        id,
+        title,
+        titleManuallyEdited,
+        blocksJSON: incoming.blocksJSON,
+        order: incoming.trashedAt ? keyBetween(maxOrderKey(this.state.notes), null) : this.nextNoteOrderKey(),
+        alwaysOnTop: false,
+      }, { editorPreferences });
+      this.state.notes.push(note);
+      this.closedStickyNoteIds.add(note.id);
+      this.writeNote(note);
+      added += 1;
+    }
+    clearMissingFolderIds(this.state.notes, this.state.folders);
+    this.state.folders.sort(compareByOrderKey);
+    this.refreshSortOrders();
+    this.writeWindows();
+    return { ...this.inspectBackup(normalizedBackup), added, skipped };
   }
 
   getGeneration() {
@@ -2310,6 +2718,23 @@ function normalizeAutomaticTitleText(value) {
   return normalizedText
     ? normalizedText.slice(0, AUTO_NOTE_TITLE_MAX_LENGTH)
     : DEFAULT_NOTE_TITLE;
+}
+
+const NOTE_VERSION_SOURCES = new Set(["auto", "manual", "restore", "before-sync"]);
+
+// A note's versions, newest first, cut to MAX_NOTE_HISTORY of this device's own and
+// MAX_BEFORE_SYNC_HISTORY "Before sync" ones.
+function trimHistory(versions) {
+  let beforeSync = 0;
+  let own = 0;
+  return versions.filter((version) => (version?.source === "before-sync"
+    ? (beforeSync += 1) <= MAX_BEFORE_SYNC_HISTORY
+    : (own += 1) <= MAX_NOTE_HISTORY));
+}
+
+// The hash of a note's blocks alone (5.3-1): what an editor took in, echoed back when it saves.
+function noteBodyHash(blocksJSON) {
+  return createHash("sha256").update(canonicalJson(parseBlocksJSON(blocksJSON) ?? [])).digest("hex");
 }
 
 function parseBlocksJSON(value) {
@@ -3275,4 +3700,5 @@ module.exports = {
   normalizeEditorPreferences,
   normalizeLook,
   normalizeNoteTags,
+  noteBodyHash,
 };

@@ -3485,3 +3485,55 @@ async function readFormattingToolbar(page, paragraphText) {
     colorScheme: getComputedStyle(element).colorScheme,
   }));
 }
+
+// Design 1.2 and 10장: two app instances, each with its own data folder, sync through one local
+// folder standing in for Google Drive (NOTEPANE_TEST_FAKE_DRIVE, test runs only).
+test("two app instances sync a note through one fake Drive folder", async () => {
+  const driveDirectory = createTemporaryDirectory("notepane-fake-drive-");
+  const environment = { NOTEPANE_TEST_FAKE_DRIVE: driveDirectory };
+  const first = await launchApp(createTemporaryDirectory("notepane-sync-a-"), null, environment);
+  const second = await launchApp(createTemporaryDirectory("notepane-sync-b-"), null, environment);
+  try {
+    const pageA = await first.firstWindow();
+    const pageB = await second.firstWindow();
+    const syncState = (page) => page.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.state));
+    await expect.poll(() => syncState(pageA)).toBe("off");
+    await expect.poll(() => syncState(pageB)).toBe("off");
+
+    expect(await pageA.evaluate(() => window.blocknoteSticky.sync.connect())).toEqual({ ok: true });
+    expect(await syncState(pageA)).toBe("save-code");
+    const { code } = await pageA.evaluate(() => window.blocknoteSticky.sync.showRecoveryCode());
+    await pageA.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
+
+    expect(await pageB.evaluate(() => window.blocknoteSticky.sync.connect())).toEqual({ ok: true, needsCode: true });
+    const joined = await pageB.evaluate((recoveryCode) => window.blocknoteSticky.sync.enterRecoveryCode(recoveryCode), code);
+    expect(joined.ok).toBe(true);
+
+    const noteId = await pageA.evaluate(async () => {
+      const note = await window.blocknoteSticky.createNote();
+      await window.blocknoteSticky.saveContent({
+        noteId: note.id,
+        blocksJSON: JSON.stringify([{
+          id: `${note.id}-synced`,
+          type: "paragraph",
+          props: {},
+          content: [{ type: "text", text: "Written on the first instance", styles: {} }],
+          children: [],
+        }]),
+        markdown: "Written on the first instance",
+      });
+      return note.id;
+    });
+    await pageA.evaluate(() => window.blocknoteSticky.sync.syncNow());
+    await pageB.evaluate(() => window.blocknoteSticky.sync.syncNow());
+
+    const arrived = await pageB.evaluate((id) => window.blocknoteSticky.getNote(id), noteId);
+    expect(arrived?.title).toBe("Written on the first instance");
+    await expect(pageB.getByText("Written on the first instance").first()).toBeAttached();
+    expect(await syncState(pageA)).toBe("synced");
+    expect(await syncState(pageB)).toBe("synced");
+  } finally {
+    await second.close();
+    await first.close();
+  }
+});
