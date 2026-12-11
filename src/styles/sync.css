@@ -1363,8 +1363,8 @@
   --chip-glow: var(--notepane-control-accent);
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 46px;
+  height: 46px;
   border: 1px solid color-mix(in srgb, var(--chip-glow) 22%, var(--sticky-border-color));
   border-radius: 50%;
   background:
@@ -1511,7 +1511,7 @@ body.is-exporting .note-sync-dock {
 }
 
 .sync-glyph[data-state="busy"] .sync-glyph-cloud {
-  transform: scale(0.82);
+  transform: scale(0.96);
 }
 
 .sync-glyph[data-state="done"] .sync-glyph-cloud {
@@ -1541,33 +1541,34 @@ body.is-exporting .note-sync-dock {
   opacity: 0;
 }
 
+/* The arrow never fades out fully, so its direction reads at a glance. */
 @keyframes syncArrowRise {
   0% {
-    transform: translateY(1.6px);
-    opacity: 0;
+    transform: translateY(1.2px);
+    opacity: 0.45;
   }
   35%,
   70% {
     opacity: 1;
   }
   100% {
-    transform: translateY(-1.6px);
-    opacity: 0;
+    transform: translateY(-1.2px);
+    opacity: 0.45;
   }
 }
 
 @keyframes syncArrowFall {
   0% {
-    transform: rotate(180deg) translateY(1.6px);
-    opacity: 0;
+    transform: rotate(180deg) translateY(1.2px);
+    opacity: 0.45;
   }
   35%,
   70% {
     opacity: 1;
   }
   100% {
-    transform: rotate(180deg) translateY(-1.6px);
-    opacity: 0;
+    transform: rotate(180deg) translateY(-1.2px);
+    opacity: 0.45;
   }
 }
 
@@ -1600,8 +1601,8 @@ body.is-exporting .note-sync-dock {
 
 /* The header: the glyph alone, a touch of its glow on hover. */
 .sync-status-pill[data-glyph] {
-  width: 26px;
-  height: 26px;
+  width: 32px;
+  height: 32px;
 }
 
 .sync-status-pill[data-glyph]:hover .sync-glyph {

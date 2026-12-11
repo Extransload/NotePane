@@ -81,7 +81,7 @@ export function SyncStatusPill({ status, compact = false, onOpen }) {
       onMouseDown={preventFocusLoss}
       onClick={() => onOpen(status)}
     >
-      {glyph ? <SyncGlyph state={glyph} size={18} /> : <Icon size={13} aria-hidden="true" />}
+      {glyph ? <SyncGlyph state={glyph} size={24} /> : <Icon size={13} aria-hidden="true" />}
       {!iconOnly && <span key={label} className="sync-status-label">{label}</span>}
     </button>
   );

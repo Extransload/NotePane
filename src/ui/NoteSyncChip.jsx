@@ -69,7 +69,7 @@ export function NoteSyncChip({ status, noteId }) {
         title={LABELS[shown]}
         data-testid="note-sync-chip"
       >
-        <SyncGlyph state={shown} size={22} />
+        <SyncGlyph state={shown} size={32} />
       </span>
     </div>
   );
