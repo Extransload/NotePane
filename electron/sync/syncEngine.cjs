@@ -43,17 +43,17 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-// Polling (3.3). While a NotePane window is in front: 5 seconds, doubling while nothing changes,
-// up to 20 seconds. In the background: 30 seconds, doubling up to 5 minutes. An idle round is one
-// Drive changes request.
-const POLL_FOCUSED_MIN_MS = 5 * SECOND;
-const POLL_FOCUSED_MAX_MS = 20 * SECOND;
-const POLL_MIN_MS = 30 * SECOND;
-const POLL_MAX_MS = 5 * MINUTE;
+// Polling (3.3). While a NotePane window is in front: 3 seconds, doubling while nothing changes,
+// up to 10 seconds. In the background: 15 seconds, doubling up to 2 minutes. An idle round is
+// one Drive changes request.
+const POLL_FOCUSED_MIN_MS = 3 * SECOND;
+const POLL_FOCUSED_MAX_MS = 10 * SECOND;
+const POLL_MIN_MS = 15 * SECOND;
+const POLL_MAX_MS = 2 * MINUTE;
 // A save here starts a round this soon after it, so a burst of saves goes up together.
 const SAVE_SETTLE_MS = 2 * SECOND;
 // A note is uploaded again no sooner than this after its last upload, unless sync is flushed.
-const UPLOAD_GAP_MS = 10 * SECOND;
+const UPLOAD_GAP_MS = 5 * SECOND;
 // The first device lists Drive again this long after making vault.bin (5.5).
 const VAULT_SETTLE_MS = 3 * SECOND;
 const MERGER_GRACE_MS = DAY;
@@ -229,6 +229,7 @@ class SyncEngine {
     this.storageCheckedAt = 0;
     this.pollDelay = POLL_MIN_MS;
     this.focused = false;
+    this.uploadDueAt = null;
     this.transferring = false;
     this.timer = null;
     this.started = false;
@@ -1101,7 +1102,9 @@ class SyncEngine {
   afterRounds() {
     this.emitStatus();
     if (this.isConnected() && !["needs-code", "new-code", "turned-off", "update-to-sync"].includes(this.phase)) {
-      this.schedule(this.pollDelay);
+      // An edit held back by UPLOAD_GAP_MS goes up the moment its gap ends, not at the next poll.
+      const uploadIn = this.uploadDueAt === null ? Infinity : Math.max(0, this.uploadDueAt - this.clock.now());
+      this.schedule(Math.min(this.pollDelay, uploadIn));
     }
   }
 
@@ -1147,6 +1150,7 @@ class SyncEngine {
       pendingDeletes: [],
       activity: false,
       uploadLater: false,
+      uploadDueAt: null,
     };
     try {
       context.activity = await this.refreshFiles();
@@ -1187,9 +1191,7 @@ class SyncEngine {
       this.state.lastSyncedAt = this.clock.now();
       const [pollMin, pollMax] = this.pollRange();
       this.pollDelay = context.activity ? pollMin : Math.min(this.pollDelay * 2, pollMax);
-      if (context.uploadLater) {
-        this.pollDelay = Math.min(this.pollDelay, UPLOAD_GAP_MS);
-      }
+      this.uploadDueAt = context.uploadLater ? context.uploadDueAt : null;
     } catch (error) {
       this.handleRoundError(error);
     } finally {
@@ -1782,8 +1784,10 @@ class SyncEngine {
         return;
       }
     }
-    if (edited && !context.flush && this.clock.now() - (this.lastUploadAt.get(id) ?? -Infinity) < UPLOAD_GAP_MS) {
+    const lastUploadAt = this.lastUploadAt.get(id) ?? -Infinity;
+    if (edited && !context.flush && this.clock.now() - lastUploadAt < UPLOAD_GAP_MS) {
       context.uploadLater = true;
+      context.uploadDueAt = Math.min(context.uploadDueAt ?? Infinity, lastUploadAt + UPLOAD_GAP_MS);
       return;
     }
 

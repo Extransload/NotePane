@@ -288,6 +288,7 @@ import { SyncOverlays } from "./ui/SyncOverlays.jsx";
 import { SyncRemovedNoteOverlay, VersionNoteBanner } from "./ui/syncDialogs.jsx";
 import { useFindInNote } from "./hooks/useFindInNote.js";
 import { FindInNote, getFindSeedText } from "./editor/findInNote.js";
+import { RemoteHighlight } from "./editor/remoteHighlight.js";
 import { FindBar } from "./ui/FindBar.jsx";
 import { useNoteSearchPalette } from "./hooks/useNoteSearchPalette.js";
 import { useSidebarVisibility } from "./hooks/useSidebarVisibility.js";
@@ -766,6 +767,7 @@ function StickyEditor({
     extensions: [
       BlockDragSelection,
       FindInNote,
+      RemoteHighlight,
       FileDrop,
       MediaDrag,
       MarkdownShortcutUndo,

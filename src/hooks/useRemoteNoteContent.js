@@ -7,6 +7,7 @@ import {
   planRemoteBlocks,
   replaceWithRemoteBlocks,
 } from "../editor/remoteBlocks.js";
+import { highlightRemoteBlocks } from "../editor/remoteHighlight.js";
 import { getNoteDisplayTitle, isTitleManuallyEdited, parseBlocksJSON } from "../model/notes.js";
 
 // How often a change waiting for a composition, a block drag or a cell range to end looks again.
@@ -34,7 +35,12 @@ export function useRemoteNoteContent({
   lastSavedBlocksRef,
   saveNowRef,
 }) {
-  const baseRef = useRef({ bodyHash: note.bodyHash ?? null, blocks: initialBlocks ?? [] });
+  // The base blocks as the editor holds them (BlockNote fills in default props the stored JSON
+  // may leave out), so a block nobody touched compares equal to the base.
+  const baseRef = useRef(null);
+  if (baseRef.current === null) {
+    baseRef.current = { bodyHash: note.bodyHash ?? null, blocks: initialBlocks ? editor.document : [] };
+  }
   const applyingRef = useRef(false);
   const pendingRef = useRef(null);
   const retryTimerRef = useRef(null);
@@ -60,18 +66,23 @@ export function useRemoteNoteContent({
     const wasSaved = job.sentJSON !== undefined
       ? currentJSON === job.sentJSON
       : !isEditorDirtyRef.current;
+    // With nothing unsaved here, every difference from the editor is the other side's: take the
+    // change from what the editor shows, not from the stored base, which may be written
+    // differently (key order, props filled in) and would read as an edit of this device.
+    const from = job.sentJSON === undefined && wasSaved ? current : job.from;
     let complete = true;
     let redraw = false;
     applyingRef.current = true;
     try {
       try {
-        const plan = planRemoteBlocks({ from: job.from, to: job.to, current });
+        const plan = planRemoteBlocks({ from, to: job.to, current });
         if (!isRemotePlanEmpty(plan)) {
           applyRemotePlan(editor, plan);
+          highlightRemoteBlocks(editor, [...plan.replacements, ...plan.placements].map(({ id }) => id));
         }
         // The base may only move to `to` when the editor really shows it (where the user left
         // it alone); a step that went wrong would otherwise save old content as new.
-        const shown = isRemoteVersionShown({ from: job.from, to: job.to, before: current, after: editor.document });
+        const shown = isRemoteVersionShown({ from, to: job.to, before: current, after: editor.document });
         complete = plan.complete && shown;
         redraw = !shown && wasSaved;
       } catch (error) {

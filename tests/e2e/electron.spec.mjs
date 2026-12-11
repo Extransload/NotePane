@@ -3537,3 +3537,45 @@ test("two app instances sync a note through one fake Drive folder", async () => 
     await first.close();
   }
 });
+
+test("a note open on the second instance takes in an edit from the first without switching", async () => {
+  const driveDirectory = createTemporaryDirectory("notepane-fake-drive-");
+  const environment = { NOTEPANE_TEST_FAKE_DRIVE: driveDirectory };
+  const first = await launchApp(createTemporaryDirectory("notepane-sync-a-"), null, environment);
+  const second = await launchApp(createTemporaryDirectory("notepane-sync-b-"), null, environment);
+  try {
+    const pageA = await first.firstWindow();
+    const pageB = await second.firstWindow();
+    await expect.poll(() => pageA.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.state))).toBe("off");
+    await pageA.evaluate(() => window.blocknoteSticky.sync.connect());
+    const { code } = await pageA.evaluate(() => window.blocknoteSticky.sync.showRecoveryCode());
+    await pageA.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
+    await pageB.evaluate(() => window.blocknoteSticky.sync.connect());
+    await pageB.evaluate((recoveryCode) => window.blocknoteSticky.sync.enterRecoveryCode(recoveryCode), code);
+
+    const write = (page, id, text) => page.evaluate(({ noteId, line }) => window.blocknoteSticky.saveContent({
+      noteId,
+      blocksJSON: JSON.stringify([{ id: `${noteId}-line`, type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: [{ type: "text", text: line, styles: {} }], children: [] }]),
+      markdown: line,
+    }), { noteId: id, line: text });
+    const noteId = await pageA.evaluate(async () => (await window.blocknoteSticky.createNote()).id);
+    await write(pageA, noteId, "Shared plan");
+    await pageA.evaluate(() => window.blocknoteSticky.sync.syncNow());
+    await pageB.evaluate(() => window.blocknoteSticky.sync.syncNow());
+
+    await pageB.getByRole("tab", { name: "Shared plan" }).click();
+    const lineB = pageB.locator(`.bn-block-outer[data-id="${noteId}-line"] .bn-inline-content`);
+    await expect(lineB).toHaveText("Shared plan");
+
+    await write(pageA, noteId, "Shared plan, edited on the first");
+    // The edit goes up by itself a few seconds after it was saved, with no Sync now.
+    await expect.poll(() => pageA.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => `${status.state}/${status.pendingCount}`)), { timeout: 9000 }).toBe("synced/0");
+    await pageB.evaluate(() => window.blocknoteSticky.sync.syncNow());
+    await expect(lineB).toHaveText("Shared plan, edited on the first");
+    // It lights up where it landed.
+    await expect(pageB.locator(`.bn-block-outer[data-id="${noteId}-line"]`)).toHaveClass(/is-remote-change/);
+  } finally {
+    await second.close();
+    await first.close();
+  }
+});

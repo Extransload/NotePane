@@ -1323,3 +1323,27 @@
 .sync-version-banner {
   border-color: color-mix(in srgb, var(--icon-tone-pin) 45%, transparent);
 }
+
+/* A block another device changed, lit for a moment where it landed in the open editor
+   (flashRemoteBlocks in src/editor/remoteBlocks.js). */
+.bn-editor .bn-block-outer.is-remote-change > .bn-block {
+  animation: syncRemoteChange 1800ms ease-out;
+}
+
+@keyframes syncRemoteChange {
+  0%,
+  25% {
+    background-color: color-mix(in srgb, var(--notepane-control-accent) 16%, transparent);
+    box-shadow: inset 2px 0 0 var(--notepane-control-accent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: inset 2px 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bn-editor .bn-block-outer.is-remote-change > .bn-block {
+    animation-timing-function: steps(1, end);
+  }
+}
