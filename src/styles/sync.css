@@ -1359,38 +1359,35 @@
 }
 
 .note-sync-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px 5px 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 999px;
+  border-radius: 50%;
   background: color-mix(in srgb, var(--sticky-panel-bg) 88%, transparent);
   color: var(--sticky-muted-color);
-  font: 600 11px/1 var(--notepane-ui-font);
-  white-space: nowrap;
   box-shadow: var(--chrome-icon-button-shadow);
   backdrop-filter: blur(8px);
+  pointer-events: auto;
   animation: noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both;
 }
 
-.note-sync-chip[data-state="syncing"] svg {
+.note-sync-chip[data-state="uploading"],
+.note-sync-chip[data-state="receiving"] {
   color: var(--notepane-control-accent);
 }
 
 .note-sync-chip[data-state="synced"] {
+  color: var(--icon-tone-export);
   animation:
     noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both,
     saveStatusFade 1600ms ease forwards;
 }
 
-.note-sync-chip[data-state="synced"] svg {
-  color: var(--icon-tone-export);
-}
-
 @keyframes noteSyncChipIn {
   from {
-    transform: translateY(4px);
+    transform: scale(0.8);
     opacity: 0;
   }
 }
@@ -1399,8 +1396,57 @@ body.is-exporting .note-sync-dock {
   display: none !important;
 }
 
+/* The cloud's arrow says which way the note moves: up while it uploads, down while changes come
+   in (the header pill and the editor's icon). */
+.sync-arrow-up {
+  animation: syncArrowUp 1100ms ease-in-out infinite;
+}
+
+.sync-arrow-down {
+  animation: syncArrowDown 1100ms ease-in-out infinite;
+}
+
+@keyframes syncArrowUp {
+  0% {
+    transform: translateY(1.5px);
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-1.5px);
+    opacity: 0.55;
+  }
+}
+
+@keyframes syncArrowDown {
+  0% {
+    transform: translateY(-1.5px);
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(1.5px);
+    opacity: 0.55;
+  }
+}
+
+/* All well, in the header: a green check on the cloud. */
+.sync-status-pill[data-state="synced"] svg {
+  color: var(--icon-tone-export);
+}
+
+.sync-status-pill[data-state="syncing"] svg {
+  color: var(--notepane-control-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .note-sync-chip {
+  .note-sync-chip,
+  .sync-arrow-up,
+  .sync-arrow-down {
     animation: none;
   }
 }

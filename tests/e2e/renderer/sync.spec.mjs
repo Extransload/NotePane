@@ -324,11 +324,20 @@ const VERSIONS = (count) => ({
 
 test("the header pill follows the sync state and opens Settings > Sync", async ({ page }) => {
   await openApp(page);
-  await expect(pill(page)).toHaveText("Synced");
+  // All well, syncing and offline are a cloud alone, named for screen readers and the tooltip.
+  await expect(pill(page)).toHaveAccessibleName("Sync: Synced");
+  await expect(pill(page)).toHaveText("");
   await expect(pill(page)).toHaveAttribute("data-tone", "quiet");
 
+  await setStatus(page, { state: "syncing", label: "Syncing…", pendingCount: 1 });
+  await expect(pill(page)).toHaveAccessibleName("Sync: Syncing…");
+  await expect(pill(page).locator("svg")).toHaveClass(/sync-arrow-up/);
+  await setStatus(page, { pendingCount: 0 });
+  await expect(pill(page).locator("svg")).toHaveClass(/sync-arrow-down/);
+
   await setStatus(page, { state: "offline", label: "Offline" });
-  await expect(pill(page)).toHaveText("Offline");
+  await expect(pill(page)).toHaveAccessibleName("Sync: Offline");
+  await expect(pill(page)).toHaveText("");
   await expect(pill(page)).toHaveAttribute("data-tone", "quiet");
 
   await setStatus(page, { state: "to-check", label: "1 note to check", notesToCheck: [VERSIONS(2)] });
@@ -821,17 +830,19 @@ test("the open note shows its own sync state in the editor corner", async ({ pag
   await expect(chip).toHaveCount(0);
 
   await setStatus(page, { pendingNoteIds: ["todo"] });
-  await expect(chip).toHaveText("Syncing");
-  await expect(chip).toHaveAttribute("data-state", "syncing");
+  await expect(chip).toHaveAttribute("data-state", "uploading");
+  await expect(chip).toHaveAccessibleName("Uploading this note");
+  await expect(chip).toHaveText("");
 
   await setStatus(page, { state: "synced", label: "Synced", pendingNoteIds: [] });
-  await expect(chip).toHaveText("Synced");
+  await expect(chip).toHaveAttribute("data-state", "synced");
   await expect(chip).toHaveCount(0, { timeout: 4000 });
 
   // Changes coming in from Drive show here too.
   await setStatus(page, { state: "syncing", label: "Syncing…", transferring: true });
-  await expect(chip).toHaveText("Syncing");
+  await expect(chip).toHaveAttribute("data-state", "receiving");
 
   await setStatus(page, { state: "offline", label: "Offline", transferring: false, pendingNoteIds: ["todo"] });
-  await expect(chip).toHaveText("Offline · saved here");
+  await expect(chip).toHaveAttribute("data-state", "offline");
+  await expect(chip).toHaveAccessibleName("Offline: saved on this device");
 });
