@@ -324,16 +324,22 @@ const VERSIONS = (count) => ({
 
 test("the header pill follows the sync state and opens Settings > Sync", async ({ page }) => {
   await openApp(page);
-  // All well, syncing and offline are a cloud alone, named for screen readers and the tooltip.
+  // All well, syncing and offline are a glyph alone, named for screen readers and the tooltip:
+  // done is a check disc with no ring, busy is a turning ring around the cloud.
+  const glyph = pill(page).locator(".sync-glyph");
   await expect(pill(page)).toHaveAccessibleName("Sync: Synced");
   await expect(pill(page)).toHaveText("");
+  await expect(glyph).toHaveAttribute("data-state", "done");
+  await expect(glyph.locator(".sync-glyph-ring")).toHaveCount(0);
   await expect(pill(page)).toHaveAttribute("data-tone", "quiet");
 
   await setStatus(page, { state: "syncing", label: "Syncing…", pendingCount: 1 });
   await expect(pill(page)).toHaveAccessibleName("Sync: Syncing…");
-  await expect(pill(page).locator("svg")).toHaveClass(/sync-arrow-up/);
+  await expect(glyph).toHaveAttribute("data-state", "busy");
+  await expect(glyph.locator(".sync-glyph-ring")).toHaveCount(1);
+  await expect(glyph.locator("svg")).toHaveClass(/sync-arrow-up/);
   await setStatus(page, { pendingCount: 0 });
-  await expect(pill(page).locator("svg")).toHaveClass(/sync-arrow-down/);
+  await expect(glyph.locator("svg")).toHaveClass(/sync-arrow-down/);
 
   await setStatus(page, { state: "offline", label: "Offline" });
   await expect(pill(page)).toHaveAccessibleName("Sync: Offline");
@@ -835,7 +841,8 @@ test("the open note shows its own sync state in the editor corner", async ({ pag
   await expect(chip).toHaveText("");
 
   await setStatus(page, { state: "synced", label: "Synced", pendingNoteIds: [] });
-  await expect(chip).toHaveAttribute("data-state", "synced");
+  await expect(chip).toHaveAttribute("data-state", "done");
+  await expect(chip.locator(".sync-glyph-ring")).toHaveCount(0);
   await expect(chip).toHaveCount(0, { timeout: 4000 });
 
   // Changes coming in from Drive show here too.

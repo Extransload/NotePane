@@ -1366,23 +1366,63 @@
   border: 1px solid var(--sticky-border-color);
   border-radius: 50%;
   background: color-mix(in srgb, var(--sticky-panel-bg) 88%, transparent);
-  color: var(--sticky-muted-color);
   box-shadow: var(--chrome-icon-button-shadow);
   backdrop-filter: blur(8px);
   pointer-events: auto;
   animation: noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both;
 }
 
-.note-sync-chip[data-state="uploading"],
-.note-sync-chip[data-state="receiving"] {
-  color: var(--notepane-control-accent);
-}
-
-.note-sync-chip[data-state="synced"] {
-  color: var(--icon-tone-export);
+.note-sync-chip[data-state="done"] {
   animation:
     noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both,
     saveStatusFade 1600ms ease forwards;
+}
+
+/* src/ui/SyncGlyph.jsx. Busy: the accent cloud inside a turning ring. Done: a solid green disc
+   with a white check that pops in. Offline: a grey struck-through cloud. */
+.sync-glyph {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--sync-glyph-size);
+  height: var(--sync-glyph-size);
+  border-radius: 50%;
+}
+
+.sync-glyph[data-state="busy"] {
+  color: var(--notepane-control-accent);
+}
+
+.sync-glyph-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid color-mix(in srgb, var(--notepane-control-accent) 18%, transparent);
+  border-top-color: var(--notepane-control-accent);
+  border-radius: 50%;
+  animation: syncSpin 900ms linear infinite;
+}
+
+.sync-glyph[data-state="done"] {
+  background: var(--icon-tone-export);
+  color: var(--sticky-panel-bg);
+  animation: syncGlyphPop 260ms var(--notepane-motion-ease-out, ease-out) both;
+}
+
+@keyframes syncGlyphPop {
+  0% {
+    transform: scale(0.6);
+  }
+  70% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.sync-glyph[data-state="offline"] {
+  color: var(--sticky-muted-color);
 }
 
 @keyframes noteSyncChipIn {
@@ -1434,19 +1474,17 @@ body.is-exporting .note-sync-dock {
   }
 }
 
-/* All well, in the header: a green check on the cloud. */
-.sync-status-pill[data-state="synced"] svg {
-  color: var(--icon-tone-export);
-}
-
-.sync-status-pill[data-state="syncing"] svg {
-  color: var(--notepane-control-accent);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .note-sync-chip,
   .sync-arrow-up,
-  .sync-arrow-down {
+  .sync-arrow-down,
+  .sync-glyph[data-state="done"] {
     animation: none;
+  }
+
+  /* Without movement, the ring still shows work going on as a full accent ring. */
+  .sync-glyph-ring {
+    animation: none;
+    border-color: var(--notepane-control-accent);
   }
 }
