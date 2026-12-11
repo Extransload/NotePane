@@ -1,34 +1,34 @@
-import { Check, CloudDownload, CloudOff, CloudUpload } from "lucide-react";
-
 /**
- * Sync's state drawn so busy and done never look alike (the header pill and the editor's corner):
- * - "uploading" / "receiving": the cloud with its arrow going up or coming down, inside a ring
- *   that keeps turning: work going on.
- * - "done": a solid green disc with a white check: finished, nothing moving.
- * - "offline": the cloud struck through, grey.
+ * Sync's state for the header pill and the editor's corner, drawn as one piece that changes in
+ * place, so busy and done never look alike and one turns into the other:
+ * - "uploading" / "receiving": a comet of light runs round a faint ring while a small cloud's
+ *   arrow rises or falls in the middle.
+ * - "done": the ring closes in green and a check draws itself in.
+ * - "offline": a grey cloud with a stroke through it.
+ * The pieces stay mounted and CSS moves between them (src/styles/sync.css `.sync-glyph`).
  * `size` is the outer box in px.
  */
 export function SyncGlyph({ state, size = 18 }) {
-  const style = { "--sync-glyph-size": `${size}px` };
-  if (state === "done") {
-    return (
-      <span className="sync-glyph" data-state="done" style={style} aria-hidden="true">
-        <Check size={Math.round(size * 0.62)} strokeWidth={3} />
-      </span>
-    );
-  }
-  if (state === "offline") {
-    return (
-      <span className="sync-glyph" data-state="offline" style={style} aria-hidden="true">
-        <CloudOff size={Math.round(size * 0.85)} />
-      </span>
-    );
-  }
-  const Icon = state === "uploading" ? CloudUpload : CloudDownload;
+  const phase = state === "uploading" || state === "receiving" ? "busy" : state;
   return (
-    <span className="sync-glyph" data-state="busy" style={style} aria-hidden="true">
-      <span className="sync-glyph-ring" />
-      <Icon size={Math.round(size * 0.58)} className={state === "uploading" ? "sync-arrow-up" : "sync-arrow-down"} />
+    <span
+      className="sync-glyph"
+      data-state={phase}
+      data-direction={state === "receiving" ? "down" : "up"}
+      style={{ "--sync-glyph-size": `${size}px` }}
+      aria-hidden="true"
+    >
+      <span className="sync-glyph-comet" />
+      <svg className="sync-glyph-art" viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <circle className="sync-glyph-track" cx="12" cy="12" r="10.5" />
+        <circle className="sync-glyph-seal" cx="12" cy="12" r="10.5" pathLength="1" />
+        <g className="sync-glyph-cloud">
+          <path d="M8.2 16.2h7.4a3 3 0 0 0 .5-5.96 4.2 4.2 0 0 0-8.1-.9A2.9 2.9 0 0 0 8.2 16.2Z" />
+          <path className="sync-glyph-arrow" d="M12 15v-4.4m-1.8 1.8L12 10.6l1.8 1.8" />
+        </g>
+        <path className="sync-glyph-check" d="M7.6 12.4l3 3 5.8-6.4" pathLength="1" />
+        <path className="sync-glyph-strike" d="M5.5 5.5l13 13" />
+      </svg>
     </span>
   );
 }

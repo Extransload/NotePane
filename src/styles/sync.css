@@ -1358,77 +1358,54 @@
   pointer-events: none;
 }
 
+/* A glass bubble that glows in the glyph's colour: accent while busy, green once done. */
 .note-sync-chip {
+  --chip-glow: var(--notepane-control-accent);
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--sticky-border-color);
+  width: 34px;
+  height: 34px;
+  border: 1px solid color-mix(in srgb, var(--chip-glow) 22%, var(--sticky-border-color));
   border-radius: 50%;
-  background: color-mix(in srgb, var(--sticky-panel-bg) 88%, transparent);
-  box-shadow: var(--chrome-icon-button-shadow);
-  backdrop-filter: blur(8px);
+  background:
+    radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--chip-glow) 14%, transparent), transparent 70%),
+    color-mix(in srgb, var(--sticky-panel-bg) 82%, transparent);
+  box-shadow:
+    0 8px 24px -10px color-mix(in srgb, var(--chip-glow) 70%, transparent),
+    0 1px 2px color-mix(in srgb, var(--sticky-text-color) 12%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
   pointer-events: auto;
-  animation: noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both;
+  transition: border-color 300ms ease, box-shadow 300ms ease;
+  animation: noteSyncChipIn 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .note-sync-chip[data-state="done"] {
+  --chip-glow: var(--icon-tone-export);
   animation:
-    noteSyncChipIn 200ms var(--notepane-motion-ease-out, ease-out) both,
-    saveStatusFade 1600ms ease forwards;
+    noteSyncChipIn 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    noteSyncChipOut 1600ms ease forwards;
 }
 
-/* src/ui/SyncGlyph.jsx. Busy: the accent cloud inside a turning ring. Done: a solid green disc
-   with a white check that pops in. Offline: a grey struck-through cloud. */
-.sync-glyph {
-  position: relative;
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: var(--sync-glyph-size);
-  height: var(--sync-glyph-size);
-  border-radius: 50%;
-}
-
-.sync-glyph[data-state="busy"] {
-  color: var(--notepane-control-accent);
-}
-
-.sync-glyph-ring {
-  position: absolute;
-  inset: 0;
-  border: 2px solid color-mix(in srgb, var(--notepane-control-accent) 18%, transparent);
-  border-top-color: var(--notepane-control-accent);
-  border-radius: 50%;
-  animation: syncSpin 900ms linear infinite;
-}
-
-.sync-glyph[data-state="done"] {
-  background: var(--icon-tone-export);
-  color: var(--sticky-panel-bg);
-  animation: syncGlyphPop 260ms var(--notepane-motion-ease-out, ease-out) both;
-}
-
-@keyframes syncGlyphPop {
-  0% {
-    transform: scale(0.6);
-  }
-  70% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.sync-glyph[data-state="offline"] {
-  color: var(--sticky-muted-color);
+.note-sync-chip[data-state="offline"] {
+  --chip-glow: var(--sticky-muted-color);
 }
 
 @keyframes noteSyncChipIn {
   from {
-    transform: scale(0.8);
+    transform: translateY(6px) scale(0.6);
     opacity: 0;
+  }
+}
+
+@keyframes noteSyncChipOut {
+  0%,
+  65% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.85);
   }
 }
 
@@ -1436,55 +1413,199 @@ body.is-exporting .note-sync-dock {
   display: none !important;
 }
 
-/* The cloud's arrow says which way the note moves: up while it uploads, down while changes come
-   in (the header pill and the editor's icon). */
-.sync-arrow-up {
-  animation: syncArrowUp 1100ms ease-in-out infinite;
+/* src/ui/SyncGlyph.jsx: one drawing whose parts come and go with the state.
+   Busy: a comet of accent light runs round a faint track; the cloud's arrow rises (uploading)
+   or falls (receiving). Done: the ring closes in green and the check draws itself in. Offline:
+   a grey cloud struck through. */
+.sync-glyph {
+  --glyph-tone: var(--notepane-control-accent);
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--sync-glyph-size);
+  height: var(--sync-glyph-size);
+  color: var(--glyph-tone);
+  transition: color 300ms ease;
 }
 
-.sync-arrow-down {
-  animation: syncArrowDown 1100ms ease-in-out infinite;
+.sync-glyph[data-state="done"] {
+  --glyph-tone: var(--icon-tone-export);
 }
 
-@keyframes syncArrowUp {
+.sync-glyph[data-state="offline"] {
+  --glyph-tone: var(--sticky-muted-color);
+}
+
+.sync-glyph-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: currentColor;
+}
+
+/* The comet: a conic sweep from clear to the tone, cut to a thin ring, turning. */
+.sync-glyph-comet {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 150deg, var(--glyph-tone) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.2px), var(--glyph-tone) calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.2px), var(--glyph-tone) calc(100% - 2px));
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--glyph-tone) 70%, transparent));
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+
+.sync-glyph[data-state="busy"] .sync-glyph-comet {
+  opacity: 1;
+  animation: syncSpin 1s linear infinite;
+}
+
+.sync-glyph-track {
+  stroke-width: 1.6;
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+
+.sync-glyph[data-state="busy"] .sync-glyph-track {
+  opacity: 0.16;
+}
+
+/* The seal: the ring drawing itself shut once done. */
+.sync-glyph-seal {
+  stroke-width: 1.8;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transform: rotate(-90deg);
+  transform-origin: 12px 12px;
+  opacity: 0;
+}
+
+.sync-glyph[data-state="done"] .sync-glyph-seal {
+  opacity: 1;
+  animation: syncGlyphDraw 420ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.sync-glyph-cloud {
+  stroke-width: 1.7;
+  transform-origin: 12px 13px;
+  transition: opacity 220ms ease, transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sync-glyph[data-state="busy"] .sync-glyph-cloud {
+  transform: scale(0.82);
+}
+
+.sync-glyph[data-state="done"] .sync-glyph-cloud {
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.sync-glyph[data-state="offline"] .sync-glyph-cloud {
+  transform: scale(1.12);
+}
+
+.sync-glyph-arrow {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.sync-glyph[data-state="busy"][data-direction="up"] .sync-glyph-arrow {
+  animation: syncArrowRise 1.1s ease-in-out infinite;
+}
+
+.sync-glyph[data-state="busy"][data-direction="down"] .sync-glyph-arrow {
+  animation: syncArrowFall 1.1s ease-in-out infinite;
+}
+
+.sync-glyph[data-state="offline"] .sync-glyph-arrow {
+  opacity: 0;
+}
+
+@keyframes syncArrowRise {
   0% {
-    transform: translateY(1.5px);
-    opacity: 0.55;
+    transform: translateY(1.6px);
+    opacity: 0;
   }
-  50% {
+  35%,
+  70% {
     opacity: 1;
   }
   100% {
-    transform: translateY(-1.5px);
-    opacity: 0.55;
+    transform: translateY(-1.6px);
+    opacity: 0;
   }
 }
 
-@keyframes syncArrowDown {
+@keyframes syncArrowFall {
   0% {
-    transform: translateY(-1.5px);
-    opacity: 0.55;
+    transform: rotate(180deg) translateY(1.6px);
+    opacity: 0;
   }
-  50% {
+  35%,
+  70% {
     opacity: 1;
   }
   100% {
-    transform: translateY(1.5px);
-    opacity: 0.55;
+    transform: rotate(180deg) translateY(-1.6px);
+    opacity: 0;
   }
+}
+
+.sync-glyph-check {
+  stroke-width: 2.4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+
+.sync-glyph[data-state="done"] .sync-glyph-check {
+  opacity: 1;
+  animation: syncGlyphDraw 320ms cubic-bezier(0.65, 0, 0.35, 1) 160ms forwards;
+}
+
+@keyframes syncGlyphDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.sync-glyph-strike {
+  stroke-width: 1.8;
+  opacity: 0;
+}
+
+.sync-glyph[data-state="offline"] .sync-glyph-strike {
+  opacity: 1;
+}
+
+/* The header: the glyph alone, a touch of its glow on hover. */
+.sync-status-pill[data-glyph] {
+  width: 26px;
+  height: 26px;
+}
+
+.sync-status-pill[data-glyph]:hover .sync-glyph {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--glyph-tone) 45%, transparent));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .note-sync-chip,
-  .sync-arrow-up,
-  .sync-arrow-down,
-  .sync-glyph[data-state="done"] {
-    animation: none;
+  .sync-glyph-arrow {
+    animation: none !important;
   }
 
-  /* Without movement, the ring still shows work going on as a full accent ring. */
-  .sync-glyph-ring {
+  /* Without movement, busy is a full ring in the accent and done is drawn at once. */
+  .sync-glyph[data-state="busy"] .sync-glyph-comet {
     animation: none;
-    border-color: var(--notepane-control-accent);
+    background: var(--glyph-tone);
+  }
+
+  .sync-glyph[data-state="done"] .sync-glyph-seal,
+  .sync-glyph[data-state="done"] .sync-glyph-check {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 }
