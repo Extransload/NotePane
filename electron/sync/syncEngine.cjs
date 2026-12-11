@@ -396,7 +396,8 @@ class SyncEngine {
     const connected = this.isConnected();
     const names = connected ? this.deviceNames() : {};
     const notes = this.store.listAllNotes();
-    const pendingCount = connected ? this.pendingItems().length : 0;
+    const pending = connected ? this.pendingItems() : [];
+    const pendingCount = pending.length;
     const intents = connected ? this.currentIntents() : [];
     const notesToCheck = connected ? this.notesToCheck(names) : [];
     const keptNotes = connected
@@ -467,6 +468,10 @@ class SyncEngine {
         ? { ...this.storage, appUsage: Object.values(this.state?.files ?? {}).reduce((sum, file) => sum + (Number(file.size) || 0), 0) }
         : null,
       pendingCount,
+      // For the open editor's own sync chip: notes with edits not uploaded yet, and whether this
+      // round is moving anything.
+      pendingNoteIds: pending.filter((id) => this.store.getStoredNote(id)),
+      transferring: this.transferring,
       // Deletions, choices and merges written down but not done yet (shown before a disconnect, 3.3).
       pendingIntentCount: intents.length,
       missingAssetCount: connected ? this.missingAssetCount : 0,

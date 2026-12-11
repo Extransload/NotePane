@@ -289,6 +289,7 @@ import { SyncRemovedNoteOverlay, VersionNoteBanner } from "./ui/syncDialogs.jsx"
 import { useFindInNote } from "./hooks/useFindInNote.js";
 import { FindInNote, getFindSeedText } from "./editor/findInNote.js";
 import { RemoteHighlight } from "./editor/remoteHighlight.js";
+import { NoteSyncChip } from "./ui/NoteSyncChip.jsx";
 import { FindBar } from "./ui/FindBar.jsx";
 import { useNoteSearchPalette } from "./hooks/useNoteSearchPalette.js";
 import { useSidebarVisibility } from "./hooks/useSidebarVisibility.js";
@@ -3138,6 +3139,7 @@ function StickyEditor({
             onCloseMenu={() => closeOverlay("mediaMenu")}
           />
         </section>
+        {sync.available && <NoteSyncChip status={sync.status} noteId={note.id} />}
       </div>
       <Presence when={isVersionHistoryOpen}>
         {() => (

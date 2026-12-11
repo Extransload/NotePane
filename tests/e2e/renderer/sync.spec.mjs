@@ -810,3 +810,28 @@ test("a sticky window keeps a note moved to Trash on another device until it is 
   await notice.getByRole("button", { name: "Close" }).click();
   expect(await calls(page)).toContainEqual(["closeCurrentWindow"]);
 });
+
+test("the open note shows its own sync state in the editor corner", async ({ page }) => {
+  await openApp(page);
+  const chip = page.getByTestId("note-sync-chip");
+  await expect(chip).toHaveCount(0);
+
+  // Another note's edit waiting says nothing here.
+  await setStatus(page, { state: "syncing", label: "Syncing…", pendingNoteIds: ["other"], transferring: false });
+  await expect(chip).toHaveCount(0);
+
+  await setStatus(page, { pendingNoteIds: ["todo"] });
+  await expect(chip).toHaveText("Syncing");
+  await expect(chip).toHaveAttribute("data-state", "syncing");
+
+  await setStatus(page, { state: "synced", label: "Synced", pendingNoteIds: [] });
+  await expect(chip).toHaveText("Synced");
+  await expect(chip).toHaveCount(0, { timeout: 4000 });
+
+  // Changes coming in from Drive show here too.
+  await setStatus(page, { state: "syncing", label: "Syncing…", transferring: true });
+  await expect(chip).toHaveText("Syncing");
+
+  await setStatus(page, { state: "offline", label: "Offline", transferring: false, pendingNoteIds: ["todo"] });
+  await expect(chip).toHaveText("Offline · saved here");
+});
