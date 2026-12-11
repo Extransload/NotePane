@@ -24,7 +24,7 @@ export function SyncGlyph({ state, size = 18 }) {
         <circle className="sync-glyph-seal" cx="12" cy="12" r="10.5" pathLength="1" />
         <g className="sync-glyph-cloud">
           <path d="M8.2 16.2h7.4a3 3 0 0 0 .5-5.96 4.2 4.2 0 0 0-8.1-.9A2.9 2.9 0 0 0 8.2 16.2Z" />
-          <path className="sync-glyph-arrow" d="M12 15v-4.4m-1.8 1.8L12 10.6l1.8 1.8" />
+          <path className="sync-glyph-arrow" d="M12 16.4v-6.2m-2.5 2.5L12 10.2l2.5 2.5" />
         </g>
         <path className="sync-glyph-check" d="M7.6 12.4l3 3 5.8-6.4" pathLength="1" />
         <path className="sync-glyph-strike" d="M5.5 5.5l13 13" />

@@ -1390,6 +1390,10 @@
   --chip-glow: var(--sticky-muted-color);
 }
 
+.note-sync-chip[data-state="receiving"] {
+  --chip-glow: var(--icon-tone-palette);
+}
+
 @keyframes noteSyncChipIn {
   from {
     transform: translateY(6px) scale(0.6);
@@ -1437,6 +1441,12 @@ body.is-exporting .note-sync-dock {
   --glyph-tone: var(--sticky-muted-color);
 }
 
+/* Uploading and receiving tell apart three ways: the arrow (up or down), the colour (the accent
+   going up, purple coming in) and the comet's turn (clockwise out, counter-clockwise in). */
+.sync-glyph[data-state="busy"][data-direction="down"] {
+  --glyph-tone: var(--icon-tone-palette);
+}
+
 .sync-glyph-art {
   position: relative;
   width: 100%;
@@ -1461,6 +1471,12 @@ body.is-exporting .note-sync-dock {
 .sync-glyph[data-state="busy"] .sync-glyph-comet {
   opacity: 1;
   animation: syncSpin 1s linear infinite;
+}
+
+/* Turning the other way, the comet's tail trails behind it on the other side. */
+.sync-glyph[data-state="busy"][data-direction="down"] .sync-glyph-comet {
+  background: conic-gradient(from 0deg, var(--glyph-tone) 0deg, transparent 210deg, transparent 360deg);
+  animation-direction: reverse;
 }
 
 .sync-glyph-track {
@@ -1508,6 +1524,7 @@ body.is-exporting .note-sync-dock {
 }
 
 .sync-glyph-arrow {
+  stroke-width: 2.1;
   transform-box: fill-box;
   transform-origin: center;
 }
