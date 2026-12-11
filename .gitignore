@@ -10,6 +10,9 @@ playwright-report/
 work/
 .superpowers/
 
+# The Google sign-in client a build ships with (electron/sync/config.cjs, docs/release.md)
+electron/sync/googleClient.json
+
 # Agent instruction files (local only)
 CLAUDE.md
 AGENTS.md

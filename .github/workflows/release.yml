@@ -52,6 +52,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Write the Google sign-in client
+        shell: bash
+        env:
+          # Sync stays off in a build while these secrets are unset; see docs/release.md.
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: node scripts/write-google-client.mjs
       - name: Build and upload to the draft release
         shell: bash
         env:

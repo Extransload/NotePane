@@ -133,6 +133,21 @@ service, so a new certificate cannot be exported as a `.pfx` file for a CI secre
 A signed installer still builds SmartScreen reputation over its first downloads, so a new publisher may see the
 warning for a while even after signing.
 
+## Google sign-in for sync
+
+Sync signs in with the desktop OAuth client of the Google Cloud project "NotePane". Its ID and secret stay out of
+the repository: `electron/sync/config.cjs` reads them from `electron/sync/googleClient.json`, which git ignores. The
+release workflow writes that file from two repository secrets with `scripts/write-google-client.mjs`; while they are
+unset, a build ships with sync turned off. Store them once, yourself:
+
+```sh
+gh secret set GOOGLE_CLIENT_ID      # the desktop client's ID (…apps.googleusercontent.com)
+gh secret set GOOGLE_CLIENT_SECRET  # its client secret (GOCSPX-…)
+```
+
+For a local run with sync, write the same file: `GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… node
+scripts/write-google-client.mjs`.
+
 ## Homebrew
 
 `brew install --cask extransload/tap/notepane` installs the published dmg on an Apple silicon Mac and clears the
