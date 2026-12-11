@@ -40,6 +40,10 @@ import {
   isRecoveryCodeComplete,
   markChangedLines,
 } from "../model/sync.js";
+import {
+  alignVersions,
+  foldSameRows,
+} from "../model/versionDiff.js";
 
 // The dialogs of device sync (design 3.4, 5.4, 5.5, 6.2, 7.1, 7.2) and the editor banner of a
 // note with versions. Every dialog is a `.trash-confirm-backdrop`, so the app's own Escape
@@ -477,6 +481,104 @@ function CompareLines({ lines }) {
   );
 }
 
+function DiffText({ parts, text }) {
+  if (!parts) {
+    return text;
+  }
+  return parts.map((part, index) =>
+    part.changed
+      ? <mark key={index} className="sync-diff-mark">{part.text}</mark>
+      : <span key={index}>{part.text}</span>,
+  );
+}
+
+function DiffCell({ side, line, parts, kind }) {
+  if (!line) {
+    return <div className="sync-diff-cell is-missing" data-side={side} aria-hidden="true" />;
+  }
+  if (line.rule) {
+    return <div className="sync-diff-cell is-rule" data-side={side} data-kind={kind}><hr /></div>;
+  }
+  return (
+    <div className="sync-diff-cell" data-side={side} data-kind={kind}>
+      <span className="sync-diff-sign" aria-hidden="true">{kind === "change" ? "●" : ""}</span>
+      <span className="sync-diff-text"><DiffText parts={parts} text={line.text} /></span>
+    </div>
+  );
+}
+
+/**
+ * Two versions side by side as a code diff reads: one scroll for both, equal lines level and
+ * quiet, differing lines tinted in each version's colour (blue for the first, purple for the
+ * second) with the letters that differ marked, a line only one side has facing a hatched slot,
+ * and long runs of equal lines folded into a row that opens them.
+ */
+function SplitVersionDiff({ columns, selectedIndex, onSelect, describe }) {
+  const rows = useMemo(() => alignVersions(columns[0].rawLines, columns[1].rawLines), [columns]);
+  const [openFolds, setOpenFolds] = useState(() => new Set());
+  const folded = useMemo(() => foldSameRows(rows), [rows]);
+  const changes = rows.filter((row) => row.kind === "change").length;
+  return (
+    <div className="sync-diff">
+      <div className="sync-diff-heads" role="radiogroup" aria-label="Versions">
+        {columns.map((column, index) => (
+          <button
+            key={column.version.noteId}
+            type="button"
+            role="radio"
+            aria-checked={index === selectedIndex}
+            className="sync-diff-head"
+            data-side={index === 0 ? "a" : "b"}
+            onMouseDown={preventFocusLoss}
+            onClick={() => onSelect(index)}
+          >
+            <span className="sync-diff-swatch" aria-hidden="true" />
+            <span className="sync-diff-head-text">
+              <b><Laptop size={13} aria-hidden="true" />{column.version.device}</b>
+              <small>{describe(column, index)}</small>
+            </span>
+            <span className="sync-diff-radio" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <div className="sync-diff-summary">
+        {changes === 0 ? "The text is the same; they differ in formatting or attachments." : countLabel(changes, "line differs", "lines differ")}
+      </div>
+      <div className="sync-diff-body" data-testid="sync-diff">
+        {folded.map((row, index) => {
+          if (row.kind === "fold") {
+            if (openFolds.has(index)) {
+              return row.rows.map((inner, innerIndex) => (
+                <div key={`${index}-${innerIndex}`} className="sync-diff-row" data-kind="same">
+                  <DiffCell side="a" line={inner.left} kind="same" />
+                  <DiffCell side="b" line={inner.right} kind="same" />
+                </div>
+              ));
+            }
+            return (
+              <button
+                key={index}
+                type="button"
+                className="sync-diff-fold"
+                onMouseDown={preventFocusLoss}
+                onClick={() => setOpenFolds((current) => new Set(current).add(index))}
+              >
+                {`⋯ ${countLabel(row.count, "unchanged line")}`}
+              </button>
+            );
+          }
+          return (
+            <div key={index} className="sync-diff-row" data-kind={row.kind}>
+              <DiffCell side="a" line={row.left} parts={row.leftParts} kind={row.kind} />
+              <DiffCell side="b" line={row.right} parts={row.rightParts} kind={row.kind} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Comparing the versions of a note (design 5.4): two side by side, three or more as a list and
  * a preview. Lines that differ from the other version (two) or from the original note (more)
@@ -500,6 +602,7 @@ export function CompareVersionsDialog({ entry, onChoose, onCancel }) {
       return {
         version,
         title: loaded[index].note ? getNoteDisplayTitle(loaded[index].note) : entry.title,
+        rawLines: lines[index],
         lines: markChangedLines(lines[index], reference),
       };
     });
@@ -537,7 +640,7 @@ export function CompareVersionsDialog({ entry, onChoose, onCancel }) {
       title={`${many ? `${versions.length} versions` : "Two versions"} of “${entry.title}”`}
       message={many
         ? `It was edited on ${versions.length} devices at the same time. Pick a version to see it.`
-        : "It was edited on both devices at the same time. Highlighted lines are different."}
+        : "It was edited on both devices at the same time. Pick the version to keep, or keep both."}
       className="sync-compare-dialog"
       onCancel={onCancel}
       actions={(
@@ -581,27 +684,7 @@ export function CompareVersionsDialog({ entry, onChoose, onCancel }) {
           </section>
         </div>
       ) : (
-        <div className="sync-compare-cols" role="radiogroup" aria-label="Versions">
-          {columns.map((column, index) => (
-            <section
-              key={column.version.noteId}
-              className={`sync-compare-col${index === selectedIndex ? " is-selected" : ""}`}
-              aria-label={`${column.version.device} version`}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={index === selectedIndex}
-                className="sync-compare-pick"
-                onMouseDown={preventFocusLoss}
-                onClick={() => setSelectedIndex(index)}
-              >
-                {header(column, index)}
-              </button>
-              <CompareLines lines={column.lines} />
-            </section>
-          ))}
-        </div>
+        <SplitVersionDiff columns={columns} selectedIndex={selectedIndex} onSelect={setSelectedIndex} describe={describe} />
       )}
     </SyncDialog>
   );

@@ -499,9 +499,16 @@ test("a note with versions shows the banner, compares them and keeps all or only
   await expect(banner).toHaveText(/Also edited on Mac mini\. Both versions are kept\./);
   await banner.getByRole("button", { name: "Compare" }).click();
   const dialog = page.getByRole("dialog", { name: "Two versions of “TODO List”" });
-  await expect(dialog.getByRole("region", { name: "MacBook Air version" })).toContainText("Review the sync mockup");
-  const mini = dialog.getByRole("region", { name: "Mac mini version" });
-  await expect(mini.locator("li.is-diff")).toHaveText(["Review the sync mockup today"]);
+  // A side-by-side diff: the differing line pairs up, only the added word is marked.
+  const diff = dialog.getByTestId("sync-diff");
+  const changed = diff.locator('.sync-diff-row[data-kind="change"]');
+  await expect(changed).toHaveCount(1);
+  await expect(changed.locator('[data-side="a"]')).toHaveText(/Review the sync mockup$/);
+  await expect(changed.locator('[data-side="b"]')).toHaveText(/Review the sync mockup today$/);
+  await expect(changed.locator('[data-side="b"] .sync-diff-mark')).toHaveText([" today"]);
+  await expect(changed.locator('[data-side="a"] .sync-diff-mark')).toHaveCount(0);
+  await expect(diff.locator('.sync-diff-row[data-kind="same"]')).toHaveCount(2);
+  await expect(dialog.getByRole("radio", { name: /MacBook Air/ })).toHaveAttribute("aria-checked", "true");
   await dialog.getByRole("button", { name: "Keep all" }).click();
   await expect(dialog).toHaveCount(0);
   expect(await calls(page)).toContainEqual(["chooseVersion", { noteId: "todo", keep: "all" }]);

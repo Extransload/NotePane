@@ -1630,3 +1630,196 @@ body.is-exporting .note-sync-dock {
     stroke-dashoffset: 0;
   }
 }
+
+/* Two versions of a note as a side-by-side diff (SplitVersionDiff in src/ui/syncDialogs.jsx):
+   the first version blue, the second purple, the same in its head card, its tinted lines and the
+   letters marked inside them. Equal lines are quiet; a line one side lacks faces a hatched slot. */
+.sync-diff {
+  --diff-a: var(--notepane-control-accent);
+  --diff-b: var(--icon-tone-palette);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sync-diff-heads {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sync-diff-head {
+  --side: var(--diff-a);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: calc(12px * var(--look-radius-scale, 1));
+  background: var(--sticky-control-bg);
+  color: var(--sticky-panel-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.sync-diff-head[data-side="b"] {
+  --side: var(--diff-b);
+}
+
+.sync-diff-head:hover {
+  border-color: color-mix(in srgb, var(--side) 45%, var(--sticky-border-color));
+}
+
+.sync-diff-head[aria-checked="true"] {
+  border-color: var(--side);
+  background: color-mix(in srgb, var(--side) 8%, var(--sticky-control-bg));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--side) 18%, transparent);
+}
+
+.sync-diff-swatch {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 30px;
+  border-radius: 4px;
+  background: var(--side);
+}
+
+.sync-diff-head-text {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sync-diff-head-text b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  font: 700 13px/1.2 var(--notepane-ui-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-diff-head-text small {
+  overflow: hidden;
+  color: var(--sticky-panel-muted);
+  font: 500 11.5px/1.2 var(--notepane-ui-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-diff-radio {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--sticky-border-color);
+  border-radius: 50%;
+  transition: border 160ms ease;
+}
+
+.sync-diff-head[aria-checked="true"] .sync-diff-radio {
+  border: 5px solid var(--side);
+}
+
+.sync-diff-summary {
+  color: var(--sticky-panel-muted);
+  font: 600 11.5px/1 var(--notepane-ui-font);
+}
+
+.sync-diff-body {
+  max-height: min(52vh, 460px);
+  overflow: auto;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: calc(12px * var(--look-radius-scale, 1));
+  background: var(--sticky-control-bg);
+}
+
+.sync-diff-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.sync-diff-row + .sync-diff-row,
+.sync-diff-fold + .sync-diff-row,
+.sync-diff-row + .sync-diff-fold {
+  border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 55%, transparent);
+}
+
+.sync-diff-cell {
+  --side: var(--diff-a);
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 12px 7px 8px;
+  color: var(--sticky-panel-muted);
+  font: 500 13px/1.5 var(--notepane-ui-font);
+  overflow-wrap: anywhere;
+}
+
+.sync-diff-cell[data-side="b"] {
+  --side: var(--diff-b);
+  border-left: 1px solid var(--sticky-border-color);
+}
+
+.sync-diff-cell[data-kind="change"] {
+  background: color-mix(in srgb, var(--side) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--side);
+  color: var(--sticky-panel-text);
+}
+
+.sync-diff-sign {
+  flex: 0 0 10px;
+  color: var(--side);
+  font-size: 8px;
+  line-height: 19.5px;
+}
+
+.sync-diff-text {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+
+.sync-diff-mark {
+  padding: 1px 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--side) 28%, transparent);
+  color: inherit;
+}
+
+.sync-diff-cell.is-missing {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--sticky-panel-muted) 10%, transparent) 6px 7px
+  );
+}
+
+.sync-diff-cell.is-rule {
+  align-items: center;
+}
+
+.sync-diff-cell.is-rule hr {
+  flex: 1;
+  border: 0;
+  border-top: 1px solid var(--sticky-border-color);
+}
+
+.sync-diff-fold {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 0;
+  background: color-mix(in srgb, var(--sticky-panel-text) 4%, transparent);
+  color: var(--sticky-panel-muted);
+  font: 600 11.5px/1.4 var(--notepane-ui-font);
+  text-align: center;
+  cursor: pointer;
+}
+
+.sync-diff-fold:hover {
+  background: color-mix(in srgb, var(--sticky-panel-text) 8%, transparent);
+  color: var(--sticky-panel-text);
+}

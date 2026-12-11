@@ -454,7 +454,7 @@ BlockNote 블록마다 고유 ID가 있다(4장 1단계-5로 ID 없는 블록은
 | 편집기 위 알림 | Also edited on MacBook Air. Both versions are kept. [Compare] / 셋 이상: Also edited on 2 other devices. All 3 versions are kept. |
 | 사이드바 | 제목은 그대로, 옆에 주황 점과 작은 기기 이름 표시 |
 | 설정 > Sync 카드 | 1 note has two versions / … Both versions are kept until you choose. [Review] |
-| 고르는 창 | 둘이면 두 칸 나란히, 셋 이상이면 왼쪽 버전 목록 + 오른쪽 미리보기. 원래 노트와 다른 줄에 색 |
+| 고르는 창 | 둘이면 코드 비교처럼 두 칸을 한 스크롤로 나란히: 같은 줄은 같은 높이에 흐리게, 다른 줄은 짝지어 판마다 색(첫 판 파랑, 둘째 판 보라)을 칠하고 그 안에서 달라진 글자만 진하게 표시, 한쪽에만 있는 줄 맞은편은 빗금 빈칸, 같은 줄이 길게 이어지면 "⋯ N unchanged lines"로 접음(`src/model/versionDiff.js`). 위의 두 카드로 판을 고른다. 셋 이상이면 왼쪽 버전 목록 + 오른쪽 미리보기. 원래 노트와 다른 줄에 색 |
 | 버튼 | Keep all(기본) / Keep only this version |
 
 - **Keep only this version**: 고른 내용을 **원래 노트 ID에 새 판으로** 쓰고, 나머지 버전 노트는 휴지통으로 보낸다. 원래 ID가 유지되므로 노트 링크가
