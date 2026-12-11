@@ -43,11 +43,17 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-// Polling (3.3): 30 seconds, doubling while nothing changes, up to 5 minutes.
+// Polling (3.3). While a NotePane window is in front: 5 seconds, doubling while nothing changes,
+// up to 20 seconds. In the background: 30 seconds, doubling up to 5 minutes. An idle round is one
+// Drive changes request.
+const POLL_FOCUSED_MIN_MS = 5 * SECOND;
+const POLL_FOCUSED_MAX_MS = 20 * SECOND;
 const POLL_MIN_MS = 30 * SECOND;
 const POLL_MAX_MS = 5 * MINUTE;
+// A save here starts a round this soon after it, so a burst of saves goes up together.
+const SAVE_SETTLE_MS = 2 * SECOND;
 // A note is uploaded again no sooner than this after its last upload, unless sync is flushed.
-const UPLOAD_GAP_MS = 30 * SECOND;
+const UPLOAD_GAP_MS = 10 * SECOND;
 // The first device lists Drive again this long after making vault.bin (5.5).
 const VAULT_SETTLE_MS = 3 * SECOND;
 const MERGER_GRACE_MS = DAY;
@@ -222,6 +228,8 @@ class SyncEngine {
     this.storage = null;
     this.storageCheckedAt = 0;
     this.pollDelay = POLL_MIN_MS;
+    this.focused = false;
+    this.transferring = false;
     this.timer = null;
     this.started = false;
     this.stopped = false;
@@ -433,7 +441,7 @@ class SyncEngine {
     } else if (this.waiting.size) {
       state = "waiting-to-merge";
       label = `${plural(this.waiting.size, "note", "notes")} waiting to merge`;
-    } else if (this.lastRoundOk && pendingCount === 0 && intents.length === 0 && !this.running) {
+    } else if (this.lastRoundOk && pendingCount === 0 && intents.length === 0 && !this.transferring) {
       state = "synced";
     } else {
       state = "syncing";
@@ -1033,23 +1041,30 @@ class SyncEngine {
     this.timer?.unref?.();
   }
 
+  // How often to look at Drive, by whether a NotePane window is in front.
+  pollRange() {
+    return this.focused ? [POLL_FOCUSED_MIN_MS, POLL_FOCUSED_MAX_MS] : [POLL_MIN_MS, POLL_MAX_MS];
+  }
+
   // The app came forward or went back (3.3).
   setFocused(focused) {
+    this.focused = focused;
     if (focused) {
-      this.pollDelay = POLL_MIN_MS;
+      this.pollDelay = POLL_FOCUSED_MIN_MS;
       this.schedule(0);
     } else {
+      this.pollDelay = Math.max(this.pollDelay, POLL_MIN_MS);
       this.flush();
     }
   }
 
-  // A note was saved here: sync again within UPLOAD_GAP_MS.
+  // A note was saved here: sync again within SAVE_SETTLE_MS.
   noteChanged() {
     if (!this.isConnected()) {
       return;
     }
-    this.pollDelay = POLL_MIN_MS;
-    this.schedule(UPLOAD_GAP_MS);
+    this.pollDelay = this.pollRange()[0];
+    this.schedule(SAVE_SETTLE_MS);
     this.emitStatus();
   }
 
@@ -1121,7 +1136,8 @@ class SyncEngine {
     if (!this.isConnected() || ["needs-code", "new-code", "turned-off", "update-to-sync", "signing-in"].includes(this.phase)) {
       return;
     }
-    this.emitStatus();
+    // "Syncing…" shows only once this round has something to move, not for every idle look at Drive.
+    this.transferring = false;
     const context = {
       flush,
       changedNoteIds: new Set(),
@@ -1134,6 +1150,10 @@ class SyncEngine {
     };
     try {
       context.activity = await this.refreshFiles();
+      if (context.activity) {
+        this.transferring = true;
+        this.emitStatus();
+      }
       if (!(await this.checkVault())) {
         return;
       }
@@ -1165,13 +1185,15 @@ class SyncEngine {
       this.phase = null;
       this.error = null;
       this.state.lastSyncedAt = this.clock.now();
-      this.pollDelay = context.activity ? POLL_MIN_MS : Math.min(this.pollDelay * 2, POLL_MAX_MS);
+      const [pollMin, pollMax] = this.pollRange();
+      this.pollDelay = context.activity ? pollMin : Math.min(this.pollDelay * 2, pollMax);
       if (context.uploadLater) {
         this.pollDelay = Math.min(this.pollDelay, UPLOAD_GAP_MS);
       }
     } catch (error) {
       this.handleRoundError(error);
     } finally {
+      this.transferring = false;
       if (this.state) {
         this.saveState();
       }
@@ -1194,7 +1216,7 @@ class SyncEngine {
       if (this.clock.now() - this.failingSince >= OFFLINE_AFTER_MS) {
         this.phase = "offline";
       }
-      this.pollDelay = POLL_MIN_MS;
+      this.pollDelay = this.pollRange()[0];
     } else {
       this.error = roundError(error);
       this.log.error?.("[NotePane] Sync round failed:", error);

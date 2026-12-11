@@ -793,7 +793,7 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--sticky-panel-text) 6%, transparent);
   color: var(--sticky-panel-muted);
-  font: 650 12px/1 var(--notepane-code-font, ui-monospace, monospace);
+  font: 650 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
   letter-spacing: 0.08em;
 }
 

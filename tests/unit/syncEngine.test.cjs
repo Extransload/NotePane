@@ -537,3 +537,22 @@ test("an editor save without the body it started from keeps both versions; a not
   assert.deepEqual(texts(mac.store.getStoredNote(note.id)), ["typed in the trash"]);
   assert.ok(mac.store.getStoredNote(note.id).trashedAt);
 }));
+
+test("Syncing shows while a round brings something in, not for a look at Drive that finds nothing", withWorld(async (world) => {
+  const mac = addDevice(world, "Mac");
+  const pc = addDevice(world, "PC");
+  await connectAll([mac, pc]);
+  await syncAll([mac, pc]);
+  const states = [];
+  pc.engine.onStatus((status) => states.push(status.state));
+
+  await pc.engine.syncNow();
+  assert.ok(!states.includes("syncing"), `an idle round showed ${states.join(", ")}`);
+
+  createNote(mac, "Plan", ["one"]);
+  await mac.engine.syncNow();
+  states.length = 0;
+  await pc.engine.syncNow();
+  assert.ok(states.includes("syncing"), `a round that received a note showed ${states.join(", ")}`);
+  assert.equal(states.at(-1), "synced");
+}));
