@@ -560,10 +560,14 @@ class SyncEngine {
         for (;;) {
           const page = await this.drive.changes(token);
           for (const change of page.changes) {
-            changed = true;
+            // This device's own uploads and removals come back here too; only what it did not
+            // know already counts as something moving (and shows "Syncing").
+            const known = this.state.files[change.fileId];
             if (change.removed || !change.file) {
+              changed ||= Boolean(known);
               this.dropRecord(change.fileId);
             } else {
+              changed ||= !known || known.md5 !== change.file.md5Checksum || known.name !== change.file.name;
               this.upsertRecord(change.file);
             }
           }

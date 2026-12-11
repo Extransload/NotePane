@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { syncGlyphHoldMs, useSteadyValue } from "../hooks/useSteadyValue.js";
 import { isSyncConnected } from "../model/sync.js";
 import { SyncGlyph } from "./SyncGlyph.jsx";
 
@@ -37,7 +38,7 @@ const LABELS = {
  * shows while all is quiet.
  */
 export function NoteSyncChip({ status, noteId }) {
-  const state = getNoteSyncState(status, noteId);
+  const state = useSteadyValue(getNoteSyncState(status, noteId), syncGlyphHoldMs);
   const [justSynced, setJustSynced] = useState(false);
   const previousRef = useRef(state);
   useEffect(() => {

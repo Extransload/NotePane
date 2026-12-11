@@ -856,3 +856,23 @@ test("the open note shows its own sync state in the editor corner", async ({ pag
   await expect(chip).toHaveAttribute("data-state", "offline");
   await expect(chip).toHaveAccessibleName("Offline: saved on this device");
 });
+
+test("a moment of sync work does not blink the header and editor glyphs", async ({ page }) => {
+  await openApp(page);
+  const glyph = pill(page).locator(".sync-glyph");
+  await expect(glyph).toHaveAttribute("data-state", "done");
+  const seen = await page.evaluate(async () => {
+    const states = new Set();
+    const element = document.querySelector("[data-testid=sync-status-pill] .sync-glyph");
+    const observer = new MutationObserver(() => states.add(element.dataset.state));
+    observer.observe(element, { attributes: true, attributeFilter: ["data-state"] });
+    window.fakeSync.set({ state: "syncing", label: "Syncing…", pendingCount: 1, pendingNoteIds: ["todo"] });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    window.fakeSync.set({ state: "synced", label: "Synced", pendingCount: 0, pendingNoteIds: [] });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    observer.disconnect();
+    return [...states];
+  });
+  expect(seen).toEqual([]);
+  await expect(page.getByTestId("note-sync-chip")).toHaveCount(0);
+});

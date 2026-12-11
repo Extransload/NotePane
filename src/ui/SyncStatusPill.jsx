@@ -10,6 +10,7 @@ import {
   LogIn,
 } from "lucide-react";
 import { preventFocusLoss } from "../editor/images.js";
+import { syncGlyphHoldMs, useSteadyValue } from "../hooks/useSteadyValue.js";
 import { getSyncPillTone, isSyncPillVisible } from "../model/sync.js";
 import { SyncGlyph } from "./SyncGlyph.jsx";
 
@@ -30,7 +31,7 @@ const STATE_ICONS = {
 
 // The states that need no words: the glyph says them, and the tooltip names them.
 function getGlyphState(status) {
-  switch (status.state) {
+  switch (status?.state) {
     case "synced":
       return "done";
     case "syncing":
@@ -42,19 +43,29 @@ function getGlyphState(status) {
   }
 }
 
+const GLYPH_LABELS = {
+  done: "Synced",
+  uploading: "Syncing…",
+  receiving: "Syncing…",
+  offline: "Offline",
+};
+
 /**
  * Sync's state in the tabs header (design 4장 2단계-5, 9장). All well, syncing and offline are a
- * glyph alone (src/ui/SyncGlyph.jsx: a green check disc, a turning ring around the cloud's moving
- * arrow, a struck-through cloud), named in the tooltip; states that ask the user for something
- * keep the engine's words ("1 note to check") and are orange. A click opens Settings > Sync, or
- * the confirmation itself while deletions wait for an answer. Nothing shows before sync is set
- * up. `compact` keeps only the icon, for a narrow sidebar.
+ * glyph alone (src/ui/SyncGlyph.jsx), named in the tooltip, and held steady
+ * (`syncGlyphHoldMs`) so a save does not blink it busy and back; states that ask the user for
+ * something keep the engine's words ("1 note to check") and are orange, at once. A click opens
+ * Settings > Sync, or the confirmation itself while deletions wait for an answer. Nothing shows
+ * before sync is set up. `compact` keeps only the icon, for a narrow sidebar.
  */
 export function SyncStatusPill({ status, compact = false, onOpen }) {
+  const rawGlyph = getGlyphState(status);
+  const steadyGlyph = useSteadyValue(rawGlyph, syncGlyphHoldMs);
   if (!isSyncPillVisible(status)) {
     return null;
   }
-  const glyph = getGlyphState(status);
+  const glyph = rawGlyph === null ? null : steadyGlyph ?? rawGlyph;
+  const label = glyph ? GLYPH_LABELS[glyph] : status.label;
   const Icon = STATE_ICONS[status.state] ?? AlertCircle;
   const iconOnly = compact || glyph !== null;
   return (
@@ -65,13 +76,13 @@ export function SyncStatusPill({ status, compact = false, onOpen }) {
       data-state={status.state}
       data-glyph={glyph ?? undefined}
       data-tone={getSyncPillTone(status)}
-      data-tooltip={iconOnly ? status.label : "Sync settings"}
-      aria-label={`Sync: ${status.label}`}
+      data-tooltip={iconOnly ? label : "Sync settings"}
+      aria-label={`Sync: ${label}`}
       onMouseDown={preventFocusLoss}
       onClick={() => onOpen(status)}
     >
       {glyph ? <SyncGlyph state={glyph} size={18} /> : <Icon size={13} aria-hidden="true" />}
-      {!iconOnly && <span key={status.label} className="sync-status-label">{status.label}</span>}
+      {!iconOnly && <span key={label} className="sync-status-label">{label}</span>}
     </button>
   );
 }

@@ -556,3 +556,18 @@ test("Syncing shows while a round brings something in, not for a look at Drive t
   assert.ok(states.includes("syncing"), `a round that received a note showed ${states.join(", ")}`);
   assert.equal(states.at(-1), "synced");
 }));
+
+test("this device's own uploads coming back from Drive do not count as something moving", withWorld(async (world) => {
+  const mac = addDevice(world, "Mac");
+  const pc = addDevice(world, "PC");
+  await connectAll([mac, pc]);
+  await syncAll([mac, pc]);
+  const note = createNote(mac, "Plan", ["one"]);
+  await mac.engine.syncNow();
+  const states = [];
+  mac.engine.onStatus((status) => states.push(status.state));
+  // The next look at Drive sees the mac's own upload in the change list.
+  await mac.engine.syncNow();
+  assert.ok(!states.includes("syncing"), `the own upload's echo showed ${states.join(", ")}`);
+  assert.ok(note.id);
+}));
