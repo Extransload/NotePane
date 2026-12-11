@@ -453,7 +453,10 @@ class SyncEngine {
       noteCount: notes.filter((note) => !note.trashedAt).length,
       trashCount: notes.filter((note) => note.trashedAt).length,
       folderCount: this.store.listAllFolders().length,
-      storage: connected ? this.storage : null,
+      // `appUsage`: the bytes of NotePane's own files on Drive, for the Storage gauge.
+      storage: connected && this.storage
+        ? { ...this.storage, appUsage: Object.values(this.state?.files ?? {}).reduce((sum, file) => sum + (Number(file.size) || 0), 0) }
+        : null,
       pendingCount,
       // Deletions, choices and merges written down but not done yet (shown before a disconnect, 3.3).
       pendingIntentCount: intents.length,

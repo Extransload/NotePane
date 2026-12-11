@@ -1,28 +1,33 @@
 import {
   AlertCircle,
   AppWindow,
+  Check,
+  ChevronDown,
   Cloud,
   CloudCheck,
   CloudOff,
   Copy,
   Eye,
+  EyeOff,
   FileText,
   FolderX,
   GitCompare,
   HardDrive,
   KeyRound,
   Laptop,
+  Lock,
   LogIn,
   LogOut,
   Monitor,
   RefreshCw,
   RotateCcw,
-  Shield,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import {
@@ -55,10 +60,11 @@ import {
   SaveRecoveryCodeDialog,
 } from "./syncDialogs.jsx";
 
-// Settings > Data > Sync (design 4장 2단계-1, laid out as the mockup): before connecting, Connect
-// Google account and what syncs; once connected, the status card (state, account, note count,
-// Sync now, and what needs the user), Devices, Encryption, Storage, and at the bottom
-// Disconnect and Delete synced data.
+// Settings > Data > Sync (design 4장 2단계-1). Before connecting: a picture of this device and the
+// others joined through Google Drive, Connect, and three short facts. Once connected: the status
+// card (the same picture, live, with the state, account, counts and Sync now, then what needs the
+// user), device cards, the encryption card with the recovery code shown in place, a Drive space
+// gauge, and Disconnect and Delete synced data folded under "Turn off sync".
 
 function DataButton({ Icon, children, ...props }) {
   return (
@@ -69,7 +75,26 @@ function DataButton({ Icon, children, ...props }) {
   );
 }
 
-// A Settings row with the coloured icon the Sync page leads each row with.
+function PrimaryButton({ Icon, children, ...props }) {
+  return (
+    <button type="button" className="sync-primary-button" onMouseDown={preventFocusLoss} {...props}>
+      {Icon && <Icon size={15} aria-hidden="true" />}
+      {children}
+    </button>
+  );
+}
+
+// A Settings group without the card, for content that brings its own cards.
+function SyncSection({ label, children }) {
+  return (
+    <section className="settings-group" aria-label={label}>
+      <h3 className="settings-group-label">{label}</h3>
+      {children}
+    </section>
+  );
+}
+
+// A Settings row led by an icon in the tone of what it is about (Trash's "Deleted on other devices").
 function SyncRow({ id, Icon, tone, title, badge = null, description, children = null }) {
   return (
     <div className="settings-row sync-row" data-setting-id={id}>
@@ -90,41 +115,86 @@ function SyncRow({ id, Icon, tone, title, badge = null, description, children = 
   );
 }
 
-function WhatSyncs() {
+function getDeviceIcon(device) {
+  return /book|laptop/i.test(device?.name ?? "") ? Laptop : Monitor;
+}
+
+function DeviceNode({ Icon, label, ghost = false }) {
   return (
-    <SettingsGroup label="What syncs">
-      <SyncRow
-        Icon={FileText}
-        tone="tabs"
-        title="Notes, folders, tags and attachments"
-        description="The same on every device you connect."
-      />
-      <SyncRow
-        Icon={AppWindow}
-        tone="palette"
-        title="Window positions, layout, theme and settings"
-        description="Stay on each device, so each screen keeps its own arrangement."
-      />
-    </SettingsGroup>
+    <span className="sync-node" data-ghost={ghost ? "true" : undefined}>
+      <span className="sync-node-icon"><Icon size={18} /></span>
+      <span className="sync-node-label">{label}</span>
+    </span>
   );
 }
 
-const PRIVACY_NOTE = "NotePane only gets its own hidden folder in your Drive. It can't see your other files.";
+// This device on the left, Google Drive in the middle, the other devices on the right. Dots run
+// along the links while syncing (or, before connecting, to show what Connect does). Decorative:
+// the same facts are in the text and the device cards.
+function SyncMap({ tone, motion, OrbIcon, BadgeIcon = null, left, right }) {
+  return (
+    <div className="sync-map" data-tone={tone} data-motion={motion} aria-hidden="true">
+      <div className="sync-map-side is-left">{left}</div>
+      <span className="sync-map-link" />
+      <span className="sync-orb">
+        <span className="sync-orb-halo" />
+        <OrbIcon size={26} className={motion === "syncing" ? "sync-spin" : undefined} />
+        {BadgeIcon && <span className="sync-orb-badge"><BadgeIcon size={11} /></span>}
+      </span>
+      <span className="sync-map-link" />
+      <div className="sync-map-side is-right">{right}</div>
+    </div>
+  );
+}
+
+const INTRO_FACTS = [
+  { Icon: Lock, text: "Encrypted before upload" },
+  { Icon: EyeOff, text: "Sees only its own Drive folder" },
+  { Icon: AppWindow, text: "Layout stays per device" },
+];
+
+function SyncIntro({ tone = "quiet", motion = "flowing", OrbIcon = Cloud, BadgeIcon = Lock, title, text, children = null, facts = true }) {
+  const thisDeviceLabel = getThisDeviceLabel(electronApi?.platform);
+  return (
+    <div className="settings-card sync-intro" data-testid="sync-intro">
+      <SyncMap
+        tone={tone}
+        motion={motion}
+        OrbIcon={OrbIcon}
+        BadgeIcon={BadgeIcon}
+        left={<DeviceNode Icon={Monitor} label={thisDeviceLabel} />}
+        right={<DeviceNode Icon={Laptop} label="Other devices" ghost />}
+      />
+      <div className="sync-intro-title">{title}</div>
+      {text && <div className="sync-intro-text">{text}</div>}
+      {children && <div className="sync-intro-actions">{children}</div>}
+      {facts && (
+        <ul className="sync-facts">
+          {INTRO_FACTS.map(({ Icon, text: fact }) => (
+            <li key={fact}><Icon size={13} aria-hidden="true" />{fact}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function DisconnectedSyncPage({ sync, onConnect }) {
   const { status, api } = sync;
   const state = status?.state;
   if (!status || state === "unavailable") {
     return (
-      <SettingsGroup label="Google Drive">
-        <SyncRow
-          id="syncConnect"
-          Icon={CloudOff}
-          tone="export"
+      <SyncSection label="Google Drive">
+        <SyncIntro
+          tone="off"
+          motion="still"
+          OrbIcon={CloudOff}
+          BadgeIcon={null}
           title="Sync is not available in this build"
-          description="This copy of NotePane was built without Google sign-in, so it can't sync. Your notes work as before on this device."
+          text="Your notes keep working on this device."
+          facts={false}
         />
-      </SettingsGroup>
+      </SyncSection>
     );
   }
   const signingIn = state === "signing-in";
@@ -132,39 +202,32 @@ function DisconnectedSyncPage({ sync, onConnect }) {
     ? status.error.message || "Signing in didn't finish. Try again."
     : "";
   return (
-    <>
-      <SettingsGroup label="Google Drive" note={PRIVACY_NOTE}>
-        {state === "turned-off" && (
-          <div className="sync-hero-alert" role="status">
-            <AlertCircle size={15} aria-hidden="true" />
-            <span>{status.message || "Sync was turned off from another device. Your notes are still here."}</span>
-          </div>
+    <SyncSection label="Google Drive">
+      {state === "turned-off" && (
+        <div className="sync-hero-alert sync-page-alert" role="status">
+          <AlertCircle size={15} aria-hidden="true" />
+          <span>{status.message || "Sync was turned off from another device. Your notes are still here."}</span>
+        </div>
+      )}
+      <SyncIntro
+        motion={signingIn ? "syncing" : "flowing"}
+        title="Your notes on every device"
+        text="End-to-end encrypted, kept in your own Google Drive."
+      >
+        {signingIn ? (
+          <>
+            <span className="sync-waiting" role="status">
+              <RefreshCw size={13} aria-hidden="true" />
+              Waiting for your browser…
+            </span>
+            <DataButton onClick={() => void api.disconnect()}>Cancel</DataButton>
+          </>
+        ) : (
+          <PrimaryButton Icon={Cloud} onClick={onConnect}>Connect Google account</PrimaryButton>
         )}
-        <SyncRow
-          id="syncConnect"
-          Icon={Cloud}
-          tone="export"
-          title="Sync with Google Drive"
-          description={signingIn
-            ? "Finish signing in to Google in the browser window that just opened."
-            : "Keep your notes the same on every Mac and PC. Notes are encrypted on this device before they leave it, so Google can't read them."}
-        >
-          {signingIn ? (
-            <>
-              <span className="sync-waiting" role="status">
-                <RefreshCw size={13} aria-hidden="true" />
-                Waiting for your browser…
-              </span>
-              <DataButton onClick={() => void api.disconnect()}>Cancel</DataButton>
-            </>
-          ) : (
-            <DataButton Icon={Cloud} onClick={onConnect}>Connect Google account</DataButton>
-          )}
-        </SyncRow>
-        {signInError && <div className="sync-dialog-error sync-row-error" role="alert">{signInError}</div>}
-      </SettingsGroup>
-      <WhatSyncs />
-    </>
+      </SyncIntro>
+      {signInError && <div className="sync-dialog-error sync-row-error" role="alert">{signInError}</div>}
+    </SyncSection>
   );
 }
 
@@ -299,17 +362,261 @@ function StatusAlerts({ sync, onConnect, onOpenSyncDialog }) {
   return alerts;
 }
 
+const ATTENTION_STATES = new Set(["to-check", "deletions-to-confirm", "cant-read", "sign-in-again", "new-code", "drive-full", "update-to-sync", "data-missing", "save-code", "needs-code"]);
+// A device that synced within this long shows a live dot.
+const RECENT_DEVICE_MS = 15 * 60 * 1000;
+// The recovery code shown in place hides itself again after this long.
+const CODE_SHOWN_MS = 60 * 1000;
+
+function StatusCard({ sync, onConnect, onOpenSyncDialog }) {
+  const { status, api } = sync;
+  const attention = ATTENTION_STATES.has(status.state);
+  const syncing = status.state === "syncing";
+  const OrbIcon = status.state === "to-check" ? Copy
+    : status.state === "offline" ? CloudOff
+      : syncing ? RefreshCw
+        : attention ? AlertCircle : CloudCheck;
+  const tone = attention ? "attention" : status.state === "offline" ? "off" : "quiet";
+  const thisDeviceLabel = getThisDeviceLabel(electronApi?.platform);
+  const others = (status.devices ?? []).filter((device) => !device.isThisDevice);
+  const shownOthers = others.slice(0, 2);
+  const email = status.account?.email ?? "";
+  const stats = [
+    { value: status.noteCount ?? 0, label: (status.noteCount ?? 0) === 1 ? "Note" : "Notes" },
+    { value: status.folderCount ?? 0, label: (status.folderCount ?? 0) === 1 ? "Folder" : "Folders" },
+    { value: status.trashCount ?? 0, label: "In Trash" },
+  ];
+  return (
+    <div className="settings-card sync-hero" data-tone={tone} data-testid="sync-status-card">
+      <button
+        type="button"
+        className="sync-now-button"
+        aria-label="Sync now"
+        title="Sync now"
+        disabled={syncing}
+        onMouseDown={preventFocusLoss}
+        onClick={() => void api.syncNow()}
+      >
+        <RefreshCw size={15} aria-hidden="true" className={syncing ? "sync-spin" : undefined} />
+      </button>
+      <SyncMap
+        tone={tone}
+        motion={syncing ? "syncing" : tone === "quiet" ? "idle" : "still"}
+        OrbIcon={OrbIcon}
+        left={<DeviceNode Icon={Monitor} label={thisDeviceLabel} />}
+        right={shownOthers.length > 0 ? (
+          <>
+            {shownOthers.map((device) => (
+              <DeviceNode key={device.id} Icon={getDeviceIcon(device)} label={device.name} />
+            ))}
+            {others.length > shownOthers.length && <span className="sync-node-more">{`+${others.length - shownOthers.length}`}</span>}
+          </>
+        ) : <DeviceNode Icon={Laptop} label="Add a device" ghost />}
+      />
+      <div className="sync-hero-title">{getSyncHeadline(status)}</div>
+      {email && (
+        <div className="sync-account" title={`${email} · Google Drive`}>
+          <span className="sync-account-avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
+          <span>{email}</span>
+        </div>
+      )}
+      <div className="sync-stats">
+        {stats.map((stat) => (
+          <div key={stat.label} className="sync-stat">
+            <b>{stat.value}</b>
+            <span>{stat.label}</span>
+          </div>
+        ))}
+      </div>
+      <StatusAlerts sync={sync} onConnect={onConnect} onOpenSyncDialog={onOpenSyncDialog} />
+    </div>
+  );
+}
+
+function DeviceCards({ status, onRemove }) {
+  const thisDeviceLabel = getThisDeviceLabel(electronApi?.platform);
+  const now = Date.now();
+  return (
+    <SyncSection label="Devices">
+      <div className="sync-devices">
+        {(status.devices ?? []).map((device) => {
+          const DeviceIcon = getDeviceIcon(device);
+          const live = device.isThisDevice
+            ? status.state === "synced" || status.state === "syncing"
+            : Boolean(device.lastSyncedAt) && now - device.lastSyncedAt < RECENT_DEVICE_MS;
+          return (
+            <div key={device.id} className="sync-device" data-this={device.isThisDevice ? "true" : undefined}>
+              <span className="sync-device-icon" aria-hidden="true"><DeviceIcon size={20} /></span>
+              <div className="sync-device-text">
+                <div className="sync-device-name">
+                  <span>{device.name}</span>
+                  {device.isThisDevice && <span className="sync-badge">{thisDeviceLabel}</span>}
+                </div>
+                <div className="sync-device-meta">
+                  <span className="sync-dot" data-live={live ? "true" : undefined} aria-hidden="true" />
+                  {describeDevice(device, status, now)}
+                </div>
+              </div>
+              {!device.isThisDevice && (
+                <button
+                  type="button"
+                  className="sync-device-remove"
+                  aria-label={`Remove ${device.name}`}
+                  title="Remove this device"
+                  onMouseDown={preventFocusLoss}
+                  onClick={() => onRemove(device)}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </SyncSection>
+  );
+}
+
+// The recovery code as six groups of four: dots until Show code asks main for it, then the code
+// itself with Copy, hidden again after a minute.
+function EncryptionCard({ api, onChangeKey }) {
+  const [code, setCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  const hideTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  const hide = () => {
+    window.clearTimeout(hideTimer.current);
+    setCode("");
+    setCopied(false);
+  };
+  const show = async () => {
+    const result = await api.showRecoveryCode();
+    if (result?.code) {
+      setCode(result.code);
+      window.clearTimeout(hideTimer.current);
+      hideTimer.current = window.setTimeout(hide, CODE_SHOWN_MS);
+    }
+  };
+  const groups = code ? code.split("-") : Array.from({ length: 6 }, () => "••••");
+  return (
+    <SyncSection label="Encryption">
+      <div className="settings-card sync-vault">
+        <div className="sync-vault-head">
+          <span className="sync-vault-icon" aria-hidden="true"><ShieldCheck size={20} /></span>
+          <div className="sync-vault-text">
+            <b>End-to-end encrypted</b>
+            <span>Only your devices can read your notes.</span>
+          </div>
+          <DataButton Icon={KeyRound} onClick={onChangeKey}>Change key…</DataButton>
+        </div>
+        <div className="sync-vault-code" data-shown={code ? "true" : undefined}>
+          <span className="sync-vault-code-label">Recovery code</span>
+          <span className="sync-code-groups" data-testid={code ? "sync-recovery-code" : undefined} aria-label={code || "Hidden"}>
+            {groups.map((group, index) => (
+              <span key={`slot-${index}`} className="sync-code-group">{group}</span>
+            ))}
+          </span>
+          {code ? (
+            <span className="sync-vault-code-actions">
+              <DataButton
+                Icon={copied ? Check : Copy}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(code).then(() => setCopied(true), () => {});
+                }}
+              >
+                {copied ? "Copied" : "Copy"}
+              </DataButton>
+              <DataButton Icon={EyeOff} onClick={hide}>Hide</DataButton>
+            </span>
+          ) : (
+            <DataButton Icon={Eye} onClick={() => void show()}>Show code</DataButton>
+          )}
+        </div>
+      </div>
+    </SyncSection>
+  );
+}
+
+// Drive's space as a bar: NotePane's own files, the rest of the account, and what is free.
+function StorageGauge({ storage }) {
+  const usage = Math.max(0, Number(storage.usage) || 0);
+  const limit = Number(storage.limit) || 0;
+  const appUsage = Math.min(usage, Math.max(0, Number(storage.appUsage) || 0));
+  const percent = (part) => (limit > 0 ? Math.min(100, (part / limit) * 100) : 0);
+  // NotePane's slice stays visible even when it is a sliver of a large Drive.
+  const appPercent = appUsage > 0 ? Math.max(percent(appUsage), 1.2) : 0;
+  const otherPercent = Math.max(0, percent(usage) - percent(appUsage));
+  const full = limit > 0 && usage / limit >= 0.9;
+  return (
+    <SyncSection label="Storage">
+      <div className="settings-card sync-storage" data-full={full ? "true" : undefined}>
+        <div className="sync-storage-head">
+          <span className="sync-storage-name"><HardDrive size={14} aria-hidden="true" />Google Drive</span>
+          <span className="sync-storage-total">
+            {limit > 0 ? <><b>{formatBytes(usage)}</b>{` of ${formatBytes(limit)} used`}</> : <><b>{formatBytes(usage)}</b> used</>}
+          </span>
+        </div>
+        {limit > 0 && (
+          <div
+            className="sync-gauge"
+            role="meter"
+            aria-label="Google Drive space used"
+            aria-valuemin={0}
+            aria-valuemax={limit}
+            aria-valuenow={usage}
+          >
+            <span className="sync-gauge-fill">
+              <span className="sync-gauge-part" data-part="app" style={{ width: `${appPercent}%` }} />
+              <span className="sync-gauge-part" data-part="other" style={{ width: `${otherPercent}%` }} />
+            </span>
+          </div>
+        )}
+        <div className="sync-gauge-legend">
+          <span><i data-part="app" />{`NotePane ${formatBytes(appUsage)}`}</span>
+          <span><i data-part="other" />Other files</span>
+          {limit > 0 && <span><i data-part="free" />{`${formatBytes(Math.max(0, limit - usage))} free`}</span>}
+        </div>
+      </div>
+    </SyncSection>
+  );
+}
+
+function TurnOffSection({ thisDeviceLabel, onDisconnect, onDeleteData }) {
+  return (
+    <details className="settings-group sync-turn-off">
+      <summary>
+        <span>Turn off sync</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </summary>
+      <div className="settings-card">
+        <SyncRow
+          id="syncDisconnect"
+          Icon={LogOut}
+          tone="pin"
+          title={`Disconnect ${thisDeviceLabel.replace(/^This /, "this ")}`}
+          description="Notes stay here and in Drive."
+        >
+          <DataButton Icon={LogOut} onClick={onDisconnect}>Disconnect…</DataButton>
+        </SyncRow>
+        <SyncRow
+          id="syncDeleteDriveData"
+          Icon={FolderX}
+          tone="delete"
+          title="Delete synced data"
+          description="Clears Drive and stops sync everywhere. Notes stay on each device."
+        >
+          <DataButton Icon={FolderX} onClick={onDeleteData}>Delete synced data…</DataButton>
+        </SyncRow>
+      </div>
+    </details>
+  );
+}
+
 function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
   const { status, api } = sync;
   const [dialog, setDialog] = useState(null);
   const [changeKeyState, setChangeKeyState] = useState({ busy: false, error: "" });
   const thisDeviceLabel = getThisDeviceLabel(electronApi?.platform);
-  const attention = ["to-check", "deletions-to-confirm", "cant-read", "sign-in-again", "new-code", "drive-full", "update-to-sync", "data-missing", "save-code", "needs-code"].includes(status.state);
-  const HeroIcon = status.state === "to-check" ? Copy
-    : status.state === "offline" ? CloudOff
-      : status.state === "syncing" ? RefreshCw
-        : attention ? AlertCircle : CloudCheck;
-  const devices = status.devices ?? [];
   const closeDialog = useCallback(() => setDialog(null), []);
 
   const rotateKey = async (afterRemove = false) => {
@@ -334,130 +641,25 @@ function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
     }
   };
 
-  const storage = status.storage;
   return (
     <>
-      <SettingsGroup label="Google Drive">
-        <div className="sync-hero" data-tone={attention ? "attention" : "quiet"} data-testid="sync-status-card">
-          <div className="sync-hero-main">
-            <span className="sync-hero-icon" aria-hidden="true">
-              <HeroIcon size={22} className={status.state === "syncing" ? "sync-spin" : undefined} />
-            </span>
-            <div className="sync-hero-text">
-              <div className="sync-hero-title">{getSyncHeadline(status)}</div>
-              {status.account?.email && (
-                <div className="sync-hero-meta">{`${status.account.email} · Google Drive`}</div>
-              )}
-              <div className="sync-hero-stats">
-                <span><b>{status.noteCount ?? 0}</b>{(status.noteCount ?? 0) === 1 ? " note" : " notes"}</span>
-                <span><b>{status.trashCount ?? 0}</b> in Trash</span>
-                <span><b>{status.folderCount ?? 0}</b>{(status.folderCount ?? 0) === 1 ? " folder" : " folders"}</span>
-              </div>
-            </div>
-            <DataButton
-              Icon={RefreshCw}
-              disabled={status.state === "syncing"}
-              onClick={() => void api.syncNow()}
-            >
-              Sync now
-            </DataButton>
-          </div>
-          <StatusAlerts sync={sync} onConnect={onConnect} onOpenSyncDialog={onOpenSyncDialog} />
-        </div>
-      </SettingsGroup>
-      <SettingsGroup label="Devices">
-        {devices.map((device) => (
-          <SyncRow
-            key={device.id}
-            Icon={device.isThisDevice ? Monitor : Laptop}
-            tone="copy"
-            title={device.name}
-            badge={device.isThisDevice && <span className="sync-badge">{thisDeviceLabel}</span>}
-            description={describeDevice(device, status)}
-          >
-            {!device.isThisDevice && (
-              <DataButton
-                Icon={X}
-                aria-label={`Remove ${device.name}`}
-                onClick={() => setDialog({ type: "remove", device })}
-              >
-                Remove
-              </DataButton>
-            )}
-          </SyncRow>
-        ))}
-      </SettingsGroup>
-      <SettingsGroup label="Encryption">
-        <SyncRow
-          id="syncRecoveryCode"
-          Icon={KeyRound}
-          tone="pin"
-          title="Recovery code"
-          description="You need it to add another device. Keep it in a password manager or on paper."
-        >
-          <DataButton
-            Icon={Eye}
-            onClick={async () => {
-              const result = await api.showRecoveryCode();
-              if (result?.code) {
-                setDialog({ type: "code", mode: "view", code: result.code });
-              }
-            }}
-          >
-            Show code
-          </DataButton>
-        </SyncRow>
-        <SyncRow
-          id="syncChangeKey"
-          Icon={Shield}
-          tone="palette"
-          title="Change key"
-          description="Use this if your recovery code may have leaked. Every device will need the new code."
-        >
-          <DataButton
-            Icon={KeyRound}
-            onClick={() => {
-              setChangeKeyState({ busy: false, error: "" });
-              setDialog({ type: "change-key" });
-            }}
-          >
-            Change key…
-          </DataButton>
-        </SyncRow>
-      </SettingsGroup>
-      {storage && (
-        <SettingsGroup label="Storage">
-          <SyncRow
-            id="syncStorage"
-            Icon={HardDrive}
-            tone="sticky"
-            title="Google Drive space"
-            description={storage.limit
-              ? `${formatBytes(storage.usage)} of ${formatBytes(storage.limit)} used. NotePane's notes and attachments count toward your Google Drive storage.`
-              : `${formatBytes(storage.usage)} used. NotePane's notes and attachments count toward your Google Drive storage.`}
-          />
-        </SettingsGroup>
-      )}
-      <SettingsGroup label="Turn off">
-        <SyncRow
-          id="syncDisconnect"
-          Icon={LogOut}
-          tone="pin"
-          title={`Disconnect ${thisDeviceLabel.replace(/^This /, "this ")}`}
-          description="Stops syncing here. Your notes stay on this device and in Google Drive."
-        >
-          <DataButton Icon={LogOut} onClick={() => setDialog({ type: "disconnect" })}>Disconnect…</DataButton>
-        </SyncRow>
-        <SyncRow
-          id="syncDeleteDriveData"
-          Icon={FolderX}
-          tone="delete"
-          title="Delete synced data from Google Drive"
-          description="Removes NotePane's data from your Drive and turns sync off on every device. Notes stay on each device."
-        >
-          <DataButton Icon={FolderX} onClick={() => setDialog({ type: "delete-data" })}>Delete synced data…</DataButton>
-        </SyncRow>
-      </SettingsGroup>
+      <SyncSection label="Google Drive">
+        <StatusCard sync={sync} onConnect={onConnect} onOpenSyncDialog={onOpenSyncDialog} />
+      </SyncSection>
+      <DeviceCards status={status} onRemove={(device) => setDialog({ type: "remove", device })} />
+      <EncryptionCard
+        api={api}
+        onChangeKey={() => {
+          setChangeKeyState({ busy: false, error: "" });
+          setDialog({ type: "change-key" });
+        }}
+      />
+      {status.storage && <StorageGauge storage={status.storage} />}
+      <TurnOffSection
+        thisDeviceLabel={thisDeviceLabel}
+        onDisconnect={() => setDialog({ type: "disconnect" })}
+        onDeleteData={() => setDialog({ type: "delete-data" })}
+      />
       <Presence when={dialog}>
         {(current) => {
           switch (current.type) {
@@ -532,30 +734,31 @@ export function SyncPreferencesPage({ sync, onOpenSyncDialog }) {
   const connect = useCallback(() => {
     void sync.connect();
   }, [sync]);
-  if (isSyncConnected(sync.status) && sync.status.state !== "save-code" && sync.status.state !== "needs-code") {
+  const state = sync.status?.state;
+  if (isSyncConnected(sync.status) && state !== "save-code" && state !== "needs-code") {
     return <ConnectedSyncPage sync={sync} onConnect={connect} onOpenSyncDialog={onOpenSyncDialog} />;
   }
-  if (sync.status?.state === "save-code" || sync.status?.state === "needs-code") {
+  if (state === "save-code" || state === "needs-code") {
+    const saving = state === "save-code";
     return (
-      <>
-        <SettingsGroup label="Google Drive" note={PRIVACY_NOTE}>
-          <SyncRow
-            id="syncConnect"
-            Icon={KeyRound}
-            tone="pin"
-            title={sync.status.state === "save-code" ? "Save your recovery code" : "Enter your recovery code"}
-            description={sync.status.state === "save-code"
-              ? "Sync is almost on. Save the recovery code to finish."
-              : sync.status.message || "This Google account already syncs NotePane. Enter its recovery code to join."}
-          >
-            <DataButton Icon={KeyRound} onClick={() => onOpenSyncDialog({ type: "code" })}>
-              {sync.status.state === "save-code" ? "Show code" : "Enter code"}
-            </DataButton>
-            <DataButton onClick={() => void sync.api.disconnect()}>Cancel</DataButton>
-          </SyncRow>
-        </SettingsGroup>
-        <WhatSyncs />
-      </>
+      <SyncSection label="Google Drive">
+        <SyncIntro
+          tone="attention"
+          motion="still"
+          OrbIcon={KeyRound}
+          BadgeIcon={null}
+          title={saving ? "Save your recovery code" : "Enter your recovery code"}
+          text={saving
+            ? "Sync is almost on. Save the code to finish."
+            : sync.status.message || "This Google account already syncs NotePane. Enter its code to join."}
+          facts={false}
+        >
+          <PrimaryButton Icon={KeyRound} onClick={() => onOpenSyncDialog({ type: "code" })}>
+            {saving ? "Show code" : "Enter code"}
+          </PrimaryButton>
+          <DataButton onClick={() => void sync.api.disconnect()}>Cancel</DataButton>
+        </SyncIntro>
+      </SyncSection>
     );
   }
   return <DisconnectedSyncPage sync={sync} onConnect={connect} />;

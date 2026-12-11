@@ -195,21 +195,282 @@
   animation: syncSpin 1.2s linear infinite;
 }
 
-/* The status card: the state largest, the account and counts under it, Sync now on the right,
-   then a line for each thing waiting for the user. */
-.sync-hero {
+/* The picture of the devices joined through Google Drive, on the intro card and the status card.
+   Its tone: quiet (green, all is well), attention (orange, something to choose), off (muted). */
+.sync-map {
+  --map-tone: var(--icon-tone-export);
   display: grid;
-  gap: 12px;
-  padding: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(28px, 72px) auto minmax(28px, 72px) minmax(0, 1fr);
+  align-items: start;
+  width: 100%;
+  max-width: 540px;
+  margin: 4px auto 0;
 }
 
-.sync-hero-main {
+.sync-map[data-tone="attention"] {
+  --map-tone: var(--icon-tone-pin);
+}
+
+.sync-map[data-tone="off"] {
+  --map-tone: var(--sticky-panel-muted);
+}
+
+.sync-map-side {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 10px;
   min-width: 0;
+  /* Puts the 40px device icons' centres level with the 64px orb's. */
+  padding-top: 12px;
 }
 
+.sync-map-side.is-left {
+  justify-content: flex-end;
+}
+
+.sync-map-side.is-right {
+  justify-content: flex-start;
+}
+
+/* A link: a hairline with a dot running along it while syncing, and slowly when idle. */
+.sync-map-link {
+  position: relative;
+  height: 2px;
+  /* Level with the centre of the 64px orb. */
+  margin-top: 31px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--map-tone) 28%, transparent);
+  overflow: hidden;
+}
+
+.sync-map-link::after {
+  position: absolute;
+  top: 0;
+  left: -30%;
+  width: 30%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--map-tone), transparent);
+  content: "";
+  opacity: 0;
+}
+
+.sync-map[data-motion="idle"] .sync-map-link::after {
+  animation: syncLinkRun 3.6s ease-in-out infinite;
+  opacity: 0.7;
+}
+
+.sync-map[data-motion="flowing"] .sync-map-link::after,
+.sync-map[data-motion="syncing"] .sync-map-link::after {
+  animation: syncLinkRun 1.4s ease-in-out infinite;
+  opacity: 1;
+}
+
+.sync-map-link + .sync-orb + .sync-map-link::after {
+  animation-delay: 0.7s;
+}
+
+@keyframes syncLinkRun {
+  to {
+    left: 100%;
+  }
+}
+
+.sync-node {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 96px;
+}
+
+.sync-node-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: calc(11px * var(--look-radius-scale, 1));
+  background: var(--sticky-control-bg);
+  color: var(--sticky-panel-text);
+  box-shadow: var(--chrome-icon-button-shadow);
+  transition: transform 180ms var(--notepane-motion-ease-out, ease-out);
+}
+
+.sync-node:hover .sync-node-icon {
+  transform: translateY(-2px);
+}
+
+.sync-node[data-ghost="true"] .sync-node-icon {
+  border-style: dashed;
+  background: transparent;
+  color: var(--sticky-panel-muted);
+  box-shadow: none;
+}
+
+.sync-node-label {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--sticky-panel-muted);
+  font: 600 11px/1.2 var(--notepane-ui-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-node-more {
+  align-self: flex-start;
+  margin-top: 13px;
+  color: var(--sticky-panel-muted);
+  font: 700 11px/1 var(--notepane-ui-font);
+}
+
+.sync-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--map-tone) 30%, transparent), color-mix(in srgb, var(--map-tone) 12%, transparent) 70%);
+  color: var(--map-tone);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--map-tone) 35%, transparent);
+}
+
+.sync-orb-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--map-tone) 30%, transparent);
+  opacity: 0;
+}
+
+.sync-map[data-motion="idle"] .sync-orb-halo,
+.sync-map[data-motion="flowing"] .sync-orb-halo {
+  animation: syncHalo 2.8s ease-out infinite;
+}
+
+.sync-map[data-motion="syncing"] .sync-orb-halo {
+  border-color: transparent;
+  border-top-color: var(--map-tone);
+  opacity: 1;
+  animation: syncSpin 1s linear infinite;
+}
+
+@keyframes syncHalo {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+.sync-orb-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--sticky-control-bg);
+  border-radius: 50%;
+  background: var(--map-tone);
+  color: var(--sticky-control-bg);
+}
+
+/* Before connecting: the picture, a headline, Connect, and three short facts. */
+.sync-intro {
+  justify-items: center;
+  gap: 10px;
+  padding: 22px 20px 18px;
+  text-align: center;
+}
+
+.sync-intro-title {
+  margin-top: 6px;
+  color: var(--sticky-panel-text);
+  font: 750 17px/1.3 var(--notepane-ui-font);
+  letter-spacing: -0.01em;
+}
+
+.sync-intro-text {
+  color: var(--sticky-panel-muted);
+  font: 500 12.5px/1.45 var(--notepane-ui-font);
+}
+
+.sync-intro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.sync-primary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--notepane-control-accent);
+  border-radius: 999px;
+  background: var(--notepane-control-accent);
+  color: var(--sticky-panel-bg);
+  font: 700 12.5px/1 var(--notepane-ui-font);
+  cursor: pointer;
+  box-shadow: 0 6px 18px -8px var(--notepane-control-accent);
+  transition: transform 140ms var(--notepane-motion-ease-out, ease-out), box-shadow 140ms ease-out;
+}
+
+.sync-primary-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -8px var(--notepane-control-accent);
+}
+
+.sync-primary-button:active {
+  transform: translateY(0);
+}
+
+.sync-primary-button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--notepane-control-accent) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.sync-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sync-facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 999px;
+  color: var(--sticky-panel-muted);
+  font: 600 11px/1 var(--notepane-ui-font);
+}
+
+.sync-facts li svg {
+  color: var(--icon-tone-export);
+}
+
+.sync-page-alert {
+  margin-bottom: 10px;
+}
+
+/* The round-cornered cloud on the first-run welcome dialog. */
 .sync-hero-icon {
   display: grid;
   flex: 0 0 auto;
@@ -221,43 +482,477 @@
   color: var(--icon-tone-export);
 }
 
-.sync-hero[data-tone="attention"] .sync-hero-icon {
-  background: color-mix(in srgb, var(--icon-tone-pin) 16%, transparent);
-  color: var(--icon-tone-pin);
+/* The status card: the picture, the state, the account, three counts, then what needs the user.
+   Sync now sits in the top right corner. */
+.sync-hero {
+  --map-tone: var(--icon-tone-export);
+  position: relative;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px 16px 16px;
+  background:
+    radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--map-tone) 9%, transparent), transparent 70%),
+    var(--sticky-control-bg);
 }
 
-.sync-hero-text {
+.sync-hero[data-tone="attention"] {
+  --map-tone: var(--icon-tone-pin);
+}
+
+.sync-hero[data-tone="off"] {
+  --map-tone: var(--sticky-panel-muted);
+}
+
+.sync-now-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
   display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--chrome-icon-button-border);
+  border-radius: 50%;
+  background: var(--chrome-icon-button-bg);
+  color: var(--sticky-panel-text);
+  box-shadow: var(--chrome-icon-button-shadow);
+  cursor: pointer;
+  transition: transform 240ms var(--notepane-motion-ease-out, ease-out);
+}
+
+.sync-now-button:hover:not(:disabled) {
+  transform: rotate(90deg);
+}
+
+.sync-now-button:disabled {
+  cursor: default;
+  color: var(--map-tone);
 }
 
 .sync-hero-title {
+  margin-top: 4px;
   color: var(--sticky-panel-text);
-  font: 700 15px/1.3 var(--notepane-ui-font);
+  font: 750 17px/1.3 var(--notepane-ui-font);
+  letter-spacing: -0.01em;
 }
 
-.sync-hero-meta {
-  overflow: hidden;
+.sync-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 999px;
   color: var(--sticky-panel-muted);
-  font: 500 12px/1.4 var(--notepane-ui-font);
+  font: 600 11.5px/1 var(--notepane-ui-font);
+}
+
+.sync-account > span:last-child {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sync-hero-stats {
+.sync-account-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--notepane-control-accent);
+  color: var(--sticky-panel-bg);
+  font: 750 10.5px/1 var(--notepane-ui-font);
+}
+
+.sync-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 8px;
+}
+
+.sync-stat {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  border-radius: calc(10px * var(--look-radius-scale, 1));
+  background: color-mix(in srgb, var(--sticky-panel-text) 4%, transparent);
+}
+
+.sync-stat b {
+  color: var(--sticky-panel-text);
+  font: 750 20px/1 var(--notepane-ui-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-stat span {
+  color: var(--sticky-panel-muted);
+  font: 600 10.5px/1 var(--notepane-ui-font);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sync-hero > .sync-hero-alert {
+  width: 100%;
+  text-align: left;
+}
+
+/* Devices as cards: the device, its live dot and when it last synced; Remove on hover. */
+.sync-devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.sync-device {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: calc(12px * var(--look-radius-scale, 1));
+  background: var(--sticky-control-bg);
+  transition: border-color 140ms ease-out, transform 160ms var(--notepane-motion-ease-out, ease-out);
+}
+
+.sync-device:hover {
+  border-color: color-mix(in srgb, var(--notepane-control-accent) 40%, var(--sticky-border-color));
+  transform: translateY(-1px);
+}
+
+.sync-device[data-this="true"] {
+  border-color: color-mix(in srgb, var(--notepane-control-accent) 45%, var(--sticky-border-color));
+}
+
+.sync-device-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: calc(10px * var(--look-radius-scale, 1));
+  background: color-mix(in srgb, var(--notepane-control-accent) 12%, transparent);
+  color: var(--notepane-control-accent);
+}
+
+.sync-device-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sync-device-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sticky-panel-text);
+  font: 700 12.5px/1.2 var(--notepane-ui-font);
+}
+
+.sync-device-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-device-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--sticky-panel-muted);
+  font: 500 11.5px/1.2 var(--notepane-ui-font);
+  white-space: nowrap;
+}
+
+.sync-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sticky-panel-muted) 55%, transparent);
+}
+
+.sync-dot[data-live="true"] {
+  background: var(--icon-tone-export);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--icon-tone-export) 60%, transparent);
+  animation: syncDotPulse 2.4s ease-out infinite;
+}
+
+@keyframes syncDotPulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--icon-tone-export) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+.sync-device-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sticky-panel-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.sync-device:hover .sync-device-remove,
+.sync-device-remove:focus-visible {
+  opacity: 1;
+}
+
+.sync-device-remove:hover {
+  background: color-mix(in srgb, var(--sticky-danger-color) 14%, transparent);
+  color: var(--sticky-danger-color);
+}
+
+/* Encryption: the shield and one line, Change key, then the recovery code in six groups. */
+.sync-vault {
+  gap: 0;
+}
+
+.sync-vault-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.sync-vault-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: calc(10px * var(--look-radius-scale, 1));
+  background: color-mix(in srgb, var(--icon-tone-export) 16%, transparent);
+  color: var(--icon-tone-export);
+}
+
+.sync-vault-text {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.sync-vault-text b {
+  color: var(--sticky-panel-text);
+  font: 700 13px/1.2 var(--notepane-ui-font);
+}
+
+.sync-vault-text span {
+  color: var(--sticky-panel-muted);
+  font: 500 11.5px/1.3 var(--notepane-ui-font);
+}
+
+.sync-vault-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--sticky-border-color);
+}
+
+.sync-vault-code-label {
+  color: var(--sticky-panel-muted);
+  font: 650 11px/1 var(--notepane-ui-font);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sync-code-groups {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sync-code-group {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sticky-panel-text) 6%, transparent);
+  color: var(--sticky-panel-muted);
+  font: 650 12px/1 var(--notepane-code-font, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+}
+
+.sync-vault-code[data-shown="true"] .sync-code-group {
+  background: color-mix(in srgb, var(--icon-tone-export) 14%, transparent);
+  color: var(--sticky-panel-text);
+  animation: syncCodeIn 260ms var(--notepane-motion-ease-out, ease-out) both;
+}
+
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(2) { animation-delay: 30ms; }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(3) { animation-delay: 60ms; }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(4) { animation-delay: 90ms; }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(5) { animation-delay: 120ms; }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(6) { animation-delay: 150ms; }
+
+@keyframes syncCodeIn {
+  from {
+    transform: translateY(3px);
+    opacity: 0;
+  }
+}
+
+.sync-vault-code-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* Storage: the total, a bar (NotePane's files in the accent, the rest of the account muted), and
+   a legend. The bar grows in when the page opens. */
+.sync-storage {
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.sync-storage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sync-storage-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--sticky-panel-text);
+  font: 700 12.5px/1 var(--notepane-ui-font);
+}
+
+.sync-storage-total {
+  color: var(--sticky-panel-muted);
+  font: 500 12px/1 var(--notepane-ui-font);
+}
+
+.sync-storage-total b {
+  color: var(--sticky-panel-text);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.sync-gauge {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sticky-panel-text) 8%, transparent);
+}
+
+.sync-gauge-fill {
+  display: flex;
+  height: 100%;
+  transform-origin: left center;
+  animation: syncGaugeIn 700ms var(--notepane-motion-ease-out, ease-out) both;
+}
+
+@keyframes syncGaugeIn {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.sync-gauge-part {
+  height: 100%;
+}
+
+.sync-gauge-part[data-part="app"],
+.sync-gauge-legend i[data-part="app"] {
+  background: var(--notepane-control-accent);
+}
+
+.sync-gauge-part[data-part="other"],
+.sync-gauge-legend i[data-part="other"] {
+  background: color-mix(in srgb, var(--sticky-panel-muted) 55%, transparent);
+}
+
+.sync-storage[data-full="true"] .sync-gauge-part[data-part="other"],
+.sync-storage[data-full="true"] .sync-gauge-legend i[data-part="other"] {
+  background: var(--icon-tone-pin);
+}
+
+.sync-gauge-legend i[data-part="free"] {
+  background: color-mix(in srgb, var(--sticky-panel-text) 8%, transparent);
+}
+
+.sync-gauge-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
-  margin-top: 4px;
   color: var(--sticky-panel-muted);
-  font: 500 12px/1.4 var(--notepane-ui-font);
+  font: 550 11.5px/1.2 var(--notepane-ui-font);
 }
 
-.sync-hero-stats b {
+.sync-gauge-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sync-gauge-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+/* Turn off sync: folded until opened, so nothing risky sits in plain view. */
+.sync-turn-off > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 4px 8px;
+  color: var(--sticky-panel-muted);
+  font: 650 12px/1 var(--notepane-ui-font);
+  list-style: none;
+  cursor: pointer;
+}
+
+.sync-turn-off > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sync-turn-off > summary:hover {
   color: var(--sticky-panel-text);
-  font-weight: 700;
+}
+
+.sync-turn-off > summary svg {
+  transition: transform 160ms var(--notepane-motion-ease-out, ease-out);
+}
+
+.sync-turn-off[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-map-link::after,
+  .sync-orb-halo,
+  .sync-dot[data-live="true"],
+  .sync-gauge-fill,
+  .sync-vault-code[data-shown="true"] .sync-code-group {
+    animation: none !important;
+  }
 }
 
 .sync-hero-alert {

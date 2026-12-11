@@ -356,8 +356,8 @@ test("Settings > Sync before connecting, while signing in, and once connected", 
   await openApp(page, { status: { state: "off", label: "Sync is off", account: null } });
   await openSyncPage(page);
   const body = settings(page);
-  await expect(body.getByText("NotePane only gets its own hidden folder in your Drive.")).toBeVisible();
-  await expect(body.getByText("Notes, folders, tags and attachments")).toBeVisible();
+  await expect(body.getByText("Your notes on every device")).toBeVisible();
+  await expect(body.getByText("Sees only its own Drive folder")).toBeVisible();
   await body.getByRole("button", { name: "Connect Google account" }).click();
   expect(await calls(page)).toContainEqual(["connect"]);
 
@@ -375,9 +375,8 @@ test("Settings > Sync before connecting, while signing in, and once connected", 
   });
   const card = page.getByTestId("sync-status-card");
   await expect(card).toContainText("Synced just now");
-  await expect(card).toContainText("you@gmail.com · Google Drive");
-  await expect(card).toContainText("10 notes");
-  await expect(card).toContainText("28 in Trash");
+  await expect(card).toContainText("you@gmail.com");
+  await expect(card.locator(".sync-stat")).toHaveText(["10Notes", "1Folder", "28In Trash"]);
   await card.getByRole("button", { name: "Sync now" }).click();
   expect(await calls(page)).toContainEqual(["syncNow"]);
 
@@ -387,14 +386,15 @@ test("Settings > Sync before connecting, while signing in, and once connected", 
   await expect(devices).toContainText("MacBook Air");
   await expect(devices).toContainText("Last synced 5 min. ago");
   await expect(devices.getByRole("button", { name: "Remove MacBook Air" })).toBeVisible();
-  await expect(body.getByRole("region", { name: "Storage" })).toContainText("52 MB of 15.0 GB used");
+  const storage = body.getByRole("region", { name: "Storage" });
+  await expect(storage).toContainText("52 MB of 15.0 GB used");
+  await expect(storage.getByRole("meter", { name: "Google Drive space used" })).toHaveAttribute("aria-valuenow", String(52 * 1024 * 1024));
 
-  // Show code, then Change key gives a new code to save.
+  // Show code shows it in place until Hide; then Change key gives a new code to save.
   await body.getByRole("button", { name: "Show code" }).click();
-  const codeDialog = page.getByRole("dialog", { name: "Your recovery code" });
-  await expect(codeDialog.getByTestId("sync-recovery-code")).toHaveText("K7QF-2MXD-9RTA-LW4C-8HNP-3VZE");
-  await codeDialog.getByRole("button", { name: "Done" }).click();
-  await expect(codeDialog).toHaveCount(0);
+  await expect(body.getByTestId("sync-recovery-code")).toHaveAttribute("aria-label", "K7QF-2MXD-9RTA-LW4C-8HNP-3VZE");
+  await body.getByRole("button", { name: "Hide" }).click();
+  await expect(body.getByTestId("sync-recovery-code")).toHaveCount(0);
   await body.getByRole("button", { name: "Change key…" }).click();
   await page.getByRole("dialog", { name: "Change the key?" }).getByRole("button", { name: "Change key" }).click();
   const newCode = page.getByRole("dialog", { name: "Save your new recovery code" });
@@ -551,6 +551,7 @@ test("many deletions from another device wait for an answer", async ({ page }) =
 test("Disconnect and Delete synced data ask first", async ({ page }) => {
   await openApp(page, { status: { pendingCount: 2, pendingIntentCount: 1, missingAssetCount: 3 } });
   await openSyncPage(page);
+  await settings(page).getByText("Turn off sync").click();
   await settings(page).getByRole("button", { name: "Disconnect…" }).click();
   const disconnect = page.getByRole("dialog", { name: "Disconnect this Mac?" });
   await expect(disconnect).toContainText("2 changes haven't been uploaded yet");
@@ -575,6 +576,7 @@ test("Disconnect and Delete synced data ask first", async ({ page }) => {
 test("Disconnect turns sync off here", async ({ page }) => {
   await openApp(page);
   await openSyncPage(page);
+  await settings(page).getByText("Turn off sync").click();
   await settings(page).getByRole("button", { name: "Disconnect…" }).click();
   await page.getByRole("dialog", { name: "Disconnect this Mac?" }).getByRole("button", { name: "Disconnect" }).click();
   expect(await calls(page)).toContainEqual(["disconnect"]);
