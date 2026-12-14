@@ -8,13 +8,14 @@
 
 Write in a Notion-style block editor, keep every note in one tidy window,
 then scatter them across your desktop as pastel sticky windows when you need
-them in view. Local-first, no account, no sync service.
+them in view. Local-first and no account needed; turn on sync to keep your
+devices in step, end-to-end encrypted.
 
 macOS · Windows · built with [Electron](https://www.electronjs.org/) and [BlockNote](https://www.blocknotejs.org/)
 
 [![Latest release](https://img.shields.io/github/v/release/Extransload/NotePane)](https://github.com/Extransload/NotePane/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Two modes](#two-modes) · [Everyday use](#everyday-use) · [Usage guide](docs/usage.md)
+[Website](https://extransload.github.io/notepane/) · [Install](#install) · [Features](#features) · [Two modes](#two-modes) · [Everyday use](#everyday-use) · [Usage guide](docs/usage.md) · [Privacy](https://extransload.github.io/notepane/privacy/)
 
 <img src="docs/images/tour.gif" alt="NotePane opening with its intro, a checklist item typed with the smooth caret, notes in folders, a tag search in the palette, and a switch to the Neon Noir theme" width="880">
 
@@ -37,8 +38,8 @@ NotePane does both, and switches between them with one shortcut.
   than wrapped in a custom toolbar, so it behaves the way you already expect.
 - **Two shapes for the same notes.** Gather them into a sidebar, or spread
   them across the screen. Nothing is duplicated or exported between modes.
-- **Yours, on your disk.** Notes are a plain JSON file in your user data
-  directory. No sign-in, no server, no telemetry.
+- **Yours, on your disk.** Each note is a file in your user data directory. No sign-in, no server, no telemetry;
+  sync is there when you want it and off until you turn it on.
 
 ---
 
@@ -57,6 +58,17 @@ NotePane does both, and switches between them with one shortcut.
 - **Search and commands.** `⌘P` searches every note, filtered by `#tag` and `folder:Name` with one-click chips,
   and runs commands: a new folder, a theme, a Settings page, export and more. Type `>` for commands only.
 - **Version history and Trash.** Every save keeps a version to go back to; a closed note waits in Trash.
+
+**Sync your devices** (optional)
+- **End-to-end encrypted.** Turn it on in Settings › Sync and every Mac and PC you sign in sees the same notes. They
+  are encrypted on the device with a recovery code only you keep, then stored in a hidden NotePane folder in your own
+  Google Drive; NotePane has no server and cannot read them.
+- **Edits meet instead of clashing.** Changes to different parts of a note merge; the same line changed on two devices
+  keeps both versions side by side to compare. What came in from another device lights up, on the open note and on its
+  tab.
+- **Nothing vanishes quietly.** A note deleted for good on another device can be restored here for 30 days (Settings ›
+  Trash), a large batch of deletions waits for you to confirm, and everything keeps working offline. See the
+  [privacy policy](https://extransload.github.io/notepane/privacy/).
 
 **Export**
 - One click for a PDF or Markdown copy of the open note, or the Export window for **PDF, Markdown, HTML or a PNG

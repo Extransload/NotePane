@@ -317,7 +317,24 @@ BlockNote handles editor interaction directly.
 - Save As... uses the desktop save dialog
 - Crop... replaces the image block's picture with a cropped PNG, and cropping again starts from the original
 
+## Sync
+
+- Optional, off until Settings › Sync › Connect Google account; the app works the same without it
+- Encrypted on the device with a key unlocked by a 24-character recovery code, stored in a hidden NotePane folder of
+  the user's own Google Drive (`drive.appdata` scope only); there is no NotePane server
+- Edits to different blocks of a note merge; the same block changed on two devices keeps every version, with a
+  side-by-side Compare and Keep all / Keep only this version
+- Changes from other devices light up in the open note and mark their sidebar tab; uploads wait for a pause in typing
+- Notes deleted for good elsewhere stay 30 days in Settings › Trash › Deleted on other devices; a large batch of
+  deletions waits for confirmation
+- How it works: `docs/superpowers/specs/2026-12-02-remote-sync-design.md`; how to use it: `docs/usage.md`
+
 ## Local storage
+
+The user data folder holds one file per note in `workspace/notes/` and per folder in `workspace/folders/`, this
+device's settings and window state in `local/`, `notes.json` as a copy older app versions can still open,
+`note-history.json` for version history, and pictures and files in `assets/`. The first start after the update keeps
+the old `notes.json` as `notes.pre-split-<time>.json`.
 
 Stored fields:
 

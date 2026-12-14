@@ -72,3 +72,39 @@ themes never loses it.
 
 Export produces a PDF of the note with all app chrome removed, or an editable
 Markdown file. A PDF uses NotePane Light's colours whatever theme is selected.
+
+### Sync across devices
+
+Sync is off until you turn it on, and NotePane works the same without it. It keeps every Mac and PC you use in step
+through a hidden NotePane folder in your own Google Drive; notes are encrypted on the device first, so neither Google
+nor NotePane can read them ([privacy policy](https://extransload.github.io/notepane/privacy/)).
+
+**The first device.** Settings › Sync › **Connect Google account** opens Google's sign-in in your browser. NotePane asks
+only for its own app folder, not the rest of your Drive. It then shows a 24-character **recovery code**: save or copy
+it and tick "I saved my recovery code somewhere safe". The code is the only way to unlock your notes on a new device.
+
+**Every other device.** Connect the same Google account, enter the recovery code, and the notes of both devices are
+combined; nothing on either side is deleted. A device that already has a connected NotePane shows the code again under
+Settings › Sync › **Show code**.
+
+**While you work.**
+
+| You see | It means |
+| --- | --- |
+| A cloud in the window header, turning blue | Your edits are going up. They wait until you pause typing |
+| The same cloud turning purple, then a green check | Changes from another device came in and are saved here |
+| Lines lighting up purple in the open note | Those lines just came in from another device |
+| A purple dot on a sidebar tab | That note changed on another device; open it to see what lit up |
+| A struck-through cloud | You are offline; edits wait and go up when you are back |
+
+Edits to different parts of a note merge. When two devices change the same part before they meet, the note shows
+"Also edited on Mac mini. Both versions are kept." with **Compare**, which puts the versions side by side: **Keep all**
+keeps each as its own note, **Keep only this version** keeps the one you pick.
+
+A note moved to Trash on one device moves to Trash on the others. A note deleted for good on another device is kept
+here for 30 days under Settings › Trash › Deleted on other devices, where **Restore** brings it back. When another
+device deletes many notes at once, nothing is deleted here until you choose **Delete here too** or **Keep them here**.
+
+**Turning it off.** Settings › Sync › Turn off sync › **Disconnect** stops this device and keeps its notes.
+**Delete synced data** removes NotePane's folder from your Drive and turns sync off on every device; the notes stay on
+each one. **Change key…** makes a new recovery code, for example if the old one was seen by someone else.
