@@ -298,6 +298,9 @@ const settings = (page) => page.getByRole("dialog", { name: "Preferences window"
 const pill = (page) => page.getByTestId("sync-status-pill");
 const calls = (page) => page.evaluate(() => window.fakeSync.calls);
 const setStatus = (page, patch) => page.evaluate((value) => window.fakeSync.set(value), patch);
+// The fake bridge reports a Mac (`platform: "darwin"`), so the app opens Preferences on Command+,
+// whichever system runs the test.
+const MAC_PREFERENCES_SHORTCUT = "Meta+,";
 
 async function openApp(page, options) {
   await page.addInitScript(installFakeBridge, options);
@@ -306,7 +309,7 @@ async function openApp(page, options) {
 }
 
 async function openSyncPage(page) {
-  await page.keyboard.press(modifierShortcut(","));
+  await page.keyboard.press(MAC_PREFERENCES_SHORTCUT);
   await expect(settings(page)).toBeVisible();
   await settings(page).getByRole("tab", { name: "Sync" }).click();
   await expect(settings(page).getByRole("tab", { name: "Sync" })).toHaveAttribute("aria-selected", "true");
@@ -548,7 +551,7 @@ test("Trash lists notes deleted on other devices and restores them", async ({ pa
       { noteId: "reading", title: "읽을거리", device: "iMac", deletedAt: now, expiresAt: now + 12 * 24 * 60 * MINUTE - MINUTE },
     ],
   });
-  await page.keyboard.press(modifierShortcut(","));
+  await page.keyboard.press(MAC_PREFERENCES_SHORTCUT);
   await settings(page).getByRole("tab", { name: "Trash" }).click();
   const section = settings(page).getByRole("region", { name: "Deleted on other devices" });
   await expect(section).toContainText("Deleted on MacBook Air · 28 days left");
