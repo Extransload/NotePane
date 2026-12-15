@@ -869,8 +869,9 @@ test("a sticky window keeps a note moved to Trash on another device until it is 
   expect(await calls(page)).toContainEqual(["closeCurrentWindow"]);
 });
 
-test("the open note shows its own sync state in the editor corner", async ({ page }) => {
-  await openApp(page);
+test("a sticky window shows its note's sync state in the corner", async ({ page }) => {
+  await openApp(page, { layoutMode: "sticky" });
+  await expect(pill(page)).toHaveCount(0);
   const chip = page.getByTestId("note-sync-chip");
   await expect(chip).toHaveCount(0);
 
@@ -900,6 +901,15 @@ test("the open note shows its own sync state in the editor corner", async ({ pag
   await setStatus(page, { state: "offline", label: "Offline", transferring: false, pendingNoteIds: ["todo"] });
   await expect(chip).toHaveAttribute("data-state", "offline");
   await expect(chip).toHaveAccessibleName("Offline: saved on this device");
+});
+
+test("the tabs layout shows sync once, in the header", async ({ page }) => {
+  await openApp(page);
+  await setStatus(page, { state: "syncing", label: "Syncing…", uploadingNoteIds: ["todo"] });
+  await expect(pill(page)).toHaveAttribute("data-glyph", "uploading");
+  await setStatus(page, { uploadingNoteIds: [], transferring: true });
+  await expect(pill(page)).toHaveAttribute("data-glyph", "receiving");
+  await expect(page.getByTestId("note-sync-chip")).toHaveCount(0);
 });
 
 test("a moment of sync work does not blink the header and editor glyphs", async ({ page }) => {

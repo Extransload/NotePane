@@ -3174,7 +3174,11 @@ function StickyEditor({
             onCloseMenu={() => closeOverlay("mediaMenu")}
           />
         </section>
-        {sync.available && <NoteSyncChip status={sync.status} noteId={note.id} />}
+        {/* The tabs layout has the header (or sidebar) pill; a sticky window has no pill, so its
+            note's sync state shows in the corner instead. */}
+        {sync.available && normalizedLayoutMode === "sticky" && (
+          <NoteSyncChip status={sync.status} noteId={note.id} />
+        )}
       </div>
       <Presence when={isVersionHistoryOpen}>
         {() => (

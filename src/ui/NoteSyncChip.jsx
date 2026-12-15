@@ -31,8 +31,9 @@ const LABELS = {
 };
 
 /**
- * The open note's own sync state at the bottom right of the window (the header pill speaks for
- * every note), drawn by src/ui/SyncGlyph.jsx: a turning ring around the cloud while this note
+ * A sticky window's sync state at its bottom right; the sticky layout has no header pill, and the
+ * tabs layout shows only the pill, so one state never shows twice. Drawn by
+ * src/ui/SyncGlyph.jsx: a turning ring around the cloud while this note
  * uploads or changes come in, a green check disc for a moment once done, a struck-through cloud
  * while its edits wait offline. Its words are only the tooltip and the accessible name. Nothing
  * shows while all is quiet.
