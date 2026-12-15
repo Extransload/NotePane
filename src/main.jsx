@@ -283,6 +283,8 @@ import { useSync } from "./hooks/useSync.js";
 import { useRemoteNoteContent } from "./hooks/useRemoteNoteContent.js";
 import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
+import { useAiCommands, useAiStatus } from "./hooks/useAiCommands.js";
+import { AiCommandBox } from "./ui/AiCommandBox.jsx";
 import { changedTopLevelIds } from "./editor/remoteBlocks.js";
 import { findNoteToCheck, getVersionNoteDeviceName } from "./model/sync.js";
 import { SyncStatusPill, useSyncPillGlyph } from "./ui/SyncStatusPill.jsx";
@@ -408,6 +410,7 @@ function App({ bindTestThemeSetter }) {
     onRestoreTrashedNote: restoreTrashedNote,
   });
   const syncArrivals = useSyncArrivals({ available: sync.available, notes, noteId: note?.id ?? null });
+  const aiStatus = useAiStatus();
   const sessionUndoStickyToast = useMemo(
     () =>
       sessionUndoToast && {
@@ -691,6 +694,7 @@ function App({ bindTestThemeSetter }) {
         sync={sync}
         syncGlyph={syncGlyph}
         syncArrivals={syncArrivals}
+        aiStatus={aiStatus}
       />
       </EditorErrorBoundary>
       <StickyToast toast={sessionUndoStickyToast} timer={sessionUndoToastTimer} />
@@ -755,6 +759,7 @@ function StickyEditor({
   sync,
   syncGlyph,
   syncArrivals,
+  aiStatus,
 }) {
   const parsedStoredBlocks = useMemo(
     () => parseBlocksJSON(note.blocksJSON),
@@ -876,6 +881,7 @@ function StickyEditor({
         : "",
     [keyboardShortcutEnabled, keyboardShortcuts],
   );
+  const aiCommands = useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut });
   const editorFontOptions = useMemo(
     () => getEditorFontFamilyOptions(installedFontFamilies, editorFontFamily),
     [editorFontFamily, installedFontFamilies],
@@ -2442,6 +2448,8 @@ function StickyEditor({
 
   const paletteCommands = usePaletteCommands({
     activeThemeId: activeTheme.id,
+    aiEnabled: aiStatus.enabled,
+    runAiCommand: aiCommands.runFromPalette,
     adjustAppZoom,
     createFolderAndRename,
     duplicateSessionNote,
@@ -3485,6 +3493,19 @@ function StickyEditor({
           />
         )}
       </Presence>
+      {aiCommands.box && (
+        <AiCommandBox
+          editor={editor}
+          ai={aiCommands}
+          modelName={aiStatus.model?.model ?? ""}
+          onOpenSettings={canOpenPreferences
+            ? () => {
+                aiCommands.close({ focus: false });
+                openPreferencesPage("ai");
+              }
+            : null}
+        />
+      )}
     </main>
   );
 }

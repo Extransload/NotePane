@@ -58,3 +58,33 @@ is the whole answer so far (the Codex CLI's comes at once). `{ type: "done" }` e
 an `AiError` with one of these codes: `ai_network`, `ai_provider_error`, `ai_rate_limited`,
 `ai_usage_limit`, `ai_signed_out`, `ai_no_key`, `ai_cli_missing`, `ai_cli_signed_out`, `ai_off`,
 `ai_no_model`, `ai_cancelled`. `ai:cancel` stops an answer that is on its way.
+
+Over IPC, every piece and then the end (`{ end: { ok } }` or `{ end: { ok: false, error } }`)
+arrive as `ai:event` messages tagged with the request ID. The end does not ride on the
+`ai:ask` reply, because Electron does not order an invoke's reply after the messages sent before
+it, and pieces arriving after the reply were lost.
+
+## Commands
+
+With AI on, `Mod+J` in a note opens the AI box under the line the cursor is on, and the command
+palette lists the same commands ("AI: Summarize" and so on). The box is
+`src/ui/AiCommandBox.jsx`, its state is `src/hooks/useAiCommands.js`, the prompts are
+`src/model/aiCommands.js`, and where a command reads and writes is `src/editor/aiTarget.js`.
+
+| Command | Reads | The answer goes |
+|---|---|---|
+| Summarize | the selection, or the whole note | after the selection; for the whole note, at the top (under a leading heading) |
+| Polish | the selection, or the line the cursor is on | in place of what it read. Words selected inside one line are rewritten as one plain line |
+| Continue writing | the note from its start through the cursor's block | after the cursor's block, or into it when that block is empty |
+| Pull out to-dos | the selection, or the whole note | after the cursor's block, as a checklist. "NONE" from the model says there are none |
+
+The answer streams into the box, never into the note. **Insert** (**Replace** for Polish), with
+`Mod+Enter` or `Enter`, puts it in, in one undo step, and lights the new blocks for a moment.
+**Try again** asks again with what the command first read. **Stop** keeps what came so far.
+**Discard** or `Esc` leaves the note as it was. Polish shows the original with removed words struck
+through above the new text with added words marked.
+
+A command remembers what it read by block id (and, for words inside one line, by position and
+text). When that text is gone or changed by the time of Insert, the box says so instead of
+writing in the wrong place. The note's text is cut to 24,000 characters (for Continue, its last
+24,000).

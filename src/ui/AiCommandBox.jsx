@@ -1,0 +1,342 @@
+import {
+  AlignLeft,
+  ListChecks,
+  PenLine,
+  RotateCcw,
+  Settings2,
+  Sparkles,
+  Square,
+  WandSparkles,
+} from "lucide-react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  createPortal,
+} from "react-dom";
+import {
+  preventFocusLoss,
+} from "../editor/images.js";
+import {
+  isEmptyTodoAnswer,
+} from "../model/aiCommands.js";
+import {
+  getShortcutLabel,
+} from "../model/keyboardShortcuts.js";
+import {
+  diffInline,
+} from "../model/versionDiff.js";
+
+// The AI box (docs/ai.md, "Commands"), under the line it works on: first the four commands, then
+// the answer as it streams, with Insert (Replace for Polish), Try again and Discard. Nothing goes
+// into the note until Insert.
+
+const COMMANDS = [
+  { id: "summarize", label: "Summarize", result: "Summary", Icon: AlignLeft },
+  { id: "polish", label: "Polish", result: "Polished", Icon: WandSparkles },
+  { id: "continue", label: "Continue writing", result: "Continued", Icon: PenLine },
+  { id: "todos", label: "Pull out to-dos", result: "To-dos", Icon: ListChecks },
+];
+
+const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out", "ai_cli_missing", "ai_cli_signed_out"]);
+const BOX_GAP = 8;
+const BOX_MARGIN = 12;
+
+function commandById(id) {
+  return COMMANDS.find((command) => command.id === id);
+}
+
+// What a command reads, said in the menu and the answer's head: the selection, the line, the note.
+function scopeLabel(target) {
+  return {
+    selection: "Selection",
+    block: "This line",
+    note: "Whole note",
+    "before-cursor": "From the cursor",
+  }[target?.scope] ?? "";
+}
+
+// Places the box under the anchor block (over it when there is no room below), as wide as the
+// note's text column.
+function useBoxPosition(editor, anchorId, boxRef) {
+  const [style, setStyle] = useState(null);
+  const update = useCallback(() => {
+    const anchor = editor.domElement?.querySelector(`.bn-block-outer[data-id="${CSS.escape(anchorId ?? "")}"]`);
+    const column = editor.domElement?.getBoundingClientRect();
+    if (!anchor || !column) {
+      setStyle(null);
+      return;
+    }
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.max(300, Math.min(600, column.width - 24));
+    const left = Math.min(Math.max(BOX_MARGIN, column.left + 12), window.innerWidth - width - BOX_MARGIN);
+    const height = boxRef.current?.offsetHeight ?? 220;
+    const below = rect.bottom + BOX_GAP;
+    const top = below + height > window.innerHeight - BOX_MARGIN && rect.top - BOX_GAP - height > BOX_MARGIN
+      ? rect.top - BOX_GAP - height
+      : Math.min(below, window.innerHeight - height - BOX_MARGIN);
+    setStyle({ top: Math.max(BOX_MARGIN, top), left, width });
+  }, [anchorId, boxRef, editor]);
+
+  useLayoutEffect(() => {
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    const observer = new ResizeObserver(update);
+    if (boxRef.current) {
+      observer.observe(boxRef.current);
+    }
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+      observer.disconnect();
+    };
+  }, [boxRef, update]);
+  return style;
+}
+
+// A light reading of the answer's Markdown while it streams: checklist items, bullets, headings
+// and paragraphs, enough to see what will go in.
+function AnswerPreview({ text, streaming }) {
+  const lines = text.split("\n");
+  return (
+    <div className="ai-box-answer" aria-live="polite">
+      {lines.map((line, index) => {
+        const caret = streaming && index === lines.length - 1 ? <span className="ai-box-caret" aria-hidden="true" /> : null;
+        const todo = line.match(/^\s*[-*+]\s+\[([ xX]?)\]\s*(.*)$/);
+        if (todo) {
+          return <div key={index} className="ai-box-line is-todo"><span className="ai-box-check" aria-hidden="true" />{todo[2]}{caret}</div>;
+        }
+        const bullet = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/);
+        if (bullet) {
+          return <div key={index} className="ai-box-line is-bullet">{bullet[1]}{caret}</div>;
+        }
+        const heading = line.match(/^#{1,6}\s+(.*)$/);
+        if (heading) {
+          return <div key={index} className="ai-box-line is-heading">{heading[1]}{caret}</div>;
+        }
+        return <div key={index} className={`ai-box-line${line.trim() ? "" : " is-gap"}`}>{line}{caret}</div>;
+      })}
+    </div>
+  );
+}
+
+// Polish, once written: the original with what goes struck through, then the new text with what
+// came in marked.
+function PolishDiff({ before, after }) {
+  const [leftParts, rightParts] = diffInline(before, after);
+  return (
+    <div className="ai-box-diff">
+      <div className="ai-box-diff-side is-before">
+        {leftParts.map((part, index) => (
+          <Fragment key={index}>{part.changed ? <del>{part.text}</del> : part.text}</Fragment>
+        ))}
+      </div>
+      <div className="ai-box-diff-side is-after">
+        {rightParts.map((part, index) => (
+          <Fragment key={index}>{part.changed ? <ins>{part.text}</ins> : part.text}</Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Key({ children }) {
+  return <kbd className="ai-box-key">{children}</kbd>;
+}
+
+function BoxButton({ Icon, primary = false, children, keyLabel = null, ...props }) {
+  return (
+    <button
+      type="button"
+      className={`ai-box-button${primary ? " is-primary" : ""}`}
+      onMouseDown={preventFocusLoss}
+      {...props}
+    >
+      {Icon && <Icon size={13} aria-hidden="true" />}
+      {children}
+      {keyLabel && <Key>{keyLabel}</Key>}
+    </button>
+  );
+}
+
+function useElapsedSeconds(running) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (!running) {
+      return undefined;
+    }
+    const started = Date.now();
+    setSeconds(0);
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  return seconds;
+}
+
+export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
+  const { box } = ai;
+  const boxRef = useRef(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const style = useBoxPosition(editor, box.anchorId, boxRef);
+  const running = box.phase === "running";
+  const seconds = useElapsedSeconds(running);
+  const command = commandById(box.commandId);
+
+  // The box takes the keys while it is open. Focus waits for its first placement: an element
+  // not yet shown cannot take it.
+  const placed = style !== null;
+  useEffect(() => {
+    if (placed) {
+      boxRef.current?.focus({ preventScroll: true });
+    }
+  }, [box.phase, placed]);
+
+  // The selection's formatting toolbar would sit over the box while it is open.
+  useEffect(() => {
+    document.documentElement.dataset.aiBoxOpen = "true";
+    return () => {
+      delete document.documentElement.dataset.aiBoxOpen;
+    };
+  }, []);
+
+  // A click elsewhere closes the menu; an answer stays until Insert or Discard, so a stray click
+  // does not throw it away.
+  const isMenu = box.phase === "menu";
+  useEffect(() => {
+    if (!isMenu) {
+      return undefined;
+    }
+    const handlePointerDown = (event) => {
+      if (!boxRef.current?.contains(event.target)) {
+        ai.close({ focus: false });
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [ai, isMenu]);
+
+  const onKeyDown = (event) => {
+    const mod = event.metaKey || event.ctrlKey;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      ai.close();
+      return;
+    }
+    if (box.phase === "menu") {
+      const digit = Number.parseInt(event.key, 10);
+      if (digit >= 1 && digit <= COMMANDS.length) {
+        event.preventDefault();
+        ai.run(COMMANDS[digit - 1].id);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setActiveIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + COMMANDS.length) % COMMANDS.length);
+      } else if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        ai.run(COMMANDS[activeIndex].id);
+      }
+      return;
+    }
+    if (mod && event.key === "Enter") {
+      event.preventDefault();
+      ai.accept();
+    } else if (event.key === "Enter" && box.phase === "done" && !event.isComposing) {
+      event.preventDefault();
+      ai.accept();
+    }
+  };
+
+  const nothingFound = box.phase === "done" && box.commandId === "todos" && isEmptyTodoAnswer(box.answer);
+  const canInsert = box.phase === "done" && box.answer.trim() && !nothingFound;
+  const replaces = box.target?.placement === "replace" && box.commandId === "polish";
+
+  return createPortal(
+    <div
+      ref={boxRef}
+      className="ai-box"
+      data-phase={box.phase}
+      role="dialog"
+      aria-label={command ? `AI · ${command.label}` : "AI commands"}
+      tabIndex={-1}
+      style={style ?? { opacity: 0, pointerEvents: "none" }}
+      onKeyDown={onKeyDown}
+    >
+      <div className="ai-box-head">
+        <span className="ai-box-mark" data-running={running ? "true" : undefined} aria-hidden="true">
+          {command ? <command.Icon size={14} /> : <Sparkles size={14} />}
+        </span>
+        <span className="ai-box-title">{command ? command.result : "AI"}</span>
+        {box.target && <span className="ai-box-scope">{scopeLabel(box.target)}</span>}
+        {modelName && <span className="ai-box-model">{modelName}</span>}
+      </div>
+
+      {box.phase === "menu" && (
+        <div className="ai-box-menu" role="listbox" aria-label="AI commands">
+          {COMMANDS.map((entry, index) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="option"
+              aria-selected={index === activeIndex ? "true" : "false"}
+              className="ai-box-option"
+              onMouseDown={preventFocusLoss}
+              onMouseEnter={() => setActiveIndex(index)}
+              onClick={() => ai.run(entry.id)}
+            >
+              <span className="ai-box-option-icon" aria-hidden="true"><entry.Icon size={15} /></span>
+              <span className="ai-box-option-label">{entry.label}</span>
+              <span className="ai-box-option-scope">{scopeLabel(box.targets?.[entry.id])}</span>
+              <Key>{index + 1}</Key>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {(box.phase === "running" || box.phase === "done") && (
+        <div className="ai-box-body">
+          {running && !box.answer && (
+            <div className="ai-box-waiting" role="status">
+              <span className="ai-box-shimmer" aria-hidden="true" />
+              {`Writing… ${seconds}s`}
+            </div>
+          )}
+          {nothingFound && <div className="ai-box-empty" role="status">No to-dos in this text.</div>}
+          {!nothingFound && box.answer && (box.phase === "done" && box.commandId === "polish"
+            ? <PolishDiff before={box.target.text} after={box.answer} />
+            : <AnswerPreview text={box.answer} streaming={running} />)}
+          {box.phase === "done" && box.stopped && <div className="ai-box-note">Stopped. What came so far can still go in.</div>}
+        </div>
+      )}
+
+      {box.phase === "error" && (
+        <div className="ai-box-error" role="alert">{box.error?.message || "The AI could not answer."}</div>
+      )}
+
+      {box.phase !== "menu" && (
+        <div className="ai-box-actions">
+          {running && <BoxButton Icon={Square} onClick={ai.stop}>Stop</BoxButton>}
+          {box.phase === "done" && (
+            <BoxButton primary disabled={!canInsert} keyLabel={getShortcutLabel("Mod+Enter")} onClick={ai.accept}>
+              {replaces ? "Replace" : "Insert"}
+            </BoxButton>
+          )}
+          {(box.phase === "done" || box.phase === "error") && box.error?.code !== "ai_nothing" && (
+            <BoxButton Icon={RotateCcw} onClick={ai.retry}>Try again</BoxButton>
+          )}
+          {box.phase === "error" && SETTINGS_ERRORS.has(box.error?.code) && onOpenSettings && (
+            <BoxButton Icon={Settings2} onClick={onOpenSettings}>Settings › AI</BoxButton>
+          )}
+          <span className="ai-box-actions-spacer" />
+          <BoxButton keyLabel="Esc" onClick={() => ai.close()}>{box.phase === "done" ? "Discard" : "Close"}</BoxButton>
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}

@@ -45,6 +45,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS = {
   zoomOut: "Mod+-",
   resetZoom: "Mod+0",
   toggleAlwaysOnTop: "Mod+Shift+P",
+  aiCommands: "Mod+J",
 };
 
 export const KEYBOARD_SHORTCUT_COMMAND_IDS = Object.keys(DEFAULT_KEYBOARD_SHORTCUTS);

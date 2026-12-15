@@ -9,6 +9,8 @@ import { PREFERENCE_PAGES } from "../ui/preferencesWindow.jsx";
  */
 export function usePaletteCommands({
   activeThemeId,
+  aiEnabled,
+  runAiCommand,
   createFolderAndRename,
   duplicateSessionNote,
   exportNote,
@@ -62,6 +64,13 @@ export function usePaletteCommands({
     }
     add("move-to-trash", "Move note to Trash", () => requestDeleteSessionNote(note), { keywords: "delete remove close" });
     add("find-in-note", "Find in note", openFindInNote, { keywords: "search text", shortcut: "findInNote" });
+    // AI commands show only while Settings › AI has AI on (docs/ai.md).
+    if (aiEnabled) {
+      add("ai-summarize", "AI: Summarize", () => runAiCommand("summarize"), { keywords: "summary shorten tldr" });
+      add("ai-polish", "AI: Polish", () => runAiCommand("polish"), { keywords: "rewrite fix grammar spelling improve" });
+      add("ai-continue", "AI: Continue writing", () => runAiCommand("continue"), { keywords: "write more next autocomplete" });
+      add("ai-todos", "AI: Pull out to-dos", () => runAiCommand("todos"), { keywords: "tasks action items checklist todo" });
+    }
     add("version-history", "Version history", () => void openVersionHistory(), { keywords: "versions restore undo snapshot" });
     add("export-pdf", "Export as PDF", () => void exportNote("pdf"), { keywords: "print save download" });
     add("export-markdown", "Export as Markdown", () => void exportNote("md"), { keywords: "md save download" });
@@ -105,6 +114,8 @@ export function usePaletteCommands({
   }, [
     activeThemeId,
     adjustAppZoom,
+    aiEnabled,
+    runAiCommand,
     createFolderAndRename,
     duplicateSessionNote,
     exportNote,

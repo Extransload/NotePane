@@ -170,20 +170,26 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
     chatgptCancel: () => ipcRenderer.invoke("ai:chatgpt-cancel"),
     chatgptLogout: () => ipcRenderer.invoke("ai:chatgpt-logout"),
     // One answer: `onEvent` gets each { type: "text" | "answer" | "done", text } as it comes; the
-    // promise ends with { ok } or { ok: false, error }. `cancel(requestId)` stops it.
-    ask: async ({ requestId, system, user }, onEvent) => {
+    // promise ends with { ok } or { ok: false, error } once main says the answer ended, after
+    // every piece. `cancel(requestId)` stops it.
+    ask: ({ requestId, system, user }, onEvent) => new Promise((resolve, reject) => {
       const listener = (_event, message) => {
-        if (message?.requestId === requestId) {
+        if (message?.requestId !== requestId) {
+          return;
+        }
+        if (message.end) {
+          ipcRenderer.removeListener("ai:event", listener);
+          resolve(message.end);
+        } else {
           onEvent(message.event);
         }
       };
       ipcRenderer.on("ai:event", listener);
-      try {
-        return await ipcRenderer.invoke("ai:ask", { requestId, system, user });
-      } finally {
+      ipcRenderer.invoke("ai:ask", { requestId, system, user }).catch((error) => {
         ipcRenderer.removeListener("ai:event", listener);
-      }
-    },
+        reject(error);
+      });
+    }),
     cancel: (requestId) => ipcRenderer.invoke("ai:cancel", requestId),
     onStatus: (callback) => {
       const listener = (_event, status) => callback(status);

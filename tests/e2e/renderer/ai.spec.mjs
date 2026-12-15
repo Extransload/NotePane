@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { modifierShortcut } from "../support/renderer-helpers.mjs";
 
 // Settings › AI (src/ui/aiPreferences.jsx, docs/ai.md) against a fake `window.blocknoteSticky.ai`
 // that answers as the main process does: connections by family, a key checked before it is
@@ -6,19 +7,27 @@ import { expect, test } from "@playwright/test";
 // server found or not, and the model picker across every ready connection.
 
 // Runs in the page (addInitScript), so it can use nothing from this module.
-function installFakeBridge() {
+// `options.enabled` turns AI on with a Claude model picked.
+function installFakeBridge(options = {}) {
   const now = Date.now();
+  const props = { backgroundColor: "default", textColor: "default", textAlignment: "left" };
+  const block = (id, text, type = "paragraph", extra = {}) => ({
+    id,
+    type,
+    props: { ...props, ...extra },
+    content: text ? [{ type: "text", text, styles: {} }] : [],
+    children: [],
+  });
   const note = {
     id: "todo",
-    title: "TODO List",
+    title: "Launch plan",
     titleManuallyEdited: true,
-    blocksJSON: JSON.stringify([{
-      id: "p1",
-      type: "paragraph",
-      props: { backgroundColor: "default", textColor: "default", textAlignment: "left" },
-      content: [{ type: "text", text: "Write the API contract", styles: {} }],
-      children: [],
-    }]),
+    blocksJSON: JSON.stringify([
+      block("h1", "Launch plan", "heading", { level: 1, isToggleable: false }),
+      block("p1", "We meet Mina on Friday to book the venue."),
+      block("p2", "teh draft is redy"),
+      block("p3", ""),
+    ]),
     markdown: "",
     theme: {},
     seedDemoContent: false,
@@ -34,8 +43,8 @@ function installFakeBridge() {
   const calls = [];
   const statusListeners = new Set();
   const status = {
-    enabled: false,
-    model: null,
+    enabled: options.enabled === true,
+    model: options.enabled ? { provider: "anthropic", model: "claude-sonnet-5" } : null,
     families: [
       { id: "gpt", label: "GPT · OpenAI" },
       { id: "claude", label: "Claude · Anthropic" },
@@ -71,9 +80,12 @@ function installFakeBridge() {
     anthropic: [{ id: "claude-sonnet-5", name: "Claude Sonnet 5" }],
     ollama: [{ id: "llama3:8b", name: "llama3:8b" }],
   };
+  const cancelled = new Set();
   window.fakeAi = {
     calls,
     status,
+    // What the next answers say: { chunks, hold } streamed as text pieces, or { error }.
+    answers: [],
     set(path, patch) {
       Object.assign(status.providers[path], patch);
       broadcast();
@@ -150,6 +162,35 @@ function installFakeBridge() {
         return { ok: true };
       },
       chatgptLogout: async () => ({ ok: true }),
+      ask: async ({ requestId, system, user }, onEvent) => {
+        calls.push(["ask", { system, user }]);
+        const plan = window.fakeAi.answers.shift() ?? { chunks: ["OK"] };
+        if (plan.error) {
+          return { ok: false, error: plan.error };
+        }
+        for (const chunk of plan.chunks) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          if (cancelled.has(requestId)) {
+            return { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
+          }
+          onEvent({ type: "text", text: chunk });
+        }
+        if (plan.hold) {
+          await new Promise((resolve) => {
+            window.fakeAi.release = resolve;
+          });
+          if (cancelled.has(requestId)) {
+            return { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
+          }
+        }
+        onEvent({ type: "done" });
+        return { ok: true };
+      },
+      cancel: async (requestId) => {
+        calls.push(["cancel"]);
+        cancelled.add(requestId);
+        window.fakeAi.release?.();
+      },
     },
   };
 }
@@ -254,4 +295,172 @@ test("a local server shows as running once it answers, with its models in the pi
   const picker = settings(page).getByRole("combobox", { name: "Model" });
   await picker.click();
   await expect(page.getByRole("listbox", { name: "Models" }).getByRole("group", { name: "Local · Ollama" })).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// The AI box in a note (src/ui/AiCommandBox.jsx, docs/ai.md "Commands").
+
+const box = (page) => page.getByRole("dialog", { name: /^AI/ });
+const blockText = (page, id) => page.locator(`.bn-block-outer[data-id="${id}"] .bn-inline-content`).first();
+const contentTypes = (page) => page.locator(".bn-editor .bn-block-content").evaluateAll(
+  (elements) => elements.map((element) => `${element.dataset.contentType}:${element.textContent}`),
+);
+const answers = (page, plans) => page.evaluate((value) => {
+  window.fakeAi.answers.push(...value);
+}, plans);
+const asks = async (page) => (await calls(page)).filter(([name]) => name === "ask").map(([, prompt]) => prompt);
+
+async function openNote(page, options = {}) {
+  await page.addInitScript(installFakeBridge, options);
+  await page.goto("/");
+  await expect(blockText(page, "p1")).toHaveText("We meet Mina on Friday to book the venue.");
+}
+
+async function putCaretAtEnd(page, id) {
+  await blockText(page, id).click();
+  await page.keyboard.press("End");
+}
+
+test("Mod+J does nothing while AI is off, and the palette has no AI commands", async ({ page }) => {
+  await openNote(page);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await page.waitForTimeout(200);
+  await expect(box(page)).toHaveCount(0);
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type(">AI:");
+  await expect(page.getByRole("option", { name: /AI: Summarize/ })).toHaveCount(0);
+});
+
+test("Summarize streams into the box and goes in under the title only on Insert, in one undo step", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["- Meet Mina", " on Friday\n- Book", " the venue"] }]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(box(page).getByRole("option")).toHaveText([/Summarize.*Whole note/, /Polish.*This line/, /Continue writing.*From the cursor/, /Pull out to-dos.*Whole note/]);
+  await page.keyboard.press("1");
+  await expect(box(page)).toContainText("Meet Mina on Friday");
+  await expect(box(page)).toContainText("Book the venue");
+  await expect(box(page).getByRole("button", { name: /Insert/ })).toBeEnabled();
+  // Nothing is in the note yet.
+  expect(await contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:teh draft is redy",
+    "paragraph:",
+  ]);
+  const [prompt] = await asks(page);
+  expect(prompt.user).toContain("Launch plan");
+  expect(prompt.user).toContain("We meet Mina on Friday");
+  expect(prompt.system).toContain("bullet points");
+
+  await page.keyboard.press("Meta+Enter");
+  await expect(box(page)).toHaveCount(0);
+  expect(await contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "bulletListItem:Meet Mina on Friday",
+    "bulletListItem:Book the venue",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:teh draft is redy",
+    "paragraph:",
+  ]);
+  await expect(page.locator(".bn-block-outer.is-remote-reveal").first()).toBeVisible();
+
+  await page.keyboard.press(modifierShortcut("z"));
+  await expect.poll(() => contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:teh draft is redy",
+    "paragraph:",
+  ]);
+});
+
+test("Polish rewrites words picked inside a line, showing what changes before Replace", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["ready"] }]);
+  await blockText(page, "p2").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Alt+ArrowLeft");
+  // ProseMirror takes the page's selection in a moment after the keys make it; a person never
+  // presses the next key that fast.
+  await expect.poll(() => page.evaluate(() => {
+    const { state } = document.querySelector(".ProseMirror").editor;
+    return state.doc.textBetween(state.selection.from, state.selection.to);
+  })).toBe("redy");
+  await page.keyboard.press("Meta+j");
+  await expect(box(page).getByRole("option", { name: /Polish/ })).toContainText("Selection");
+  await page.keyboard.press("2");
+  // The original above, the new text below with what came in marked ("re[a]dy").
+  await expect(box(page).locator(".ai-box-diff-side.is-before")).toHaveText("redy");
+  await expect(box(page).locator(".ai-box-diff-side.is-after")).toHaveText("ready");
+  await expect(box(page).locator("ins")).toHaveText("a");
+  const [prompt] = await asks(page);
+  expect(prompt.user).toBe("Polish this:\n\nredy");
+  expect(prompt.system).toContain("single line");
+  await box(page).getByRole("button", { name: /Replace/ }).click();
+  await expect(blockText(page, "p2")).toHaveText("teh draft is ready");
+});
+
+test("Esc discards an answer and leaves the note as it was; Stop keeps what came so far", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["The venue holds 80 people."] }, { chunks: ["Mina confirms", " by Thursday"], hold: true }]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await page.keyboard.press("3");
+  await expect(box(page)).toContainText("The venue holds 80 people.");
+  await page.keyboard.press("Escape");
+  await expect(box(page)).toHaveCount(0);
+  expect((await contentTypes(page)).length).toBe(4);
+
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await page.keyboard.press("3");
+  await expect(box(page)).toContainText("Mina confirms by Thursday");
+  await box(page).getByRole("button", { name: "Stop" }).click();
+  await expect(box(page)).toContainText("Stopped. What came so far can still go in.");
+  await box(page).getByRole("button", { name: /Insert/ }).click();
+  expect(await contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:Mina confirms by Thursday",
+    "paragraph:teh draft is redy",
+    "paragraph:",
+  ]);
+});
+
+test("Pull out to-dos from the palette goes in as a checklist; none found inserts nothing", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["- [ ] Book the venue\n", "- [ ] Meet Mina on Friday"] }, { chunks: ["NONE"] }]);
+  await putCaretAtEnd(page, "p2");
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("to-dos");
+  await page.getByRole("option", { name: /AI: Pull out to-dos/ }).click();
+  await expect(box(page)).toContainText("Meet Mina on Friday");
+  await box(page).getByRole("button", { name: /Insert/ }).click();
+  expect(await contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:teh draft is redy",
+    "checkListItem:Book the venue",
+    "checkListItem:Meet Mina on Friday",
+    "paragraph:",
+  ]);
+
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await page.keyboard.press("4");
+  await expect(box(page)).toContainText("No to-dos in this text.");
+  await expect(box(page).getByRole("button", { name: /Insert/ })).toBeDisabled();
+});
+
+test("a refused request says why and offers Settings › AI when that is where it is fixed", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ error: { code: "ai_no_key", message: "No Claude API key is saved. Add one in Settings › AI." } }]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await page.keyboard.press("1");
+  await expect(box(page).getByRole("alert")).toHaveText("No Claude API key is saved. Add one in Settings › AI.");
+  await box(page).getByRole("button", { name: "Settings › AI" }).click();
+  await expect(box(page)).toHaveCount(0);
+  await expect(settings(page).getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
 });

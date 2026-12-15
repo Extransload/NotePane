@@ -2546,23 +2546,28 @@ function installIpcHandlers() {
     runAiAction(() => aiService.chatgptLogin({ anotherAccount: options?.anotherAccount === true })));
   ipcMain.handle("ai:chatgpt-cancel", () => runAiAction(() => aiService.chatgptCancelLogin()));
   ipcMain.handle("ai:chatgpt-logout", () => runAiAction(() => aiService.chatgptLogout()));
+  // The pieces and the end travel on the one `ai:event` channel, in order: an invoke's reply is
+  // not ordered after messages sent before it, so the end can't ride on the reply.
   ipcMain.handle("ai:ask", async (event, payload) => {
     const requestId = String(payload?.requestId ?? "");
     const controller = new AbortController();
     aiRequests.set(requestId, controller);
+    const send = (message) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send("ai:event", { requestId, ...message });
+      }
+    };
     try {
       for await (const item of aiService.ask({
         system: String(payload?.system ?? ""),
         user: String(payload?.user ?? ""),
         signal: controller.signal,
       })) {
-        if (!event.sender.isDestroyed()) {
-          event.sender.send("ai:event", { requestId, event: item });
-        }
+        send({ event: item });
       }
-      return { ok: true };
+      send({ end: { ok: true } });
     } catch (error) {
-      return { ok: false, error: serializeAiError(error) };
+      send({ end: { ok: false, error: serializeAiError(error) } });
     } finally {
       aiRequests.delete(requestId);
     }

@@ -210,6 +210,7 @@ const DEFAULT_KEYBOARD_SHORTCUTS = Object.freeze({
   zoomOut: "Mod+-",
   resetZoom: "Mod+0",
   toggleAlwaysOnTop: "Mod+Shift+P",
+  aiCommands: "Mod+J",
 });
 // The editor font-size shortcuts became the app zoom shortcuts. A stored binding and its on/off
 // choice move to the new command.

@@ -3696,3 +3696,54 @@ test("Settings › AI finds a local server and streams its answer to the page", 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// The AI box in the real app (docs/ai.md, Commands): Mod+J, Summarize, the answer streamed from a
+// stand-in local server, and Insert putting it under the note's title.
+test("Mod+J summarizes the note with the picked model and inserts it on Insert", async () => {
+  const http = await import("node:http");
+  const server = http.createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (request.url === "/v1/models") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "qwen3-8b" }] }));
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      for (const piece of ["- Book", " the venue\n", "- Call Mina"]) {
+        response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+      }
+      response.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const app = await launchApp(createTemporaryDirectory("notepane-ai-box-"), null);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator(".bn-editor")).toBeVisible();
+    await page.evaluate((url) => window.blocknoteSticky.ai.configure({
+      enabled: true,
+      model: { provider: "lmstudio", model: "qwen3-8b" },
+      urls: { lmstudio: url },
+    }), `http://127.0.0.1:${server.address().port}/v1`);
+    const firstBlock = page.locator(".bn-editor .bn-block-content").first();
+    await firstBlock.click();
+    await page.keyboard.press(modifierShortcut("a"));
+    await page.keyboard.type("Plan the launch. Book the venue and call Mina.");
+    const box = page.getByRole("dialog", { name: /^AI/ });
+    await expect(async () => {
+      if (await box.count() === 0) {
+        await page.keyboard.press(modifierShortcut("j"));
+      }
+      await expect(box).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await page.keyboard.press("1");
+    await expect(box).toContainText("Call Mina");
+    await box.getByRole("button", { name: /Insert/ }).click();
+    await expect(box).toHaveCount(0);
+    await expect(page.locator(".bn-editor .bn-block-content[data-content-type='bulletListItem']")).toHaveText(["Book the venue", "Call Mina"]);
+  } finally {
+    await app.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
