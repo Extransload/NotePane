@@ -21,6 +21,8 @@
 // ProseMirror owns, and every measurement waits for one animation frame, so a burst of events
 // costs one read and one write.
 
+import { MOTION_START_EVENT } from "./editorMotion.js";
+
 // The caret is 2px wide (src/styles/caret.css); this centres it on the native caret's line.
 const CARET_HALF_WIDTH = 1;
 const IDLE_BEFORE_BLINK_MS = 500;
@@ -269,8 +271,10 @@ export function installSmoothCaret(editor, surface) {
   }
 
   // Blocks move after the transaction that moved them: BlockNote slides a block's margin as it
-  // nests or unnests, and a new block rises in (src/editor/editorMotion.js). A caret measured
-  // once would stay where the text was, before the indent or beside the old one. While anything
+  // nests or unnests, a new block rises in, and a block that changes type (`- `, Backspace back to
+  // text, an undo) slides its text to its new place (src/editor/editorMotion.js, whose Web
+  // Animations announce themselves with MOTION_START_EVENT). A caret measured once would stay
+  // where the text was, before the indent or beside the old one. While anything
   // in the note moves, the caret is measured every frame and sits on the text, then measured
   // once more when it has settled. A looping animation does not count, and the follow gives up
   // after a second.
@@ -295,7 +299,7 @@ export function installSmoothCaret(editor, surface) {
       followFrame = view.requestAnimationFrame(follow);
     }
   };
-  const motionEvents = ["transitionrun", "animationstart", "transitionend", "animationend"];
+  const motionEvents = ["transitionrun", "animationstart", "transitionend", "animationend", MOTION_START_EVENT];
   for (const type of motionEvents) {
     content?.addEventListener(type, startFollowing);
   }

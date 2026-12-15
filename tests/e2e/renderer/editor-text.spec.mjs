@@ -2600,6 +2600,48 @@ test("snaps the smooth caret without a glide when reduced motion is requested", 
   expect((await readSmoothCaret(page)).transitionDuration).toBe("0s");
 });
 
+// How far the drawn caret is from where ProseMirror puts the selection head. An empty block has no
+// text for the native caret's rect, so the head's own coordinates are the reference.
+async function readSmoothCaretOffsetFromHead(page) {
+  return await page.evaluate(() => {
+    const caret = document.querySelector(".sticky-editor-surface .smooth-caret");
+    const view = document.querySelector(".sticky-editor-surface .ProseMirror").editor.view;
+    if (!caret || caret.hidden) {
+      return null;
+    }
+    const head = view.coordsAtPos(view.state.selection.head, 1);
+    const drawn = caret.getBoundingClientRect();
+    return Math.max(Math.abs(drawn.left + drawn.width / 2 - head.left), Math.abs(drawn.top - head.top));
+  });
+}
+
+// `- ` turns the line into a bullet and its text slides right to its new place (a Web Animation,
+// src/editor/editorMotion.js); Backspace slides it back. The caret follows the text both ways
+// instead of staying where the text was when the transaction drew.
+test("keeps the smooth caret on the text as a line turns into a bullet and back", async ({ page }) => {
+  await clickLastEmptyParagraph(page);
+  await page.keyboard.type("-");
+  await page.keyboard.type(" ");
+  await expect(page.locator(".bn-block-content[data-content-type='bulletListItem']").last()).toBeVisible();
+  await waitForEditorMotionToSettle(page);
+  await expect.poll(() => readSmoothCaretOffsetFromHead(page)).toBeLessThanOrEqual(2);
+
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(".bn-block-content[data-content-type='bulletListItem']")).toHaveCount(0);
+  await waitForEditorMotionToSettle(page);
+  await expect.poll(() => readSmoothCaretOffsetFromHead(page)).toBeLessThanOrEqual(2);
+});
+
+// The text holds at its old place until BlockNote draws the new type, then slides; both are Web
+// Animations on the editor content, done once none is running.
+async function waitForEditorMotionToSettle(page) {
+  await page.waitForFunction(() => {
+    const content = document.querySelector(".sticky-editor-surface .ProseMirror");
+    const transformed = [...content.querySelectorAll(".bn-inline-content")].some((text) => text.getAnimations().length);
+    return !transformed;
+  });
+}
+
 // Where a line wraps, one caret position is both the end of a line and the start of the next. The
 // browser draws the caret at the end of the line after Cmd+Right, and an Up or Down arrow keeps it
 // on the line its column reaches; the drawn caret is where the native one would be.

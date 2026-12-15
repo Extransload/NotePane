@@ -11,6 +11,18 @@ import { AttrStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 // into the DOM ProseMirror owns, so its DOM observer never sees a mutation. Nothing animates under
 // prefers-reduced-motion, while printing, or while a note is exported (body.is-exporting).
 
+// Web Animations fire no animationstart or transitionrun, so every animation here starts through
+// startMotion, which announces it with MOTION_START_EVENT from the animated element. The smooth
+// caret (src/editor/smoothCaret.js) follows the text while it moves. An event writes nothing into
+// the DOM.
+export const MOTION_START_EVENT = "notepane-motion-start";
+
+function startMotion(element, keyframes, options) {
+  const animation = element.animate(keyframes, options);
+  element.dispatchEvent(new Event(MOTION_START_EVENT, { bubbles: true }));
+  return animation;
+}
+
 const TOGGLE_ANIMATION_ID = "notepane-toggle";
 
 export function isEditorMotionAllowed(element) {
@@ -59,7 +71,7 @@ function animateToggleChildren(group, open, timing = motionTiming(group, "--note
     return;
   }
 
-  const animation = group.animate([SHOWN_CHILDREN, SHOWN_CHILDREN], {
+  const animation = startMotion(group, [SHOWN_CHILDREN, SHOWN_CHILDREN], {
     id: TOGGLE_ANIMATION_ID,
     ...timing,
   });
@@ -307,7 +319,7 @@ function settleMovedBlocks(view, positionsBefore) {
       continue;
     }
     moving.push(block);
-    block.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], {
+    startMotion(block, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], {
       id: BLOCK_MOVE_ANIMATION_ID,
       ...timing,
     });
@@ -363,7 +375,7 @@ function checkBoxOf(view, blockId) {
 }
 
 function popCheckBox(box) {
-  box.animate([{ scale: 1 }, { scale: 1.15 }, { scale: 1 }], {
+  startMotion(box, [{ scale: 1 }, { scale: 1.15 }, { scale: 1 }], {
     id: CHECK_POP_ANIMATION_ID,
     ...motionTiming(box, "--notepane-motion-check-duration"),
   });
@@ -528,7 +540,7 @@ function morphStarts(view, sources) {
 // While BlockNote still draws a changed block at its old size, its text stays where it was.
 function holdChangedBlocks(view, sources) {
   for (const { text, start } of morphStarts(view, sources)) {
-    text.animate([start, start], { id: BLOCK_MORPH_HOLD_ID, duration: Infinity });
+    startMotion(text, [start, start], { id: BLOCK_MORPH_HOLD_ID, duration: Infinity });
   }
 }
 
@@ -549,7 +561,7 @@ function morphChangedBlocks(view, sources, positionsBefore) {
   settleMovedBlocks(view, positionsBefore);
   const timing = motionTiming(view.dom, "--notepane-motion-block-move-duration");
   for (const { text, start } of starts) {
-    text.animate([start, { transformOrigin: "0 0", transform: "none" }], {
+    startMotion(text, [start, { transformOrigin: "0 0", transform: "none" }], {
       id: BLOCK_MORPH_ANIMATION_ID,
       ...timing,
     });
