@@ -21,6 +21,11 @@ const {
 } = require("../../electron/sync/googleAuth.cjs");
 const { isSyncAvailable, GOOGLE_CLIENT_ID, TEST_FAKE_DRIVE_DIRECTORY } = require("../../electron/sync/config.cjs");
 
+// The plain secrets file. Windows' encrypted form has tests of its own below; the rest name the
+// format, so they run the same on every system (the default follows process.platform, and
+// Windows needs Electron's safeStorage).
+const PLAIN_SECRETS = { platform: "darwin" };
+
 const temporaryDirectories = [];
 
 function createTemporaryDirectory() {
@@ -147,10 +152,11 @@ function browser(google, { forgedFirst = false, deny = false } = {}) {
 }
 
 async function withAuth(run, options = {}) {
-  const google = await startFakeGoogle();
   const directory = createTemporaryDirectory();
   const secretsPath = path.join(directory, "local", "secrets.json");
-  const secrets = createSecretsStore({ filePath: secretsPath });
+  const secrets = createSecretsStore({ filePath: secretsPath, ...PLAIN_SECRETS });
+  // Started last, so nothing between here and the try can leave its server open.
+  const google = await startFakeGoogle();
   const tab = browser(google, options.browser);
   let now = 1_000_000;
   const auth = createGoogleAuth({
@@ -351,14 +357,14 @@ test("an unreadable secrets file is moved aside and the secrets start empty", ()
   const directory = createTemporaryDirectory();
   const filePath = path.join(directory, "secrets.json");
   fs.writeFileSync(filePath, "{ not json");
-  const { result, logged } = quietly(() => createSecretsStore({ filePath }).read());
+  const { result, logged } = quietly(() => createSecretsStore({ filePath, ...PLAIN_SECRETS }).read());
   assert.deepEqual(result, {});
   assert.equal(logged.length, 1);
   const files = fs.readdirSync(directory);
   assert.equal(files.length, 1);
   assert.match(files[0], /^secrets\.unreadable-.+\.json$/);
   assert.equal(fs.readFileSync(path.join(directory, files[0]), "utf8"), "{ not json");
-  assert.deepEqual(createSecretsStore({ filePath }).read(), {}, "the next start finds no file");
+  assert.deepEqual(createSecretsStore({ filePath, ...PLAIN_SECRETS }).read(), {}, "the next start finds no file");
 });
 
 test("secrets safeStorage cannot decrypt (userData moved to another PC) are moved aside", () => {
