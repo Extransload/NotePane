@@ -1,0 +1,207 @@
+// Settings › AI's service (electron/ai/aiService.cjs, docs/ai.md): off until turned on, keys
+// checked before they are saved and kept apart from ai.json, the model picked on one connection,
+// and an answer from whichever kind of connection that is.
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createAiService } = require("../../electron/ai/aiService.cjs");
+
+const directories = [];
+
+test.after(() => {
+  while (directories.length > 0) {
+    fs.rmSync(directories.pop(), { recursive: true, force: true });
+  }
+});
+
+function memorySecrets() {
+  let stored = {};
+  return {
+    read: () => ({ ...stored }),
+    update(patch) {
+      const next = { ...stored };
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === null || value === undefined) {
+          delete next[key];
+        } else {
+          next[key] = value;
+        }
+      }
+      stored = next;
+      return next;
+    },
+  };
+}
+
+function fakeChatgpt() {
+  const listeners = new Set();
+  return {
+    signedIn: false,
+    status() {
+      return { signedIn: this.signedIn, account: this.signedIn ? { email: "a@b.c", plan: "plus", workspace: null } : null, loginPending: false, lastError: null };
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    emit() {
+      for (const listener of listeners) {
+        listener(this.status());
+      }
+    },
+    async accessToken() {
+      return "chatgpt-token";
+    },
+    apiBase: () => "https://chatgpt.example/v1",
+    models: async () => [{ id: "gpt-5.6", name: "GPT-5.6" }],
+    async logout() {
+      this.signedIn = false;
+    },
+  };
+}
+
+function fakeCodex() {
+  return {
+    installCommand: "npm i -g @openai/codex",
+    signInCommand: "codex login",
+    status: async () => ({ installed: true, signedIn: true, path: "/bin/codex" }),
+    models: async () => [{ id: "gpt-5.6-codex", name: "GPT-5.6 Codex" }],
+    async* run({ model, system, user }) {
+      yield { type: "answer", text: `${model}|${system}|${user}` };
+      yield { type: "done" };
+    },
+    usage: async () => ({ account: { email: "a@b.c", plan: "pro", workspace: null }, windows: [], credits: null, asOf: 1 }),
+  };
+}
+
+function sse(...payloads) {
+  return new Response(payloads.map((payload) => `data: ${JSON.stringify(payload)}\n\n`).join(""), { status: 200 });
+}
+
+function setup({ fetch = async () => { throw new Error("no network in this test"); } } = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "notepane-ai-"));
+  directories.push(directory);
+  const secrets = memorySecrets();
+  const chatgpt = fakeChatgpt();
+  const codex = fakeCodex();
+  const make = () => createAiService({
+    directory,
+    secrets,
+    fetch,
+    chatgpt,
+    codex,
+    headerWindows: () => [{ kind: "five_hour", minutes: 300, usedPercent: 12, resetsAt: null }],
+    now: () => 1_800_000_000_000,
+  });
+  return { directory, secrets, chatgpt, codex, service: make(), make };
+}
+
+async function collect(iterable) {
+  const events = [];
+  for await (const event of iterable) {
+    events.push(event);
+  }
+  return events;
+}
+
+test("AI starts off, and asking while off or without a model is refused before anything is sent", async () => {
+  let sent = 0;
+  const { service } = setup({ fetch: async () => { sent += 1; return sse(); } });
+  const status = await service.getStatus();
+  assert.equal(status.enabled, false);
+  assert.equal(status.model, null);
+  assert.deepEqual(status.connections.map((connection) => connection.id), ["chatgpt", "codex", "anthropic", "gemini", "ollama", "lmstudio"]);
+  await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_off" });
+  await service.configure({ enabled: true });
+  await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_no_model" });
+  assert.equal(sent, 0);
+});
+
+test("a key is saved only once the provider accepts it, and never lands in ai.json", async () => {
+  let accept = false;
+  const fetch = async (url, init) => {
+    assert.equal(url, "https://api.anthropic.com/v1/models?limit=1000");
+    return accept
+      ? new Response(JSON.stringify({ data: [{ id: "claude-sonnet-5", display_name: "Claude Sonnet 5" }] }), { status: 200 })
+      : new Response(JSON.stringify({ error: { message: `bad key ${init.headers["x-api-key"]}` } }), { status: 401 });
+  };
+  const { service, secrets, directory } = setup({ fetch });
+  await assert.rejects(service.setKey("anthropic", " sk-wrong "), { code: "ai_provider_error", message: "AI provider error (401): bad key sk-wrong" });
+  assert.equal(secrets.read()["key:anthropic"], undefined);
+
+  accept = true;
+  const status = await service.setKey("anthropic", "sk-right");
+  assert.equal(status.providers.anthropic.hasKey, true);
+  assert.equal(secrets.read()["key:anthropic"], "sk-right");
+  await service.configure({ enabled: true });
+  assert.equal(fs.readFileSync(path.join(directory, "ai.json"), "utf8").includes("sk-right"), false);
+  assert.deepEqual(await service.models("anthropic"), [{ id: "claude-sonnet-5", name: "Claude Sonnet 5" }]);
+
+  await service.setKey("anthropic", null);
+  assert.equal((await service.getStatus()).providers.anthropic.hasKey, false);
+});
+
+test("the picked model and a local server's address outlast a restart; an unknown connection is dropped", async () => {
+  const { service, make, directory } = setup();
+  await service.configure({ enabled: true, model: { provider: "ollama", model: "llama3" }, urls: { ollama: "http://127.0.0.1:9000/v1/" } });
+  const reopened = await make().getStatus();
+  assert.equal(reopened.enabled, true);
+  assert.deepEqual(reopened.model, { provider: "ollama", model: "llama3" });
+  assert.equal(reopened.providers.ollama.url, "http://127.0.0.1:9000/v1");
+  assert.equal(reopened.providers.lmstudio.url, "http://localhost:1234/v1");
+
+  fs.writeFileSync(path.join(directory, "ai.json"), JSON.stringify({ enabled: true, model: { provider: "someday", model: "x" } }));
+  assert.equal((await make().getStatus()).model, null);
+  await make().configure({ urls: { ollama: "" } });
+  assert.equal((await make().getStatus()).providers.ollama.url, "http://localhost:11434/v1");
+});
+
+test("an answer comes from whichever connection the model is on", async () => {
+  const requests = [];
+  const fetch = async (url, init) => {
+    requests.push({ url, headers: init.headers });
+    if (url.endsWith("/responses")) {
+      return sse({ type: "response.output_text.delta", delta: "plan answer" }, { type: "response.completed" });
+    }
+    return sse({ choices: [{ delta: { content: "local answer" } }] });
+  };
+  const { service, make } = setup({ fetch });
+  await service.configure({ enabled: true, model: { provider: "codex", model: "gpt-5.6-codex" } });
+  assert.deepEqual(await collect(service.ask({ system: "sys", user: "note" })), [
+    { type: "answer", text: "gpt-5.6-codex|sys|note" },
+    { type: "done" },
+  ]);
+
+  await service.configure({ model: { provider: "lmstudio", model: "qwen" } });
+  const local = await collect(service.ask({ system: "sys", user: "note" }));
+  assert.deepEqual(local, [{ type: "text", text: "local answer" }, { type: "done" }]);
+  assert.equal(requests[0].url, "http://localhost:1234/v1/chat/completions");
+  assert.equal(requests[0].headers.authorization, undefined);
+
+  // The plan's usage windows ride on its answers and are kept for the Usage section.
+  await service.configure({ model: { provider: "chatgpt", model: "gpt-5.6" } });
+  const plan = await collect(service.ask({ system: "sys", user: "note" }));
+  assert.deepEqual(plan, [{ type: "text", text: "plan answer" }, { type: "done" }]);
+  assert.equal(requests[1].headers.authorization, "Bearer chatgpt-token");
+  const usage = await make().usage("chatgpt");
+  assert.deepEqual(usage.windows, [{ kind: "five_hour", minutes: 300, usedPercent: 12, resetsAt: null }]);
+  assert.equal(usage.asOf, 1_800_000_000);
+
+  await service.configure({ model: { provider: "gemini", model: "gemini-3-flash" } });
+  await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_no_key" });
+});
+
+test("a ChatGPT sign-in finishing in the browser reaches every listener as a new status", async () => {
+  const { service, chatgpt } = setup();
+  const heard = [];
+  service.onStatus((status) => heard.push(status.providers.chatgpt.ready));
+  chatgpt.signedIn = true;
+  chatgpt.emit();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(heard, [true]);
+  await service.chatgptLogout();
+  assert.deepEqual(heard, [true, false]);
+});

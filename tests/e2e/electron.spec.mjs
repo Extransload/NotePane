@@ -3618,3 +3618,81 @@ test("a note open on the second instance takes in an edit from the first without
     await first.close();
   }
 });
+
+// Connect your own AI (docs/ai.md) through the real main process: off at first, a local server
+// (a stand-in for LM Studio on a loopback port) found at the address typed in Settings › AI, and
+// one answer streamed back to the page piece by piece, with nothing secret written to ai.json.
+test("Settings › AI finds a local server and streams its answer to the page", async () => {
+  const http = await import("node:http");
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      requests.push({ url: request.url, body: body ? JSON.parse(body) : null });
+      if (request.url === "/v1/models") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "qwen3-8b" }] }));
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      for (const piece of ["세 줄", " 요약"]) {
+        response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+      }
+      response.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `http://127.0.0.1:${server.address().port}/v1`;
+  const userDataDirectory = createTemporaryDirectory("notepane-ai-");
+  const app = await launchApp(userDataDirectory, null);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator(".bn-editor")).toBeVisible();
+    const initial = await page.evaluate(() => window.blocknoteSticky.ai.getStatus());
+    expect(initial.value.enabled).toBe(false);
+    const refused = await page.evaluate(() => window.blocknoteSticky.ai.ask({ requestId: "r0", system: "s", user: "u" }, () => {}));
+    expect(refused).toEqual({ ok: false, error: expect.objectContaining({ code: "ai_off" }) });
+
+    const preferences = await openSettings(page);
+    await preferences.getByRole("tab", { name: "AI" }).click();
+    const lmStudio = preferences.locator('[data-setting-id="ai-lmstudio"]');
+    const field = lmStudio.getByLabel("LM Studio address");
+    await field.fill(address);
+    await field.press("Enter");
+    await expect(lmStudio).toContainText("Running · 1 model");
+    await preferences.getByRole("switch", { name: "Use AI" }).click();
+    const picker = preferences.getByRole("combobox", { name: "Model" });
+    await picker.click();
+    await page.getByRole("listbox", { name: "Models" }).getByRole("option", { name: "qwen3-8b" }).click();
+    await expect(picker).toHaveValue("qwen3-8b · LM Studio");
+
+    const answer = await page.evaluate(async () => {
+      const events = [];
+      const result = await window.blocknoteSticky.ai.ask(
+        { requestId: "r1", system: "Summarize.", user: "A long note" },
+        (event) => events.push(event),
+      );
+      return { result, events };
+    });
+    expect(answer.result).toEqual({ ok: true });
+    expect(answer.events).toEqual([
+      { type: "text", text: "세 줄" },
+      { type: "text", text: " 요약" },
+      { type: "done" },
+    ]);
+    const chat = requests.find((entry) => entry.url === "/v1/chat/completions");
+    expect(chat.body.model).toBe("qwen3-8b");
+    expect(chat.body.messages).toEqual([
+      { role: "system", content: "Summarize." },
+      { role: "user", content: "A long note" },
+    ]);
+    const stored = JSON.parse(fs.readFileSync(path.join(userDataDirectory, "local", "ai.json"), "utf8"));
+    expect(stored).toMatchObject({ enabled: true, model: { provider: "lmstudio", model: "qwen3-8b" }, urls: { lmstudio: address } });
+  } finally {
+    await app.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

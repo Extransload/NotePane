@@ -158,4 +158,37 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
       return () => ipcRenderer.removeListener("sync:status", listener);
     },
   },
+  // Connect your own AI (electron/ai/aiService.cjs). Every call answers { ok, value } or
+  // { ok: false, error: { code, message, details } }; `onStatus` hears the `ai:status` broadcast.
+  ai: {
+    getStatus: (options) => ipcRenderer.invoke("ai:get-status", options),
+    configure: (patch) => ipcRenderer.invoke("ai:configure", patch),
+    setKey: (provider, key) => ipcRenderer.invoke("ai:set-key", { provider, key }),
+    models: (provider) => ipcRenderer.invoke("ai:models", provider),
+    usage: (provider, options) => ipcRenderer.invoke("ai:usage", { provider, ...options }),
+    chatgptLogin: (options) => ipcRenderer.invoke("ai:chatgpt-login", options),
+    chatgptCancel: () => ipcRenderer.invoke("ai:chatgpt-cancel"),
+    chatgptLogout: () => ipcRenderer.invoke("ai:chatgpt-logout"),
+    // One answer: `onEvent` gets each { type: "text" | "answer" | "done", text } as it comes; the
+    // promise ends with { ok } or { ok: false, error }. `cancel(requestId)` stops it.
+    ask: async ({ requestId, system, user }, onEvent) => {
+      const listener = (_event, message) => {
+        if (message?.requestId === requestId) {
+          onEvent(message.event);
+        }
+      };
+      ipcRenderer.on("ai:event", listener);
+      try {
+        return await ipcRenderer.invoke("ai:ask", { requestId, system, user });
+      } finally {
+        ipcRenderer.removeListener("ai:event", listener);
+      }
+    },
+    cancel: (requestId) => ipcRenderer.invoke("ai:cancel", requestId),
+    onStatus: (callback) => {
+      const listener = (_event, status) => callback(status);
+      ipcRenderer.on("ai:status", listener);
+      return () => ipcRenderer.removeListener("ai:status", listener);
+    },
+  },
 });

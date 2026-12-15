@@ -1,0 +1,285 @@
+// "Connect your own AI" (docs/ai.md): the settings Settings › AI shows and changes, and one
+// answer from the model picked there. Off until the user turns it on; while off nothing is sent
+// anywhere. Ported from TablePeek's AiSettings (crates/tablepeek-server/src/ai.rs).
+//
+// local/ai.json holds what is not secret: on/off, the model picked (a model on one connection),
+// and a local server's address when it is not the default. API keys and the ChatGPT sign-in live
+// in their own secrets file, local/ai-secrets.json (0600; Electron safeStorage on Windows),
+// apart from sync's secrets.json, which a sync disconnect clears.
+//
+// The connections themselves: providers.cjs (API keys and local servers over HTTP),
+// chatgpt.cjs (Sign in with ChatGPT), codexCli.cjs (the Codex CLI on this computer).
+
+const fs = require("fs");
+const path = require("path");
+const { writeFileAtomic } = require("../atomicWrite.cjs");
+const { AiError } = require("./errors.cjs");
+const {
+  AI_FAMILIES,
+  AI_PROVIDERS,
+  callFor,
+  listModels,
+  providerById,
+  streamAnswer,
+} = require("./providers.cjs");
+
+const CONFIG_FILE = "ai.json";
+
+function keySecret(provider) {
+  return `key:${provider}`;
+}
+
+function readConfig(filePath) {
+  try {
+    const value = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return normalizeConfig(value);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.error("[NotePane] Could not read ai.json; AI starts off:", error);
+    }
+    return normalizeConfig({});
+  }
+}
+
+// ai.json as this version knows it: a model on a connection it does not offer (an older or newer
+// version's) is dropped, the rest still holds.
+function normalizeConfig(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const model = source.model
+    && providerById(source.model.provider)
+    && typeof source.model.model === "string"
+    && source.model.model.trim()
+    ? { provider: source.model.provider, model: source.model.model.trim() }
+    : null;
+  const urls = {};
+  for (const [provider, url] of Object.entries(source.urls ?? {})) {
+    if (providerById(provider)?.kind === "local" && typeof url === "string" && url.trim()) {
+      urls[provider] = url.trim().replace(/\/+$/, "");
+    }
+  }
+  const chatgptUsage = source.chatgptUsage && Array.isArray(source.chatgptUsage.windows)
+    ? { windows: source.chatgptUsage.windows, asOf: Number(source.chatgptUsage.asOf) || null }
+    : null;
+  return { enabled: source.enabled === true, model, urls, chatgptUsage };
+}
+
+function createAiService({
+  directory,
+  secrets,
+  fetch,
+  chatgpt,
+  codex,
+  headerWindows,
+  now = () => Date.now(),
+}) {
+  const configPath = path.join(directory, CONFIG_FILE);
+  let config = readConfig(configPath);
+  const listeners = new Set();
+
+  function persist() {
+    writeFileAtomic(configPath, JSON.stringify(config, null, 2));
+  }
+
+  function key(provider) {
+    const value = secrets.read()[keySecret(provider)];
+    return typeof value === "string" && value ? value : null;
+  }
+
+  function localUrl(provider) {
+    return config.urls[provider] || providerById(provider).baseUrl;
+  }
+
+  // What Settings › AI shows. Local servers are not probed here: whether one is running shows when
+  // its models are listed.
+  async function getStatus({ fresh = false } = {}) {
+    const codexStatus = await codex.status({ fresh });
+    const chatgptStatus = chatgpt.status();
+    const stored = secrets.read();
+    const providers = {};
+    for (const entry of AI_PROVIDERS) {
+      if (entry.kind === "signin") {
+        providers[entry.id] = { ready: chatgptStatus.signedIn, ...chatgptStatus };
+      } else if (entry.kind === "cli") {
+        providers[entry.id] = {
+          ready: codexStatus.installed && codexStatus.signedIn,
+          ...codexStatus,
+          installCommand: codex.installCommand,
+          signInCommand: codex.signInCommand,
+        };
+      } else if (entry.kind === "key") {
+        const hasKey = typeof stored[keySecret(entry.id)] === "string";
+        providers[entry.id] = { ready: hasKey, hasKey };
+      } else {
+        providers[entry.id] = { ready: null, url: localUrl(entry.id), defaultUrl: entry.baseUrl };
+      }
+    }
+    return {
+      enabled: config.enabled,
+      model: config.model,
+      families: AI_FAMILIES,
+      connections: AI_PROVIDERS,
+      providers,
+    };
+  }
+
+  async function notify() {
+    if (listeners.size === 0) {
+      return;
+    }
+    const status = await getStatus();
+    for (const listener of listeners) {
+      listener(status);
+    }
+  }
+
+  chatgpt.onChange(() => {
+    notify().catch((error) => console.error("[NotePane] AI status:", error));
+  });
+
+  // { enabled?, model? ({ provider, model } or null), urls? ({ ollama: "http://…" }, "" for the default) }
+  async function configure(patch = {}) {
+    const next = { ...config, urls: { ...config.urls } };
+    if (typeof patch.enabled === "boolean") {
+      next.enabled = patch.enabled;
+    }
+    if ("model" in patch) {
+      next.model = patch.model;
+    }
+    for (const [provider, url] of Object.entries(patch.urls ?? {})) {
+      if (url) {
+        next.urls[provider] = url;
+      } else {
+        delete next.urls[provider];
+      }
+    }
+    config = normalizeConfig(next);
+    persist();
+    await notify();
+    return getStatus();
+  }
+
+  // Saves a key after the provider accepts it (its model list answers), so a mistyped key is
+  // refused here and not at the first request. `null` deletes the key.
+  async function setKey(provider, value) {
+    if (providerById(provider)?.kind !== "key") {
+      throw new TypeError(`${provider} takes no API key`);
+    }
+    if (value === null) {
+      secrets.update({ [keySecret(provider)]: null });
+      await notify();
+      return getStatus();
+    }
+    const trimmed = String(value ?? "").trim();
+    if (!trimmed) {
+      throw new AiError("ai_no_key", "Paste an API key first");
+    }
+    await listModels({ provider, key: trimmed, fetch });
+    secrets.update({ [keySecret(provider)]: trimmed });
+    await notify();
+    return getStatus();
+  }
+
+  // The models a connection lists now (the account's for ChatGPT; the CLI's own).
+  async function models(provider) {
+    const entry = providerById(provider);
+    if (!entry) {
+      throw new TypeError(`Unknown AI connection ${provider}`);
+    }
+    if (entry.kind === "signin") {
+      return chatgpt.models();
+    }
+    if (entry.kind === "cli") {
+      return codex.models();
+    }
+    return listModels({
+      provider,
+      key: entry.kind === "key" ? key(provider) : null,
+      baseUrl: entry.kind === "local" ? localUrl(provider) : null,
+      fetch,
+    });
+  }
+
+  // How much of a plan is used: the Codex CLI's read live; ChatGPT's as its last answer said.
+  async function usage(provider, { fresh = false } = {}) {
+    if (provider === "codex") {
+      return codex.usage({ fresh });
+    }
+    if (provider === "chatgpt") {
+      return {
+        account: chatgpt.status().account,
+        windows: config.chatgptUsage?.windows ?? [],
+        asOf: config.chatgptUsage?.asOf ?? null,
+      };
+    }
+    return null;
+  }
+
+  function recordChatgptWindows(windows) {
+    config = { ...config, chatgptUsage: { windows, asOf: Math.floor(now() / 1000) } };
+    persist();
+  }
+
+  // One answer from the picked model, as events: { type: "text", text } pieces to append,
+  // { type: "answer", text } for the whole answer so far (the Codex CLI's comes at once), then
+  // { type: "done" }. Failures are thrown as AiError.
+  async function* ask({ system, user, signal }) {
+    if (!config.enabled) {
+      throw new AiError("ai_off", "AI is off. Turn it on in Settings › AI.");
+    }
+    if (!config.model) {
+      throw new AiError("ai_no_model", "Pick a model in Settings › AI first.");
+    }
+    const { provider, model } = config.model;
+    const entry = providerById(provider);
+    if (entry.kind === "cli") {
+      yield* codex.run({ model, system, user, signal });
+      return;
+    }
+    const call = callFor({
+      provider,
+      model,
+      key: entry.kind === "key" ? key(provider) : null,
+      baseUrl: entry.kind === "local" ? localUrl(provider) : null,
+      chatgpt: entry.kind === "signin"
+        ? { accessToken: await chatgpt.accessToken(), apiBase: chatgpt.apiBase() }
+        : null,
+    });
+    for await (const event of streamAnswer({
+      call,
+      system,
+      user,
+      fetch,
+      signal,
+      limitsOf: entry.kind === "signin" ? headerWindows : null,
+    })) {
+      if (event.type === "limits") {
+        recordChatgptWindows(event.windows);
+        continue;
+      }
+      yield event;
+    }
+  }
+
+  return {
+    ask,
+    configure,
+    getStatus,
+    models,
+    setKey,
+    usage,
+    chatgptLogin: (options) => chatgpt.startLogin(options),
+    chatgptCancelLogin: () => chatgpt.cancelLogin(),
+    async chatgptLogout() {
+      await chatgpt.logout();
+      config = { ...config, chatgptUsage: null };
+      persist();
+      await notify();
+    },
+    onStatus(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+module.exports = { createAiService, normalizeConfig };

@@ -65,6 +65,10 @@ const {
 const { createFakeDrive, createGoogleDrive } = require("./sync/drive.cjs");
 const { createGoogleAuth, createSecretsStore } = require("./sync/googleAuth.cjs");
 const { createSyncEngine } = require("./sync/syncEngine.cjs");
+const { createAiService } = require("./ai/aiService.cjs");
+const { createChatGpt, headerWindows } = require("./ai/chatgpt.cjs");
+const { createCodexCli } = require("./ai/codexCli.cjs");
+const { serializeAiError } = require("./ai/errors.cjs");
 const packageInfo = require("../package.json");
 
 const APP_NAME = "NotePane";
@@ -136,6 +140,9 @@ const BACKGROUND_MIME_BY_EXTENSION = Object.freeze({
 let store;
 // Device sync through Google Drive (electron/sync/syncEngine.cjs), made right after the store.
 let syncEngine = null;
+let aiService = null;
+// The answers on their way, by the request ID the renderer gave, so `ai:cancel` can stop one.
+const aiRequests = new Map();
 // How long a quit waits for the last sync round before it goes on (design 3.3: upload on quit).
 const SYNC_QUIT_FLUSH_TIMEOUT_MS = 5000;
 let quitting = false;
@@ -717,6 +724,37 @@ function startSync() {
       }
     }, 0);
   });
+}
+
+// Connect your own AI (docs/ai.md). Its secrets file is its own: a sync disconnect clears sync's.
+function startAi() {
+  const directory = path.join(app.getPath("userData"), "local");
+  const secrets = createSecretsStore({ filePath: path.join(directory, "ai-secrets.json"), safeStorage });
+  const fetch = (url, init) => net.fetch(url, init);
+  aiService = createAiService({
+    directory,
+    secrets,
+    fetch,
+    chatgpt: createChatGpt({ secrets, fetch, openExternal: (url) => shell.openExternal(url) }),
+    codex: createCodexCli({}),
+    headerWindows,
+  });
+  aiService.onStatus((status) => {
+    for (const { window } of windows.values()) {
+      if (!window.isDestroyed()) {
+        window.webContents.send("ai:status", status);
+      }
+    }
+  });
+}
+
+// An AI action for the renderer: an AiError comes back as { ok: false, error: { code, message } }.
+async function runAiAction(action) {
+  try {
+    return { ok: true, value: await action() };
+  } catch (error) {
+    return { ok: false, error: serializeAiError(error) };
+  }
 }
 
 function createGoogleDriveAccess(secrets, available) {
@@ -2494,6 +2532,45 @@ function installIpcHandlers() {
     return { ok: true };
   });
 
+  // Settings › AI and the answers it gives (docs/ai.md). An answer streams as `ai:event`
+  // messages to the window that asked, tagged with its request ID.
+  ipcMain.handle("ai:get-status", (_event, options) =>
+    runAiAction(() => aiService.getStatus({ fresh: options?.fresh === true })));
+  ipcMain.handle("ai:configure", (_event, patch) => runAiAction(() => aiService.configure(patch ?? {})));
+  ipcMain.handle("ai:set-key", (_event, payload) =>
+    runAiAction(() => aiService.setKey(String(payload?.provider ?? ""), payload?.key ?? null)));
+  ipcMain.handle("ai:models", (_event, provider) => runAiAction(() => aiService.models(String(provider ?? ""))));
+  ipcMain.handle("ai:usage", (_event, payload) =>
+    runAiAction(() => aiService.usage(String(payload?.provider ?? ""), { fresh: payload?.fresh === true })));
+  ipcMain.handle("ai:chatgpt-login", (_event, options) =>
+    runAiAction(() => aiService.chatgptLogin({ anotherAccount: options?.anotherAccount === true })));
+  ipcMain.handle("ai:chatgpt-cancel", () => runAiAction(() => aiService.chatgptCancelLogin()));
+  ipcMain.handle("ai:chatgpt-logout", () => runAiAction(() => aiService.chatgptLogout()));
+  ipcMain.handle("ai:ask", async (event, payload) => {
+    const requestId = String(payload?.requestId ?? "");
+    const controller = new AbortController();
+    aiRequests.set(requestId, controller);
+    try {
+      for await (const item of aiService.ask({
+        system: String(payload?.system ?? ""),
+        user: String(payload?.user ?? ""),
+        signal: controller.signal,
+      })) {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send("ai:event", { requestId, event: item });
+        }
+      }
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: serializeAiError(error) };
+    } finally {
+      aiRequests.delete(requestId);
+    }
+  });
+  ipcMain.handle("ai:cancel", (_event, requestId) => {
+    aiRequests.get(String(requestId ?? ""))?.abort();
+  });
+
   ipcMain.handle("assets:store", (_event, payload) => {
     const bytes = payload?.bytes;
     if (!(bytes instanceof Uint8Array)) {
@@ -3125,6 +3202,7 @@ app.whenReady().then(() => {
     });
   });
   startSync();
+  startAi();
   installIpcHandlers();
   buildMenu();
   // Before any window opens, so none loads a picture larger than the displays.

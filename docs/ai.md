@@ -1,0 +1,60 @@
+# Connect your own AI
+
+NotePane's AI features run on the user's own model. Settings › AI connects it; NotePane runs no
+server and has no AI account of its own. The design follows TablePeek's Settings › AI
+(`crates/tablepeek-server/src/ai.rs`, `web/src/components/settings/AiSettings.tsx`).
+
+## Off by default
+
+AI is off until **Use AI** is turned on. While off, nothing is sent anywhere and no AI command
+shows. Asking while off fails with `ai_off`, and asking without a picked model fails with
+`ai_no_model`, before any request leaves the computer.
+
+## Connections
+
+The page groups connections by model family. Each connection is set up on its own row.
+
+| Family | Connection | Kind | What it needs |
+|---|---|---|---|
+| GPT · OpenAI | ChatGPT | sign-in | **Continue with ChatGPT** opens OpenAI's sign-in in the browser (Sign in with ChatGPT for local apps: PKCE, a client registered for the account on its first sign-in, ID token checked against OpenAI's keys). Requests use the user's ChatGPT plan through the Responses API. |
+| | Codex CLI | program | The `codex` command, installed (`npm i -g @openai/codex`) and signed in (`codex login`) from a terminal. Each answer is one read-only `codex exec` run in an empty temporary folder, and the answer arrives all at once. NotePane keeps nothing of its sign-in. |
+| Claude · Anthropic | API key | key | A key from the Claude Console. Requests are billed to that account. |
+| Gemini · Google | API key | key | A key from Google AI Studio. Free-tier requests may be used by Google to improve its models. |
+| On this computer | Ollama, LM Studio | local server | The server running at its address (`http://localhost:11434/v1`, `http://localhost:1234/v1`, or one the user types). It counts as running once its model list answers. Nothing leaves the computer. |
+
+A key is checked before it is saved: NotePane lists the provider's models with it, and a key the
+provider refuses is not kept.
+
+The **Model** picker lists the models of every connection that is ready, grouped by connection
+("GPT · ChatGPT", "Claude · API key"). Typing filters the list. A model that is not listed can be
+used as typed, on any ready connection. The pick is one model on one connection.
+
+**Usage** shows each plan's limits, for ChatGPT and the Codex CLI. The Codex CLI's limits are read
+live from the CLI (`codex app-server`). ChatGPT's come from the headers of its last answer.
+
+## What is stored where
+
+| File | Holds |
+|---|---|
+| `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), and `chatgptUsage` (the windows from the last ChatGPT answer). |
+| `userData/local/ai-secrets.json` | The API keys (`key:anthropic`, `key:gemini`) and the ChatGPT sign-in (`chatgpt`). The file is written with mode 0600, and encrypted with Electron `safeStorage` on Windows. It is kept apart from sync's `secrets.json`, because a sync disconnect clears that file. |
+
+Both files belong to this device. Sync never carries them.
+
+## Code
+
+| Part | File |
+|---|---|
+| The error type the renderer branches on (`code`, `message`, `details`) | `electron/ai/errors.cjs` |
+| The connection table, model lists, and one streamed answer in the three wire formats (chat completions, Anthropic Messages, Responses), with server-sent event parsing and provider refusals | `electron/ai/providers.cjs` |
+| Sign in with ChatGPT and its tokens, models and usage headers | `electron/ai/chatgpt.cjs` |
+| The Codex CLI: finding it, status, models, a run, usage | `electron/ai/codexCli.cjs` |
+| Settings, keys, status, and `ask` over the picked model | `electron/ai/aiService.cjs` |
+| IPC `ai:*` and the `ai:status` / `ai:event` messages | `electron/main.cjs`, `electron/preload.cjs` |
+| The page, its hook, and its words | `src/ui/aiPreferences.jsx`, `src/hooks/useAiSettings.js`, `src/model/ai.js`, `src/styles/ai.css` |
+
+An answer streams as events. `{ type: "text", text }` is a piece to append. `{ type: "answer", text }`
+is the whole answer so far (the Codex CLI's comes at once). `{ type: "done" }` ends it. A failure is
+an `AiError` with one of these codes: `ai_network`, `ai_provider_error`, `ai_rate_limited`,
+`ai_usage_limit`, `ai_signed_out`, `ai_no_key`, `ai_cli_missing`, `ai_cli_signed_out`, `ai_off`,
+`ai_no_model`, `ai_cancelled`. `ai:cancel` stops an answer that is on its way.

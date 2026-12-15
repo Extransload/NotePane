@@ -1,0 +1,217 @@
+// The AI connections reached over HTTP (electron/ai/providers.cjs, docs/ai.md): model lists and
+// one streamed answer in each wire format, against a fetch that answers like each provider does,
+// cut into awkward chunks.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { AiError } = require("../../electron/ai/errors.cjs");
+const {
+  callFor,
+  createSseLines,
+  listModels,
+  secondsOf,
+  streamAnswer,
+} = require("../../electron/ai/providers.cjs");
+
+// A Response whose body arrives in the given pieces (strings or byte arrays).
+function streamed(pieces, { status = 200, headers = {} } = {}) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    start(controller) {
+      for (const piece of pieces) {
+        controller.enqueue(typeof piece === "string" ? encoder.encode(piece) : piece);
+      }
+      controller.close();
+    },
+  });
+  return new Response(body, { status, headers });
+}
+
+function recordingFetch(respond) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+    return respond(url, init);
+  };
+  return { fetch, calls };
+}
+
+async function collect(iterable) {
+  const events = [];
+  for await (const event of iterable) {
+    events.push(event);
+  }
+  return events;
+}
+
+function textOf(events) {
+  return events.filter((event) => event.type === "text").map((event) => event.text).join("");
+}
+
+test("server-sent events are split whatever the chunks cut through, a Korean letter included", () => {
+  const lines = createSseLines();
+  const bytes = Buffer.from("data: {\"t\":\"한글\"}\r\n\ndata: [DONE]\n");
+  const payloads = [];
+  for (let index = 0; index < bytes.length; index += 3) {
+    payloads.push(...lines.push(bytes.subarray(index, index + 3)));
+  }
+  assert.deepEqual(payloads, ["{\"t\":\"한글\"}", "[DONE]"]);
+});
+
+test("a chat-completions answer streams its pieces and asks Gemini to think briefly", async () => {
+  const { fetch, calls } = recordingFetch(() => streamed([
+    "data: {\"choices\":[{\"delta\":{\"content\":\"요약\"}}]}\n\nda",
+    "ta: {\"choices\":[{\"delta\":{\"content\":\": 세 줄\"}}]}\n\ndata: [DONE]\n\n",
+  ]));
+  const call = callFor({ provider: "gemini", model: "gemini-3-flash-preview", key: "g-key" });
+  const events = await collect(streamAnswer({ call, system: "be brief", user: "note", fetch }));
+  assert.equal(textOf(events), "요약: 세 줄");
+  assert.deepEqual(events.at(-1), { type: "done" });
+  assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+  assert.equal(calls[0].init.headers.authorization, "Bearer g-key");
+  assert.equal(calls[0].body.reasoning_effort, "low");
+  assert.deepEqual(calls[0].body.messages, [
+    { role: "system", content: "be brief" },
+    { role: "user", content: "note" },
+  ]);
+});
+
+test("Anthropic's Messages stream gives its text deltas, with the key in its own header", async () => {
+  const { fetch, calls } = recordingFetch(() => streamed([
+    "event: message_start\ndata: {\"type\":\"message_start\"}\n\n",
+    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\" there\"}}\n\n",
+    "data: {\"type\":\"message_stop\"}\n\n",
+  ]));
+  const call = callFor({ provider: "anthropic", model: "claude-sonnet-5", key: "sk-ant" });
+  const events = await collect(streamAnswer({ call, system: "s", user: "u", fetch }));
+  assert.equal(textOf(events), "Hello there");
+  assert.equal(calls[0].init.headers["x-api-key"], "sk-ant");
+  assert.equal(calls[0].init.headers.authorization, undefined);
+  assert.equal(calls[0].body.system, "s");
+  assert.equal(calls[0].body.max_tokens, 8192);
+});
+
+test("the ChatGPT plan's Responses stream reports its limits and must say it is complete", async () => {
+  const headers = { "x-codex-primary-used-percent": "40" };
+  const limitsOf = (received) => (received.get("x-codex-primary-used-percent")
+    ? [{ kind: "five_hour", minutes: 300, usedPercent: 40, resetsAt: null }]
+    : []);
+  const complete = recordingFetch(() => streamed([
+    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Done\"}\n\n",
+    "data: {\"type\":\"response.completed\"}\n\n",
+  ], { headers }));
+  const call = callFor({
+    provider: "chatgpt",
+    model: "gpt-5.6",
+    chatgpt: { accessToken: "token", apiBase: "https://api.example/v1" },
+  });
+  const events = await collect(streamAnswer({ call, system: "s", user: "u", fetch: complete.fetch, limitsOf }));
+  assert.deepEqual(events[0], { type: "limits", windows: [{ kind: "five_hour", minutes: 300, usedPercent: 40, resetsAt: null }] });
+  assert.equal(textOf(events), "Done");
+  assert.equal(complete.calls[0].url, "https://api.example/v1/responses");
+  assert.equal(complete.calls[0].body.store, false);
+  assert.equal(complete.calls[0].body.instructions, "s");
+
+  const cutOff = recordingFetch(() => streamed(["data: {\"type\":\"response.output_text.delta\",\"delta\":\"Do\"}\n\n"]));
+  await assert.rejects(
+    collect(streamAnswer({ call, system: "s", user: "u", fetch: cutOff.fetch })),
+    (error) => error instanceof AiError && error.code === "ai_network",
+  );
+});
+
+test("a server that ignored stream: true still gives its whole answer, even spread over lines", async () => {
+  const { fetch } = recordingFetch(() => streamed([
+    "{\n  \"choices\": [\n    { \"message\": { \"content\": \"whole answer\" } }\n  ]\n}",
+  ]));
+  const call = callFor({ provider: "ollama", model: "llama3" });
+  const events = await collect(streamAnswer({ call, system: "s", user: "u", fetch }));
+  assert.equal(textOf(events), "whole answer");
+});
+
+test("refusals become AiErrors a person can act on", async () => {
+  const call = callFor({ provider: "gemini", model: "gemini-3-flash", key: "k" });
+  const geminiLimit = recordingFetch(() => streamed([JSON.stringify([{ error: {
+    message: "Quota exceeded for metric … limit: 20, model: gemini-3-flash … per day … Free Tier. Please retry in 5h30m13.8s.",
+  } }])], { status: 429 }));
+  await assert.rejects(collect(streamAnswer({ call, system: "s", user: "u", fetch: geminiLimit.fetch })), (error) => {
+    assert.equal(error.code, "ai_rate_limited");
+    assert.equal(error.details.limit, 20);
+    assert.equal(error.details.model, "gemini-3-flash");
+    assert.equal(error.details.perDay, true);
+    assert.equal(error.details.freeTier, true);
+    assert.equal(error.details.retryAfterS, 19814);
+    return true;
+  });
+
+  const plan = callFor({ provider: "chatgpt", model: "m", chatgpt: { accessToken: "t", apiBase: "https://a/v1" } });
+  const usedUp = recordingFetch(() => streamed([JSON.stringify({ error: { code: "subscription_sharing_usage_limit_exceeded" } })], { status: 429 }));
+  await assert.rejects(collect(streamAnswer({ call: plan, system: "s", user: "u", fetch: usedUp.fetch })), { code: "ai_usage_limit" });
+
+  const badKey = recordingFetch(() => streamed([JSON.stringify({ error: { message: "invalid x-api-key" } })], { status: 401 }));
+  await assert.rejects(
+    collect(streamAnswer({ call, system: "s", user: "u", fetch: badKey.fetch })),
+    { code: "ai_provider_error", message: "AI provider error (401): invalid x-api-key" },
+  );
+
+  const midStream = recordingFetch(() => streamed(["data: {\"error\":{\"message\":\"overloaded\",\"code\":\"overloaded_error\"}}\n\n"]));
+  await assert.rejects(
+    collect(streamAnswer({ call, system: "s", user: "u", fetch: midStream.fetch })),
+    { code: "ai_provider_error", message: "AI provider error: overloaded (overloaded_error)" },
+  );
+
+  const down = async () => {
+    throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:11434") });
+  };
+  await assert.rejects(
+    collect(streamAnswer({ call: callFor({ provider: "ollama", model: "m" }), system: "s", user: "u", fetch: down })),
+    (error) => error.code === "ai_network" && error.message.includes("ECONNREFUSED"),
+  );
+});
+
+test("a provider that goes silent is given up on, and a stopped request says it was stopped", async () => {
+  const silent = async () => new Response(new ReadableStream({ start() {} }), { status: 200 });
+  const call = callFor({ provider: "ollama", model: "m" });
+  await assert.rejects(
+    collect(streamAnswer({ call, system: "s", user: "u", fetch: silent, idleMs: 30 })),
+    { code: "ai_network" },
+  );
+
+  const controller = new AbortController();
+  const hanging = (_url, init) => new Promise((_, reject) => {
+    init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+  });
+  const pending = collect(streamAnswer({ call, system: "s", user: "u", fetch: hanging, signal: controller.signal }));
+  controller.abort();
+  await assert.rejects(pending, { code: "ai_cancelled" });
+});
+
+test("model lists: Claude's display names, Gemini's text models only and sorted, a local server's at its address", async () => {
+  const { fetch, calls } = recordingFetch((url) => {
+    if (url.startsWith("https://api.anthropic.com")) {
+      return streamed([JSON.stringify({ data: [{ id: "claude-sonnet-5", display_name: "Claude Sonnet 5" }] })]);
+    }
+    if (url.startsWith("https://generativelanguage")) {
+      return streamed([JSON.stringify({ data: [
+        { id: "models/gemini-3-pro" },
+        { id: "models/text-embedding-004" },
+        { id: "models/gemini-3-flash" },
+        { id: "models/imagen-4" },
+      ] })]);
+    }
+    return streamed([JSON.stringify({ data: [{ id: "llama3:8b" }] })]);
+  });
+  assert.deepEqual(await listModels({ provider: "anthropic", key: "k", fetch }), [{ id: "claude-sonnet-5", name: "Claude Sonnet 5" }]);
+  assert.equal(calls[0].init.headers["x-api-key"], "k");
+  assert.deepEqual((await listModels({ provider: "gemini", key: "k", fetch })).map((model) => model.id), ["gemini-3-flash", "gemini-3-pro"]);
+  assert.deepEqual(await listModels({ provider: "lmstudio", baseUrl: "http://127.0.0.1:9999/v1", fetch }), [{ id: "llama3:8b", name: "llama3:8b" }]);
+  assert.equal(calls[2].url, "http://127.0.0.1:9999/v1/models");
+  await assert.rejects(listModels({ provider: "gemini", key: null, fetch }), { code: "ai_no_key" });
+});
+
+test("retry waits read as whole seconds", () => {
+  assert.equal(secondsOf("5h30m13.8s"), 19814);
+  assert.equal(secondsOf("45s."), 45);
+  assert.equal(secondsOf("1m"), 60);
+  assert.equal(secondsOf("soon"), null);
+});

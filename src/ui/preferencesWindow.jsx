@@ -48,6 +48,10 @@ import {
   listBuiltInThemes,
 } from "../style/themes.js";
 import {
+  AI_PAGE_ICON,
+  AiPreferencesPage,
+} from "./aiPreferences.jsx";
+import {
   GeneralPreferencesPage,
 } from "./generalPreferences.jsx";
 import {
@@ -79,8 +83,9 @@ const PICKER_THEMES = listBuiltInThemes();
 // a setting changes (General, then how it looks, the window, the sidebar, the note, the search
 // palette and the keys), then the data. A group heading only labels its pages; it is not a tab.
 // Page ids stay as stored by older versions (`theme` is Appearance, `shortcuts` is Keyboard).
-// Sync shows only where the desktop app has a sync bridge (never in the browser preview).
+// Sync and AI show only where the desktop app has their bridge (never in the browser preview).
 const HAS_SYNC = Boolean(electronApi?.sync);
+const HAS_AI = Boolean(electronApi?.ai);
 
 export const PREFERENCE_PAGE_GROUPS = [
   {
@@ -93,6 +98,7 @@ export const PREFERENCE_PAGE_GROUPS = [
       { id: "editor", label: "Editor", Icon: FileText },
       { id: "search", label: "Search", Icon: Search },
       { id: "shortcuts", label: "Keyboard", Icon: Keyboard },
+      ...(HAS_AI ? [{ id: "ai", label: "AI", Icon: AI_PAGE_ICON }] : []),
     ],
   },
   {
@@ -212,6 +218,16 @@ export const SETTINGS_INDEX = [
     { page: "sync", id: "syncChangeKey", title: "Change key", description: "Locks synced notes with a new key and code.", keywords: "sync key rotate leaked lost device encryption" },
     { page: "sync", id: "syncDisconnect", title: "Disconnect this device", description: "Stops syncing here; notes stay.", keywords: "sync disconnect sign out turn off" },
     { page: "sync", id: "syncDeleteDriveData", title: "Delete synced data from Google Drive", description: "Removes NotePane's data from your Drive.", keywords: "sync delete drive data remove erase" },
+  ] : []),
+  ...(HAS_AI ? [
+    { page: "ai", id: "aiEnabled", title: "Use AI", description: "Summarize, polish, continue and pull out to-dos with your own model.", keywords: "ai llm gpt chatgpt claude gemini model summarize polish continue todo assistant" },
+    { page: "ai", id: "aiModel", title: "AI model", description: "The model AI commands use.", keywords: "ai model llm gpt chatgpt claude gemini ollama lm studio pick" },
+    { page: "ai", id: "ai-chatgpt", title: "ChatGPT sign-in", description: "Use your ChatGPT plan.", keywords: "ai chatgpt openai sign in login plan subscription account" },
+    { page: "ai", id: "ai-codex", title: "Codex CLI", description: "Use the Codex CLI on this computer.", keywords: "ai codex cli openai terminal install login" },
+    { page: "ai", id: "ai-anthropic", title: "Claude API key", description: "Use your Anthropic API account.", keywords: "ai claude anthropic api key" },
+    { page: "ai", id: "ai-gemini", title: "Gemini API key", description: "Use your Google AI Studio key.", keywords: "ai gemini google api key ai studio" },
+    { page: "ai", id: "ai-ollama", title: "Ollama", description: "A model running on this computer.", keywords: "ai ollama local offline model server" },
+    { page: "ai", id: "ai-lmstudio", title: "LM Studio", description: "A model running on this computer.", keywords: "ai lm studio lmstudio local offline model server" },
   ] : []),
   ...PREFERENCE_SHORTCUT_COMMANDS.map((command) => ({
     page: "shortcuts",
@@ -617,6 +633,8 @@ export function PreferencesWindow({
         return sync?.available ? (
           <SyncPreferencesPage sync={sync} onOpenSyncDialog={onOpenSyncDialog} />
         ) : null;
+      case "ai":
+        return HAS_AI ? <AiPreferencesPage /> : null;
       case "shortcuts":
         return (
           <KeyboardShortcutsSection
