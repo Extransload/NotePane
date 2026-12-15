@@ -122,8 +122,12 @@
   white-space: nowrap;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  animation: updatePillIn 520ms var(--notepane-motion-ease-out, ease-out) both;
   transition: background 140ms ease, border-color 140ms ease;
+}
+
+/* Comes in once per release (src/ui/UpdatePill.jsx), not with each note switch. */
+.update-pill.is-entering {
+  animation: updatePillIn 520ms var(--notepane-motion-ease-out, ease-out) both;
 }
 
 .update-pill:hover:not(:disabled) {
@@ -150,9 +154,12 @@
   color: var(--sticky-danger-color);
 }
 
-/* A new label comes into focus. An inline-block, so it can move. */
+/* A new label comes into focus when the state moves on. An inline-block, so it can move. */
 .update-pill-label {
   display: inline-block;
+}
+
+.update-pill-label.is-entering {
   animation: updatePillLabelIn 320ms var(--notepane-motion-ease-out, ease-out) both;
 }
 

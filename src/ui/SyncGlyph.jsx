@@ -1,3 +1,5 @@
+import { useChangedSinceMount } from "../hooks/useChangedSinceMount.js";
+
 /**
  * Sync's state for the header pill and the editor's corner, drawn as one piece that changes in
  * place, so busy and done never look alike and one turns into the other:
@@ -6,15 +8,19 @@
  * - "done": the ring closes in green and a check draws itself in.
  * - "pending": a quiet grey cloud: edits saved here, going up once the typing pauses.
  * - "offline": a grey cloud with a stroke through it.
- * The pieces stay mounted and CSS moves between them (src/styles/sync.css `.sync-glyph`).
+ * The pieces stay mounted and CSS moves between them (src/styles/sync.css `.sync-glyph`). Until
+ * the state first changes (`data-still`) the glyph is drawn as it is, so a header remounted on a
+ * note switch does not draw its check in again.
  * `size` is the outer box in px.
  */
 export function SyncGlyph({ state, size = 18 }) {
   const phase = state === "uploading" || state === "receiving" ? "busy" : state;
+  const moved = useChangedSinceMount(state);
   return (
     <span
       className="sync-glyph"
       data-state={phase}
+      data-still={moved ? undefined : ""}
       data-direction={state === "receiving" ? "down" : "up"}
       style={{ "--sync-glyph-size": `${size}px` }}
       aria-hidden="true"

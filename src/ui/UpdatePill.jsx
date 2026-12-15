@@ -1,11 +1,17 @@
 import { AlertCircle, Download, RefreshCw } from "lucide-react";
+import { useRef } from "react";
 import { preventFocusLoss } from "../editor/images.js";
+import { useChangedSinceMount } from "../hooks/useChangedSinceMount.js";
 import {
   getUpdatePillLabel,
   getUpdateProgress,
   isUpdateBusy,
 } from "../model/appUpdate.js";
 import { Gauge } from "./Gauge.jsx";
+
+// The releases whose pill already came in, in this window. The header remounts with every note
+// switch, so the pill comes in once per release, not with each note opened.
+const enteredReleases = new Set();
 
 /**
  * The update in the tabs window's header, as TablePeek shows it: a newer release is offered as
@@ -17,8 +23,15 @@ import { Gauge } from "./Gauge.jsx";
  */
 export function UpdatePill({ update, onDownload, onInstall, onOpenRelease }) {
   const label = getUpdatePillLabel(update);
+  const entranceRef = useRef(null);
+  const statusChanged = useChangedSinceMount(update?.status);
   if (label === null) {
     return null;
+  }
+  const release = update.version ?? "";
+  if (entranceRef.current?.release !== release) {
+    entranceRef.current = { release, entering: !enteredReleases.has(release) };
+    enteredReleases.add(release);
   }
   const busy = isUpdateBusy(update);
   const failed = update.status === "error";
@@ -36,7 +49,7 @@ export function UpdatePill({ update, onDownload, onInstall, onOpenRelease }) {
   return (
     <button
       type="button"
-      className={`update-pill gauge-host has-tooltip${failed ? " is-failed" : ""}`}
+      className={`update-pill gauge-host has-tooltip${failed ? " is-failed" : ""}${entranceRef.current.entering ? " is-entering" : ""}`}
       data-tooltip={tooltip}
       data-update-status={update.status}
       aria-label={ariaLabel}
@@ -47,7 +60,7 @@ export function UpdatePill({ update, onDownload, onInstall, onOpenRelease }) {
       {busy && <Gauge progress={getUpdateProgress(update)} />}
       <Icon size={13} aria-hidden="true" />
       {/* Keyed by the state, not the percentage, so each new step comes into focus once. */}
-      <span key={update.status} className="update-pill-label">{label}</span>
+      <span key={update.status} className={`update-pill-label${statusChanged ? " is-entering" : ""}`}>{label}</span>
     </button>
   );
 }

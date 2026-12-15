@@ -285,7 +285,7 @@ import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
 import { changedTopLevelIds } from "./editor/remoteBlocks.js";
 import { findNoteToCheck, getVersionNoteDeviceName } from "./model/sync.js";
-import { SyncStatusPill } from "./ui/SyncStatusPill.jsx";
+import { SyncStatusPill, useSyncPillGlyph } from "./ui/SyncStatusPill.jsx";
 import { SyncOverlays } from "./ui/SyncOverlays.jsx";
 import { SyncRemovedNoteOverlay, VersionNoteBanner } from "./ui/syncDialogs.jsx";
 import { useFindInNote } from "./hooks/useFindInNote.js";
@@ -400,6 +400,7 @@ function App({ bindTestThemeSetter }) {
     layoutMode: normalizeLayoutMode(layoutMode),
   });
   const sync = useSync();
+  const syncGlyph = useSyncPillGlyph(sync.status);
   const syncRemovalNotice = useSyncRemovalNotice({
     available: sync.available,
     layoutMode,
@@ -688,6 +689,7 @@ function App({ bindTestThemeSetter }) {
         onRenameRequested={setPendingRenameNoteId}
         onPendingRenameHandled={() => setPendingRenameNoteId(null)}
         sync={sync}
+        syncGlyph={syncGlyph}
         syncArrivals={syncArrivals}
       />
       </EditorErrorBoundary>
@@ -751,6 +753,7 @@ function StickyEditor({
   onRenameRequested,
   onPendingRenameHandled,
   sync,
+  syncGlyph,
   syncArrivals,
 }) {
   const parsedStoredBlocks = useMemo(
@@ -2729,7 +2732,7 @@ function StickyEditor({
               <SaveStatus status={saveStatus.status} sequence={saveStatus.sequence} />
             </div>
             {sync.available && (
-              <SyncStatusPill status={sync.status} onOpen={openSyncFromPill} />
+              <SyncStatusPill status={sync.status} glyph={syncGlyph} onOpen={openSyncFromPill} />
             )}
             <UpdatePill
               update={appUpdate}
@@ -2848,7 +2851,7 @@ function StickyEditor({
               <NotePaneWordmark />
               {/* Windows draws no header in the tabs layout, so the sync state sits here. */}
               {sync.available && !shouldRenderChromeHeader && (
-                <SyncStatusPill status={sync.status} compact={isSidebarCompact} onOpen={openSyncFromPill} />
+                <SyncStatusPill status={sync.status} glyph={syncGlyph} compact={isSidebarCompact} onOpen={openSyncFromPill} />
               )}
               <button
                 type="button"

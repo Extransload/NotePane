@@ -59,20 +59,29 @@ const GLYPH_LABELS = {
 };
 
 /**
- * Sync's state in the tabs header (design 4장 2단계-5, 9장). All well, syncing and offline are a
- * glyph alone (src/ui/SyncGlyph.jsx), named in the tooltip, and held steady
- * (`syncGlyphHoldMs`) so a save does not blink it busy and back; states that ask the user for
- * something keep the engine's words ("1 note to check") and are orange, at once. A click opens
- * Settings > Sync, or the confirmation itself while deletions wait for an answer. Nothing shows
- * before sync is set up. `compact` keeps only the icon, for a narrow sidebar.
+ * The header glyph's state, held steady (`syncGlyphHoldMs`) so a save does not blink it busy and
+ * back, or null while the state needs words. Called in `App`, above the header: the header
+ * remounts with every note switch (StickyEditor is keyed by the note id), and a hold kept there
+ * would start over each time, showing the note switch's own short save as busy, then done.
  */
-export function SyncStatusPill({ status, compact = false, onOpen }) {
+export function useSyncPillGlyph(status) {
   const rawGlyph = getGlyphState(status);
   const steadyGlyph = useSteadyValue(rawGlyph, syncGlyphHoldMs);
+  return rawGlyph === null ? null : steadyGlyph ?? rawGlyph;
+}
+
+/**
+ * Sync's state in the tabs header (design 4장 2단계-5, 9장). All well, syncing and offline are a
+ * glyph alone (src/ui/SyncGlyph.jsx, `glyph` from `useSyncPillGlyph`), named in the tooltip;
+ * states that ask the user for something keep the engine's words ("1 note to check") and are
+ * orange, at once. A click opens Settings > Sync, or the confirmation itself while deletions wait
+ * for an answer. Nothing shows before sync is set up. `compact` keeps only the icon, for a
+ * narrow sidebar.
+ */
+export function SyncStatusPill({ status, glyph, compact = false, onOpen }) {
   if (!isSyncPillVisible(status)) {
     return null;
   }
-  const glyph = rawGlyph === null ? null : steadyGlyph ?? rawGlyph;
   const label = glyph ? GLYPH_LABELS[glyph] : status.label;
   const Icon = STATE_ICONS[status.state] ?? AlertCircle;
   const iconOnly = compact || glyph !== null;

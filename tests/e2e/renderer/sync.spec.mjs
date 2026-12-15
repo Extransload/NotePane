@@ -956,3 +956,23 @@ test("a note another device changed in the background marks its tab and lights u
   await expect(page.locator(".session-sync-arrival")).toHaveCount(0);
   await expect(page.locator('.bn-block-outer[data-id="v-2"]')).not.toHaveClass(/is-remote-reveal/, { timeout: 5000 });
 });
+
+test("the header's sync check stands drawn while nothing changes and draws in when a sync ends", async ({ page }) => {
+  await openApp(page, { withVersionNote: true });
+  const glyph = pill(page).locator(".sync-glyph");
+  await expect(glyph).toHaveAttribute("data-state", "done");
+  const miniRow = page.locator(".session-tab-row").filter({ has: page.locator(".session-version-tag", { hasText: "Mac mini" }) });
+  await miniRow.locator(".session-name").click();
+  await expect(miniRow).toHaveClass(/active/);
+  // The header came back with the note: its check stands drawn, with no draw-in running.
+  await expect(glyph).toHaveAttribute("data-still", "");
+  expect(await glyph.locator(".sync-glyph-check").evaluate((check) => check.getAnimations().length)).toBe(0);
+
+  // A sync that really ends still draws the check in.
+  await setStatus(page, { state: "syncing", label: "Syncing…", uploadingNoteIds: ["todo-mini"] });
+  await expect(pill(page)).toHaveAttribute("data-glyph", "uploading");
+  await setStatus(page, { state: "synced", label: "Synced", uploadingNoteIds: [] });
+  await expect(glyph).toHaveAttribute("data-state", "done");
+  await expect(glyph).not.toHaveAttribute("data-still", "");
+  expect(await glyph.locator(".sync-glyph-check").evaluate((check) => check.getAnimations().length)).toBe(1);
+});

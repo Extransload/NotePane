@@ -1822,6 +1822,23 @@ test("a newer release waits for Download before it downloads", async ({ page }) 
     .toEqual(["download", "download", "autoDownloadUpdates true"]);
 });
 
+// The pill comes in when a release is first offered, and its label when the state moves on; the
+// header remounting with a note switch (Electron) plays neither again.
+test("the update pill comes in when offered and its label when the state moves on", async ({ page }) => {
+  await page.addInitScript(stubUpdateBridge, { updateMode: "self", result: null });
+  await page.reload();
+  await expect(page.getByTestId("sticky-editor-surface")).toBeVisible();
+  await page.evaluate(() => window.__appUpdate.emit({ status: "available", version: "1.5.0" }));
+  const pill = page.getByTestId("sticky-header").locator(".update-pill");
+  await expect(pill).toHaveClass(/\bis-entering\b/);
+
+  await page.evaluate(() => window.__appUpdate.emit({
+    status: "downloading", version: "1.5.0", downloaded: 10, total: 100,
+  }));
+  await expect(pill.locator(".update-pill-label")).toHaveText("Downloading 10%");
+  await expect(pill.locator(".update-pill-label")).toHaveClass(/\bis-entering\b/);
+});
+
 // The Mac build downloads a release by itself: the header's pill and the General page fill with the
 // download, then offer Restart to update, either of which starts the install, and fill again while
 // the app restarts.

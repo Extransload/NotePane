@@ -3538,6 +3538,45 @@ test("two app instances sync a note through one fake Drive folder", async () => 
   }
 });
 
+// The tabs header remounts with every note switch; its sync check stays drawn instead of drawing
+// itself in again each time.
+test("switching notes does not draw the header's sync check in again", async () => {
+  const app = await launchApp(createTemporaryDirectory("notepane-sync-switch-"), null, {
+    NOTEPANE_TEST_FAKE_DRIVE: createTemporaryDirectory("notepane-fake-drive-"),
+  });
+  try {
+    const page = await app.firstWindow();
+    await expect.poll(() => page.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.state))).toBe("off");
+    await page.evaluate(() => window.blocknoteSticky.sync.connect());
+    await page.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
+    await page.evaluate(async () => {
+      const write = (noteId, line) => window.blocknoteSticky.saveContent({
+        noteId,
+        blocksJSON: JSON.stringify([{ id: `${noteId}-line`, type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: [{ type: "text", text: line, styles: {} }], children: [] }]),
+        markdown: line,
+      });
+      await write((await window.blocknoteSticky.listNotes())[0].id, "First note");
+      await write((await window.blocknoteSticky.createNote()).id, "Second note");
+    });
+    await page.evaluate(() => window.blocknoteSticky.sync.syncNow());
+    const pill = page.getByTestId("sync-status-pill");
+    await expect(pill).toHaveAttribute("data-glyph", "done", { timeout: 15000 });
+    const runningDraws = () => page.evaluate(() => [...document.querySelectorAll(
+      "[data-testid=sync-status-pill] .sync-glyph-check, [data-testid=sync-status-pill] .sync-glyph-seal",
+    )].flatMap((element) => element.getAnimations()).filter((animation) => animation.playState === "running").length);
+    await expect.poll(runningDraws).toBe(0);
+
+    for (const name of ["Second note", "First note"]) {
+      await page.getByRole("tab", { name }).click();
+      await expect(page.getByTestId("sticky-header-title")).toHaveText(name);
+      await expect(pill).toHaveAttribute("data-glyph", "done");
+      expect(await runningDraws()).toBe(0);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test("a note open on the second instance takes in an edit from the first without switching", async () => {
   const driveDirectory = createTemporaryDirectory("notepane-fake-drive-");
   const environment = { NOTEPANE_TEST_FAKE_DRIVE: driveDirectory };
