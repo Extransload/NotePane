@@ -88,3 +88,34 @@ A command remembers what it read by block id (and, for words inside one line, by
 text). When that text is gone or changed by the time of Insert, the box says so instead of
 writing in the wrong place. The note's text is cut to 24,000 characters (for Continue, its last
 24,000).
+
+## Organize notes
+
+With AI on, the command palette's **AI: Organize notes** (tabs layout) opens a dialog that goes
+through four steps. The dialog is `src/ui/OrganizeNotesDialog.jsx` and its steps are
+`src/hooks/useOrganizeNotes.js`. The prompts, the reading of the plan and the operations are
+`src/model/aiOrganize.js`. The batch is applied in main by `electron/noteBatch.cjs` over IPC
+`notes:apply-batch`.
+
+1. **What is sent.** Before anything leaves the computer, the dialog shows how many notes, notes
+   in Trash and folders there are, and what goes to the model: for each note its title, folder,
+   tags, last edit date, length and first 280 characters, under a short id (`n1`, `n2`, …) instead
+   of the note's own id. The dialog also says how many characters that comes to.
+2. **Suggestions.** The model answers with one JSON object listing new or existing folders to
+   gather notes in, tags to add (at most 3 a note), notes to combine, notes to move to Trash, and
+   notes to take out of Trash. Ids that name no note, a note in the wrong place for the kind, and
+   changes that change nothing are dropped. A note gets at most one suggestion that moves it: Trash
+   first, then a combine, then a folder. Notes it wants combined are then sent in full, one group
+   at a time, and the combined note it writes can be previewed. A group that fails is left out.
+3. **Review.** Every suggestion has a checkbox and the model's reason. All are checked at first.
+4. **Apply and Undo.** The suggestions the user kept become one batch:
+   - folders are created and named by reference;
+   - a combined note becomes a new note where the first of its notes was, and those notes go to
+     Trash.
+
+   Applying the batch returns its undo. **Undo all** applies that undo and puts every note and
+   folder back. A note the batch created is the only thing the undo deletes for good.
+
+Nothing is ever deleted for good by a suggestion. Emptying Trash stays in Settings › Trash. If
+the window's open note goes to Trash, the window moves on to the first note left, as it does when
+a tab is moved to Trash.

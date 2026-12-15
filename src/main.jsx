@@ -285,6 +285,7 @@ import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
 import { useAiCommands, useAiStatus } from "./hooks/useAiCommands.js";
 import { AiCommandBox } from "./ui/AiCommandBox.jsx";
+import { OrganizeNotesDialog } from "./ui/OrganizeNotesDialog.jsx";
 import { changedTopLevelIds } from "./editor/remoteBlocks.js";
 import { findNoteToCheck, getVersionNoteDeviceName } from "./model/sync.js";
 import { SyncStatusPill, useSyncPillGlyph } from "./ui/SyncStatusPill.jsx";
@@ -948,6 +949,7 @@ function StickyEditor({
     isColorPanelOpen,
     isExportDialogOpen,
     isMarkdownImportOpen,
+    isOrganizeNotesOpen,
     mediaMenu,
     mediaPreviewBlockId,
     isPreferencesWindowOpen,
@@ -2446,10 +2448,12 @@ function StickyEditor({
     openOverlay,
   });
 
+  const openOrganizeNotes = useCallback(() => openOverlay("organizeNotes"), [openOverlay]);
   const paletteCommands = usePaletteCommands({
     activeThemeId: activeTheme.id,
     aiEnabled: aiStatus.enabled,
     runAiCommand: aiCommands.runFromPalette,
+    openOrganizeNotes,
     adjustAppZoom,
     createFolderAndRename,
     duplicateSessionNote,
@@ -3490,6 +3494,23 @@ function StickyEditor({
             initialCrop={crop.crop}
             onApply={applyCrop}
             onClose={() => setCropState(null)}
+          />
+        )}
+      </Presence>
+      <Presence when={isOrganizeNotesOpen}>
+        {() => (
+          <OrganizeNotesDialog
+            notes={notes}
+            trashedNotes={trashedNotes}
+            folders={folders}
+            modelName={aiStatus.model?.model ?? ""}
+            onOpenSettings={canOpenPreferences
+              ? () => {
+                  closeOverlay("organizeNotes");
+                  openPreferencesPage("ai");
+                }
+              : null}
+            onClose={() => closeOverlay("organizeNotes")}
           />
         )}
       </Presence>

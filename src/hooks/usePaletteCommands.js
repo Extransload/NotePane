@@ -11,6 +11,7 @@ export function usePaletteCommands({
   activeThemeId,
   aiEnabled,
   runAiCommand,
+  openOrganizeNotes,
   createFolderAndRename,
   duplicateSessionNote,
   exportNote,
@@ -70,6 +71,9 @@ export function usePaletteCommands({
       add("ai-polish", "AI: Polish", () => runAiCommand("polish"), { keywords: "rewrite fix grammar spelling improve" });
       add("ai-continue", "AI: Continue writing", () => runAiCommand("continue"), { keywords: "write more next autocomplete" });
       add("ai-todos", "AI: Pull out to-dos", () => runAiCommand("todos"), { keywords: "tasks action items checklist todo" });
+      if (isTabsLayout) {
+        add("ai-organize", "AI: Organize notes", openOrganizeNotes, { keywords: "folders tags tidy clean up trash merge sort" });
+      }
     }
     add("version-history", "Version history", () => void openVersionHistory(), { keywords: "versions restore undo snapshot" });
     add("export-pdf", "Export as PDF", () => void exportNote("pdf"), { keywords: "print save download" });
@@ -116,6 +120,7 @@ export function usePaletteCommands({
     adjustAppZoom,
     aiEnabled,
     runAiCommand,
+    openOrganizeNotes,
     createFolderAndRename,
     duplicateSessionNote,
     exportNote,

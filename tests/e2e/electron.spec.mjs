@@ -3747,3 +3747,55 @@ test("Mod+J summarizes the note with the picked model and inserts it on Insert",
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// Organize notes' Apply and Undo through the real main process (electron/noteBatch.cjs): one batch
+// creates a folder, moves notes into it, tags one and moves the open note to Trash; the window
+// moves on to a note left; the undo the batch returned puts every note and folder back.
+test("a batch of organize changes applies at once and its undo puts everything back", async () => {
+  const app = await launchApp(createTemporaryDirectory("notepane-batch-"), null);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.locator(".bn-editor")).toBeVisible();
+    const ids = await page.evaluate(async () => {
+      const write = (noteId, text) => window.blocknoteSticky.saveContent({
+        noteId,
+        blocksJSON: JSON.stringify([{ id: `${noteId}-p`, type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: [{ type: "text", text, styles: {} }], children: [] }]),
+        markdown: text,
+      });
+      const first = (await window.blocknoteSticky.listNotes())[0].id;
+      await write(first, "Launch plan");
+      const second = (await window.blocknoteSticky.createNote()).id;
+      await write(second, "Standup Monday");
+      const third = (await window.blocknoteSticky.createNote()).id;
+      await write(third, "Retro notes");
+      return { first, second, third };
+    });
+    const snapshot = () => page.evaluate(async () => ({
+      notes: (await window.blocknoteSticky.listNotes()).map((note) => [note.id, note.folderId ?? null, note.tags ?? []]),
+      trash: (await window.blocknoteSticky.listTrash()).map((note) => note.id),
+      folders: (await window.blocknoteSticky.listFolders()).map((folder) => folder.name),
+    }));
+    const before = await snapshot();
+    const openId = await page.evaluate(() => window.blocknoteSticky.getCurrentNoteId());
+    const result = await page.evaluate((ops) => window.blocknoteSticky.applyNoteBatch(ops), [
+      { type: "createFolder", ref: "new-0", name: "Meetings" },
+      { type: "move", noteId: ids.second, folderId: "new-0" },
+      { type: "move", noteId: ids.third, folderId: "new-0" },
+      { type: "tags", noteId: ids.first, tags: ["launch"] },
+      { type: "trash", noteId: openId },
+    ]);
+    const after = await snapshot();
+    expect(after.folders).toEqual(["Meetings"]);
+    expect(after.trash).toEqual([openId]);
+    expect(after.notes.filter(([, folderId]) => folderId).map(([id]) => id).sort()).toEqual([ids.second, ids.third].filter((id) => id !== openId).sort());
+    await expect.poll(() => page.evaluate(() => window.blocknoteSticky.getCurrentNoteId())).not.toBe(openId);
+
+    await page.evaluate((undo) => window.blocknoteSticky.applyNoteBatch(undo), result.undo);
+    const restored = await snapshot();
+    expect(restored.folders).toEqual(before.folders);
+    expect(restored.trash).toEqual(before.trash);
+    expect([...restored.notes].sort()).toEqual([...before.notes].sort());
+  } finally {
+    await app.close();
+  }
+});

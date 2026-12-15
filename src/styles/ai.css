@@ -548,3 +548,224 @@
 html[data-ai-box-open="true"] .bn-formatting-toolbar {
   visibility: hidden;
 }
+
+/* Organize notes (src/ui/OrganizeNotesDialog.jsx), on the Export dialog's frame. */
+.organize-dialog {
+  --ai-tone: var(--icon-tone-palette);
+}
+
+.organize-dialog .export-dialog-header {
+  gap: 10px;
+}
+
+.organize-dialog .export-dialog-header h2 {
+  flex: 0 1 auto;
+}
+
+.organize-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ai-tone) 16%, transparent);
+  color: var(--ai-tone);
+}
+
+.organize-dialog[data-phase="reading"] .organize-mark,
+.organize-dialog[data-phase="merging"] .organize-mark {
+  animation: aiMarkGlow 1.4s ease-in-out infinite;
+}
+
+.organize-model {
+  flex: 1;
+  overflow: hidden;
+  color: var(--sticky-panel-muted);
+  font: 11px/1 ui-monospace, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organize-body {
+  min-height: 120px;
+  padding-top: 10px;
+}
+
+.organize-stats {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.organize-stats span {
+  flex: 1;
+  padding: 12px 14px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 10px;
+  color: var(--sticky-panel-muted);
+  font-size: 12px;
+}
+
+.organize-stats b {
+  display: block;
+  color: var(--sticky-panel-text);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.organize-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--sticky-panel-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.organize-working,
+.organize-empty {
+  display: flex;
+  min-height: 96px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--sticky-panel-muted);
+  font-size: 13px;
+}
+
+.organize-empty svg {
+  color: var(--icon-tone-export);
+}
+
+.organize-error {
+  padding: 18px 0;
+  color: var(--sticky-danger-color);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.organize-section {
+  margin-bottom: 14px;
+}
+
+.organize-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  color: var(--sticky-panel-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.organize-section h3 svg {
+  color: var(--ai-tone);
+}
+
+.organize-section[data-kind="trash"] h3 svg {
+  color: var(--icon-tone-trash);
+}
+
+.organize-section[data-kind="restore"] h3 svg {
+  color: var(--icon-tone-restore);
+}
+
+.organize-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.organize-item + .organize-item {
+  margin-top: 6px;
+}
+
+.organize-item:has(input:not(:checked)) .organize-item-text {
+  opacity: 0.5;
+}
+
+.organize-item input {
+  margin-top: 3px;
+  accent-color: var(--ai-tone);
+}
+
+.organize-item-text {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: 13px;
+}
+
+.organize-item-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.organize-item-why {
+  color: var(--sticky-panel-muted);
+  font-size: 12px;
+}
+
+.organize-chips {
+  display: contents;
+}
+
+.organize-chip,
+.organize-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
+.organize-chip {
+  border: 1px solid var(--sticky-border-color);
+  background: var(--sticky-control-bg);
+}
+
+.organize-tag {
+  background: color-mix(in srgb, var(--ai-tone) 14%, transparent);
+  color: var(--sticky-panel-text);
+}
+
+.organize-merged summary {
+  color: var(--sticky-panel-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.organize-merged pre {
+  max-height: 180px;
+  margin: 6px 0 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--sticky-control-bg);
+  font: 12px/1.5 var(--notepane-ui-font);
+  white-space: pre-wrap;
+}
+
+.organize-footer .export-dialog-primary {
+  border-color: var(--ai-tone);
+  background: var(--ai-tone);
+  color: var(--sticky-panel-bg);
+}
+
+.organize-footer .export-dialog-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organize-dialog .organize-mark {
+    animation: none;
+  }
+}

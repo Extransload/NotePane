@@ -20,6 +20,11 @@ export async function noteToMarkdown(note) {
   return blocks.length > 0 ? await getConverter().blocksToMarkdownLossy(blocks) : note.markdown ?? "";
 }
 
+// Markdown written elsewhere (an AI's combined note) as the blocks JSON a note stores.
+export function markdownToBlocksJSON(markdown) {
+  return JSON.stringify(getConverter().tryParseMarkdownToBlocks(markdown));
+}
+
 export async function noteToHtml(note) {
   return await getConverter().blocksToHTMLLossy(blocksOf(note));
 }

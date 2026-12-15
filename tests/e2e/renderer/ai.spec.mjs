@@ -95,10 +95,15 @@ function installFakeBridge(options = {}) {
     platform: "darwin",
     getCurrentNoteId: async () => "todo",
     getNote: async () => ({ ...note }),
-    listNotes: async () => [{ ...note }],
-    listTrash: async () => [],
-    listFolders: async () => [],
+    // `options.workspace` adds { notes, trash, folders } for Organize notes.
+    listNotes: async () => [{ ...note }, ...(options.workspace?.notes ?? []).map((extra, index) => ({ ...note, ...extra, sortOrder: index + 1 }))],
+    listTrash: async () => (options.workspace?.trash ?? []).map((extra) => ({ ...note, ...extra })),
+    listFolders: async () => options.workspace?.folders ?? [],
     activateNote: async () => ({ ...note }),
+    applyNoteBatch: async (ops) => {
+      calls.push(["applyNoteBatch", ops]);
+      return { undo: [{ type: "undo-of", count: ops.length }], created: [], activeNote: { ...note } };
+    },
     getAppTheme: async () => ({ themeId: "notepane-light", mode: "light" }),
     getLayoutMode: async () => "tabs",
     getEditorPreferences: async () => ({}),
@@ -167,6 +172,12 @@ function installFakeBridge(options = {}) {
         const plan = window.fakeAi.answers.shift() ?? { chunks: ["OK"] };
         if (plan.error) {
           return { ok: false, error: plan.error };
+        }
+        // `supplied`: the test reads the prompt first, then gives the chunks with fakeAi.supply.
+        if (plan.supplied) {
+          plan.chunks = await new Promise((resolve) => {
+            window.fakeAi.supply = resolve;
+          });
         }
         for (const chunk of plan.chunks) {
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -463,4 +474,100 @@ test("a refused request says why and offers Settings › AI when that is where i
   await box(page).getByRole("button", { name: "Settings › AI" }).click();
   await expect(box(page)).toHaveCount(0);
   await expect(settings(page).getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
+});
+
+// ---------------------------------------------------------------------------
+// Organize notes (src/ui/OrganizeNotesDialog.jsx, docs/ai.md "Organize notes").
+
+const paragraphJSON = (text) => JSON.stringify([{ id: `${text}-1`, type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: text ? [{ type: "text", text, styles: {} }] : [], children: [] }]);
+const WORKSPACE = {
+  folders: [{ id: "f-meet", name: "Meetings", collapsed: false }],
+  notes: [
+    { id: "standup", title: "Standup", blocksJSON: paragraphJSON("Standup Monday: ship sync") },
+    { id: "retro", title: "Retro", blocksJSON: paragraphJSON(`Retro notes ${"long ".repeat(100)}SECRET-END`) },
+    { id: "scratch", title: "Scratch", blocksJSON: paragraphJSON("") },
+  ],
+  trash: [{ id: "roadmap", title: "Old roadmap", blocksJSON: paragraphJSON("Roadmap 2027"), trashedAt: Date.now() }],
+};
+const organize = (page) => page.getByRole("dialog", { name: "Organize notes" });
+
+test("Organize notes says what it sends, then applies only the suggestions kept, and undoes them all", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: WORKSPACE });
+  await answers(page, [{ supplied: true }]);
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("organize");
+  await page.getByRole("option", { name: /AI: Organize notes/ }).click();
+  await expect(organize(page)).toBeVisible();
+  await expect(organize(page).getByLabel("Your notes")).toContainText("4 notes");
+  await expect(organize(page).getByLabel("Your notes")).toContainText("1 in Trash");
+  await expect(organize(page)).toContainText("Nothing is deleted for good.");
+  // Nothing is sent before Organize.
+  expect(await asks(page)).toEqual([]);
+
+  await organize(page).getByRole("button", { name: "Organize", exact: true }).click();
+  // The model answers with the short ids it was given, looked up here by title.
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const sent = JSON.parse((await asks(page))[0].user.replace(/^My notes:\n/, ""));
+  const shortId = (title) => sent.notes.find((entry) => entry.title === title).id;
+  await page.evaluate((chunks) => window.fakeAi.supply(chunks), [JSON.stringify({
+    folders: [{ name: "Meetings", notes: [shortId("Standup"), shortId("Retro")], why: "Both are team meetings." }],
+    tags: [{ note: shortId("Launch plan"), add: ["launch"], why: "Find it with the launch work." }],
+    merge: [],
+    trash: [{ note: shortId("Scratch"), why: "It is empty." }],
+    restore: [{ note: shortId("Old roadmap"), why: "The roadmap still matters." }],
+  })]);
+  await expect(organize(page).getByRole("region", { name: "Folders" })).toContainText("Meetings");
+  await expect(organize(page).getByRole("region", { name: "Folders" })).toContainText("Both are team meetings.");
+  await expect(organize(page).getByRole("region", { name: "Tags" })).toContainText("#launch");
+  await expect(organize(page).getByRole("region", { name: "Move to Trash" })).toContainText("Scratch");
+  await expect(organize(page).getByRole("region", { name: "Take out of Trash" })).toContainText("Old roadmap");
+  const [prompt] = await asks(page);
+  expect(prompt.user).toContain("\"title\":\"Retro\"");
+  expect(prompt.user).not.toContain("SECRET-END");
+  expect(prompt.user).not.toContain("\"retro\"");
+
+  // Leave the Trash suggestion out.
+  await organize(page).getByRole("region", { name: "Move to Trash" }).getByRole("checkbox").uncheck();
+  await organize(page).getByRole("button", { name: "Apply 4 changes" }).click();
+  await expect(organize(page)).toContainText("Applied 3 changes.");
+  const applied = (await calls(page)).find(([name]) => name === "applyNoteBatch")[1];
+  expect(applied).toEqual([
+    { type: "restore", noteId: "roadmap" },
+    { type: "move", noteId: "standup", folderId: "f-meet" },
+    { type: "move", noteId: "retro", folderId: "f-meet" },
+    { type: "tags", noteId: "todo", tags: ["launch"] },
+  ]);
+
+  await organize(page).getByRole("button", { name: "Undo all" }).click();
+  await expect(organize(page)).toContainText("Put back as it was.");
+  const batches = (await calls(page)).filter(([name]) => name === "applyNoteBatch").map(([, ops]) => ops);
+  expect(batches[1]).toEqual([{ type: "undo-of", count: 4 }]);
+});
+
+test("notes the model wants combined are sent in full, and the combined note can be previewed", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: WORKSPACE });
+  await answers(page, [
+    { supplied: true },
+    { chunks: ["# Team meetings\n", "- Ship sync\n- Retro notes"] },
+  ]);
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("organize");
+  await page.getByRole("option", { name: /AI: Organize notes/ }).click();
+  await organize(page).getByRole("button", { name: "Organize", exact: true }).click();
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const sent = JSON.parse((await asks(page))[0].user.replace(/^My notes:\n/, ""));
+  const shortId = (title) => sent.notes.find((entry) => entry.title === title).id;
+  await page.evaluate((chunks) => window.fakeAi.supply(chunks), [JSON.stringify({
+    folders: [], tags: [], merge: [{ notes: [shortId("Standup"), shortId("Retro")], why: "Same meeting." }], trash: [], restore: [],
+  })]);
+  const combine = organize(page).getByRole("region", { name: "Combine" });
+  await expect(combine).toContainText("Same meeting.");
+  await combine.getByText("Preview the combined note").click();
+  await expect(combine.locator("pre")).toHaveText("# Team meetings\n- Ship sync\n- Retro notes");
+  const prompts = await asks(page);
+  expect(prompts[1].user).toContain("SECRET-END");
+  await organize(page).getByRole("button", { name: "Apply 2 changes" }).click();
+  const applied = (await calls(page)).find(([name]) => name === "applyNoteBatch")[1];
+  expect(applied.map((op) => op.type)).toEqual(["createNote", "trash", "trash"]);
+  expect(JSON.parse(applied[0].blocksJSON)[0].type).toBe("heading");
 });

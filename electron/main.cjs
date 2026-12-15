@@ -69,6 +69,7 @@ const { createAiService } = require("./ai/aiService.cjs");
 const { createChatGpt, headerWindows } = require("./ai/chatgpt.cjs");
 const { createCodexCli } = require("./ai/codexCli.cjs");
 const { serializeAiError } = require("./ai/errors.cjs");
+const { applyNoteBatch } = require("./noteBatch.cjs");
 const packageInfo = require("../package.json");
 
 const APP_NAME = "NotePane";
@@ -2172,6 +2173,27 @@ function installIpcHandlers() {
       broadcastNotesChanged({ activeNote: note });
     }
     return note;
+  });
+
+  // Organize notes and its Undo (electron/noteBatch.cjs): many changes, one broadcast. The window
+  // keeps its note unless the batch moved it to Trash, then shows the first note left, as a move
+  // to Trash from the tab does.
+  ipcMain.handle("notes:apply-batch", (event, ops) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const currentNoteId = getNoteIdForWebContents(event.sender);
+    const result = applyNoteBatch(store, ops, {
+      bounds: window?.getBounds() ?? nextWindowBounds(),
+      onPurge: (note) => syncEngine?.recordPurge(note),
+      onFolderDelete: (folder) => syncEngine?.recordFolderDelete(folder),
+    });
+    const activeNote = (currentNoteId ? store.getNote(currentNoteId) : null) ?? getMainTabsNote();
+    const senderEntry = window ? windows.get(window.id) : null;
+    if (senderEntry && activeNote && !store.getNote(senderEntry.noteId)) {
+      senderEntry.noteId = activeNote.id;
+    }
+    syncWindowsForLayoutMode(activeNote?.id, { reopenClosedStickyWindows: result.restored.length > 0 });
+    broadcastNotesChanged({ activeNote });
+    return { undo: result.undo, created: result.created, activeNote };
   });
 
   ipcMain.handle("notes:set-tags", (_event, payload) => {
