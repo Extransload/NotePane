@@ -3568,7 +3568,8 @@ test("switching notes does not draw the header's sync check in again", async () 
 
     for (const name of ["Second note", "First note"]) {
       await page.getByRole("tab", { name }).click();
-      await expect(page.getByTestId("sticky-header-title")).toHaveText(name);
+      // The editor, not the header title: Windows has no header (its pill sits in the sidebar).
+      await expect(page.locator(".bn-editor")).toContainText(name);
       await expect(pill).toHaveAttribute("data-glyph", "done");
       expect(await runningDraws()).toBe(0);
     }

@@ -391,7 +391,10 @@ test("Polish rewrites words picked inside a line, showing what changes before Re
   await answers(page, [{ chunks: ["ready"] }]);
   await blockText(page, "p2").click();
   await page.keyboard.press("End");
-  await page.keyboard.press("Shift+Alt+ArrowLeft");
+  // Four letters back, not a word: the word-selection key is Alt on a Mac and Control elsewhere.
+  for (let step = 0; step < 4; step += 1) {
+    await page.keyboard.press("Shift+ArrowLeft");
+  }
   // ProseMirror takes the page's selection in a moment after the keys make it; a person never
   // presses the next key that fast.
   await expect.poll(() => page.evaluate(() => {
