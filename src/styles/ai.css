@@ -454,6 +454,11 @@
   font-weight: 600;
 }
 
+.ai-box-error.is-hint {
+  color: var(--sticky-panel-text);
+  font-weight: 500;
+}
+
 .ai-box-actions {
   display: flex;
   align-items: center;
@@ -512,6 +517,69 @@
 
 html[data-ai-box-open="true"] .bn-formatting-toolbar {
   visibility: hidden;
+}
+
+/* Organize notes in the AI box menu stands apart from the four commands on this note. */
+.ai-box-option.is-apart {
+  margin-top: 5px;
+  position: relative;
+}
+
+.ai-box-option.is-apart::before {
+  position: absolute;
+  top: -3px;
+  right: 8px;
+  left: 8px;
+  border-top: 1px solid var(--sticky-border-color);
+  content: "";
+}
+
+/* Ask AI, at the top of the selection's toolbar (src/editor/colorFormatting.jsx). */
+.notepane-formatting-ai {
+  --ai-tone: var(--icon-tone-palette);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ai-tone) 10%, transparent);
+  color: var(--sticky-panel-text, var(--bn-colors-menu-text));
+  font: 600 12px/1 var(--notepane-ui-font);
+  cursor: pointer;
+}
+
+.notepane-formatting-ai:hover {
+  background: color-mix(in srgb, var(--ai-tone) 18%, transparent);
+}
+
+.notepane-formatting-ai-icon {
+  display: grid;
+  color: var(--ai-tone);
+}
+
+.notepane-formatting-ai-label {
+  flex: 1;
+  text-align: left;
+}
+
+.notepane-formatting-ai-key,
+.ai-how-key {
+  padding: 1px 5px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 5px;
+  background: var(--sticky-control-bg);
+  color: var(--sticky-panel-muted);
+  font: 600 10px/1.4 var(--notepane-ui-font);
+}
+
+.ai-how-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* Organize notes (src/ui/OrganizeNotesDialog.jsx), on the Export dialog's frame. */

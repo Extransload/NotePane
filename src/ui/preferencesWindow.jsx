@@ -36,6 +36,7 @@ import {
 } from "../hooks/usePresence.js";
 import {
   hasPlatformModifier,
+  isKeyboardShortcutEnabled,
   isShortcutRecorderTarget,
   normalizeKeyboardShortcutEnabled,
   normalizeKeyboardShortcuts,
@@ -633,7 +634,13 @@ export function PreferencesWindow({
           <SyncPreferencesPage sync={sync} onOpenSyncDialog={onOpenSyncDialog} />
         ) : null;
       case "ai":
-        return HAS_AI ? <AiPreferencesPage /> : null;
+        return HAS_AI ? (
+          <AiPreferencesPage
+            shortcut={isKeyboardShortcutEnabled(normalizedEditorPreferences.keyboardShortcutEnabled, "aiCommands")
+              ? normalizeKeyboardShortcuts(keyboardShortcuts).aiCommands
+              : ""}
+          />
+        ) : null;
       case "shortcuts":
         return (
           <KeyboardShortcutsSection

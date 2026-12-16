@@ -9,6 +9,7 @@ import { PREFERENCE_PAGES } from "../ui/preferencesWindow.jsx";
  */
 export function usePaletteCommands({
   activeThemeId,
+  aiAvailable,
   aiEnabled,
   runAiCommand,
   openOrganizeNotes,
@@ -65,7 +66,10 @@ export function usePaletteCommands({
     }
     add("move-to-trash", "Move note to Trash", () => requestDeleteSessionNote(note), { keywords: "delete remove close" });
     add("find-in-note", "Find in note", openFindInNote, { keywords: "search text", shortcut: "findInNote" });
-    // AI commands show only while Settings › AI has AI on (docs/ai.md).
+    // AI commands show only while Settings › AI has AI on (docs/ai.md); until then, a way there.
+    if (!aiEnabled && aiAvailable && isTabsLayout) {
+      add("ai-set-up", "AI: Set up…", () => openPreferencesPage("ai"), { keywords: "chatgpt claude gemini ollama connect model summarize" });
+    }
     if (aiEnabled) {
       add("ai-summarize", "AI: Summarize", () => runAiCommand("summarize"), { keywords: "summary shorten tldr" });
       add("ai-polish", "AI: Polish", () => runAiCommand("polish"), { keywords: "rewrite fix grammar spelling improve" });
@@ -118,6 +122,7 @@ export function usePaletteCommands({
   }, [
     activeThemeId,
     adjustAppZoom,
+    aiAvailable,
     aiEnabled,
     runAiCommand,
     openOrganizeNotes,

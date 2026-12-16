@@ -321,15 +321,66 @@ async function putCaretAtEnd(page, id) {
   await page.keyboard.press("End");
 }
 
-test("Mod+J does nothing while AI is off, and the palette has no AI commands", async ({ page }) => {
+test("while AI is off, Mod+J says where to turn it on, and the palette offers only setting it up", async ({ page }) => {
   await openNote(page);
   await putCaretAtEnd(page, "p1");
   await page.keyboard.press("Meta+j");
-  await page.waitForTimeout(200);
-  await expect(box(page)).toHaveCount(0);
+  await expect(box(page).getByRole("alert")).toHaveText("AI is off. Turn it on and connect a model in Settings › AI.");
+  await expect(box(page).getByRole("option")).toHaveCount(0);
+  await expect(box(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await box(page).getByRole("button", { name: "Settings › AI" }).click();
+  await expect(settings(page).getByRole("tab", { name: "AI" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings(page).locator('[data-setting-id="ai-how-shortcut"] kbd')).toHaveText("⌘J");
+  await page.keyboard.press("Escape");
+  await expect(settings(page)).toHaveCount(0);
+
   await page.keyboard.press("Meta+p");
   await page.keyboard.type(">AI:");
+  await expect(page.getByRole("option", { name: /AI: Set up/ })).toBeVisible();
   await expect(page.getByRole("option", { name: /AI: Summarize/ })).toHaveCount(0);
+  expect(await asks(page)).toEqual([]);
+});
+
+test("Ask AI sits on a selection's toolbar, /ai runs a command at once, and the box leads to Organize notes", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["- Meet Mina on Friday"] }]);
+  await blockText(page, "p2").click();
+  await page.keyboard.press("End");
+  for (let step = 0; step < 4; step += 1) {
+    await page.keyboard.press("Shift+ArrowLeft");
+  }
+  await expect.poll(() => page.evaluate(() => {
+    const { state } = document.querySelector(".ProseMirror").editor;
+    return state.doc.textBetween(state.selection.from, state.selection.to);
+  })).toBe("redy");
+  await page.locator(".notepane-formatting-toolbar").getByRole("button", { name: /Ask AI/ }).click();
+  await expect(box(page).getByRole("option", { name: /Polish/ })).toContainText("Selection");
+  await page.keyboard.press("Escape");
+  await expect(box(page)).toHaveCount(0);
+
+  await blockText(page, "p3").click();
+  await page.keyboard.type("/ai");
+  const slashMenu = page.locator(".bn-suggestion-menu");
+  await expect(slashMenu.getByRole("option", { name: /Ask AI/ })).toBeVisible();
+  await slashMenu.getByRole("option", { name: /Summarize note/ }).click();
+  await expect(box(page)).toContainText("Meet Mina on Friday");
+  const [prompt] = await asks(page);
+  expect(prompt.user).toContain("We meet Mina on Friday");
+  // The typed "/ai" went with the menu; nothing else has changed yet.
+  expect(await contentTypes(page)).toEqual([
+    "heading:Launch plan",
+    "paragraph:We meet Mina on Friday to book the venue.",
+    "paragraph:teh draft is redy",
+    "paragraph:",
+  ]);
+  await page.keyboard.press("Escape");
+
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(box(page).getByRole("option").last()).toContainText("Organize notes…");
+  await page.keyboard.press("5");
+  await expect(box(page)).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Organize notes" })).toBeVisible();
 });
 
 test("Summarize streams into the box and goes in under the title only on Insert, in one undo step", async ({ page }) => {
@@ -337,7 +388,7 @@ test("Summarize streams into the box and goes in under the title only on Insert,
   await answers(page, [{ chunks: ["- Meet Mina", " on Friday\n- Book", " the venue"] }]);
   await putCaretAtEnd(page, "p1");
   await page.keyboard.press("Meta+j");
-  await expect(box(page).getByRole("option")).toHaveText([/Summarize.*Whole note/, /Polish.*This line/, /Continue writing.*From the cursor/, /Pull out to-dos.*Whole note/]);
+  await expect(box(page).getByRole("option")).toHaveText([/Summarize.*Whole note/, /Polish.*This line/, /Continue writing.*From the cursor/, /Pull out to-dos.*Whole note/, /Organize notes….*All notes/]);
   await page.keyboard.press("1");
   await expect(box(page)).toContainText("Meet Mina on Friday");
   await expect(box(page)).toContainText("Book the venue");

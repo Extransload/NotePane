@@ -1,5 +1,6 @@
 import {
   AlignLeft,
+  FolderTree,
   ListChecks,
   PenLine,
   RotateCcw,
@@ -32,9 +33,9 @@ import {
   diffInline,
 } from "../model/versionDiff.js";
 
-// The AI box (docs/ai.md, "Commands"), under the line it works on: first the four commands, then
-// the answer as it streams, with Insert (Replace for Polish), Try again and Discard. Nothing goes
-// into the note until Insert.
+// The AI box (docs/ai.md, "Commands"), under the line it works on: first the four commands (and
+// Organize notes, where the window has it), then the answer as it streams, with Insert (Replace
+// for Polish), Try again and Discard. Nothing goes into the note until Insert.
 
 const COMMANDS = [
   { id: "summarize", label: "Summarize", result: "Summary", Icon: AlignLeft },
@@ -42,6 +43,9 @@ const COMMANDS = [
   { id: "continue", label: "Continue writing", result: "Continued", Icon: PenLine },
   { id: "todos", label: "Pull out to-dos", result: "To-dos", Icon: ListChecks },
 ];
+
+// Not a command on this note: it opens its own dialog over every note.
+const ORGANIZE = { id: "organize", label: "Organize notes…", Icon: FolderTree, scope: "All notes" };
 
 const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out"]);
 const BOX_GAP = 8;
@@ -179,8 +183,17 @@ function useElapsedSeconds(running) {
   return seconds;
 }
 
-export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
+export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganizeNotes = null }) {
   const { box } = ai;
+  const entries = onOrganizeNotes ? [...COMMANDS, ORGANIZE] : COMMANDS;
+  const choose = (entry) => {
+    if (entry === ORGANIZE) {
+      ai.close({ focus: false });
+      onOrganizeNotes();
+    } else {
+      ai.run(entry.id);
+    }
+  };
   const boxRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const style = useBoxPosition(editor, box.anchorId, boxRef);
@@ -231,15 +244,15 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
     }
     if (box.phase === "menu") {
       const digit = Number.parseInt(event.key, 10);
-      if (digit >= 1 && digit <= COMMANDS.length) {
+      if (digit >= 1 && digit <= entries.length) {
         event.preventDefault();
-        ai.run(COMMANDS[digit - 1].id);
+        choose(entries[digit - 1]);
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setActiveIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + COMMANDS.length) % COMMANDS.length);
+        setActiveIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
       } else if (event.key === "Enter" && !event.isComposing) {
         event.preventDefault();
-        ai.run(COMMANDS[activeIndex].id);
+        choose(entries[activeIndex]);
       }
       return;
     }
@@ -278,20 +291,20 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
 
       {box.phase === "menu" && (
         <div className="ai-box-menu" role="listbox" aria-label="AI commands">
-          {COMMANDS.map((entry, index) => (
+          {entries.map((entry, index) => (
             <button
               key={entry.id}
               type="button"
               role="option"
               aria-selected={index === activeIndex ? "true" : "false"}
-              className="ai-box-option"
+              className={entry === ORGANIZE ? "ai-box-option is-apart" : "ai-box-option"}
               onMouseDown={preventFocusLoss}
               onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => ai.run(entry.id)}
+              onClick={() => choose(entry)}
             >
               <span className="ai-box-option-icon" aria-hidden="true"><entry.Icon size={15} /></span>
               <span className="ai-box-option-label">{entry.label}</span>
-              <span className="ai-box-option-scope">{scopeLabel(box.targets?.[entry.id])}</span>
+              <span className="ai-box-option-scope">{entry.scope ?? scopeLabel(box.targets?.[entry.id])}</span>
               <Key>{index + 1}</Key>
             </button>
           ))}
@@ -315,7 +328,10 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
       )}
 
       {box.phase === "error" && (
-        <div className="ai-box-error" role="alert">{box.error?.message || "The AI could not answer."}</div>
+        // Without a command, the box only says AI needs setting up: a hint, not a failure.
+        <div className={box.commandId ? "ai-box-error" : "ai-box-error is-hint"} role="alert">
+          {box.error?.message || "The AI could not answer."}
+        </div>
       )}
 
       {box.phase !== "menu" && (
@@ -326,7 +342,7 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings }) {
               {replaces ? "Replace" : "Insert"}
             </BoxButton>
           )}
-          {(box.phase === "done" || box.phase === "error") && box.error?.code !== "ai_nothing" && (
+          {(box.phase === "done" || box.phase === "error") && box.commandId && box.error?.code !== "ai_nothing" && (
             <BoxButton Icon={RotateCcw} onClick={ai.retry}>Try again</BoxButton>
           )}
           {box.phase === "error" && SETTINGS_ERRORS.has(box.error?.code) && onOpenSettings && (

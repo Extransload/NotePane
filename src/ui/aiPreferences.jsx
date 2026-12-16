@@ -21,6 +21,9 @@ import {
   useAiSettings,
 } from "../hooks/useAiSettings.js";
 import {
+  formatKeyboardShortcutLabel,
+} from "../model/keyboardShortcuts.js";
+import {
   accountLine,
   connectionName,
   describeWindow,
@@ -404,7 +407,51 @@ function UsageRows({ ai }) {
   );
 }
 
-export function AiPreferencesPage() {
+// Where AI shows up once it is on (docs/ai.md, "Commands"), with the user's own shortcut.
+function HowToUse({ shortcut }) {
+  const ways = [
+    {
+      id: "shortcut",
+      title: "Ask AI in a note",
+      description: "Opens the AI box at the cursor: summarize, polish, continue writing or pull out to-dos.",
+      key: formatKeyboardShortcutLabel(shortcut),
+    },
+    {
+      id: "toolbar",
+      title: "Select text, then Ask AI",
+      description: "At the top of the toolbar over a selection. Polish then rewrites just what you selected.",
+      key: <><Sparkles size={11} aria-hidden="true" /> Ask AI</>,
+    },
+    {
+      id: "slash",
+      title: "Type /ai on a line",
+      description: "Continue writing, summarize the note or pull out to-dos from the slash menu.",
+      key: "/ai",
+    },
+    {
+      id: "organize",
+      title: "Organize notes",
+      description: "Folders, tags, notes to combine and Trash moves for all your notes: last in the AI box, or AI: Organize notes in the command palette.",
+      key: null,
+    },
+  ];
+  return (
+    <SettingsGroup label="How to use" note="Nothing goes into a note until you press Insert, and one undo takes it out again.">
+      {ways.map((way) => (
+        <div key={way.id} className="settings-row ai-how-row" data-setting-id={`ai-how-${way.id}`}>
+          <div className="settings-row-text">
+            <div className="settings-row-title"><span>{way.title}</span></div>
+            <div className="settings-row-description">{way.description}</div>
+          </div>
+          {way.key && <div className="settings-row-control"><kbd className="ai-how-key">{way.key}</kbd></div>}
+        </div>
+      ))}
+    </SettingsGroup>
+  );
+}
+
+// `shortcut`: the AI box's shortcut, or "" when it is turned off in Keyboard settings.
+export function AiPreferencesPage({ shortcut = "" }) {
   const ai = useAiSettings();
   if (!ai.available || !ai.status) {
     return null;
@@ -419,7 +466,7 @@ export function AiPreferencesPage() {
         <SettingRow
           id="aiEnabled"
           title="Use AI"
-          description="Off: nothing is sent anywhere and no AI command shows."
+          description="Off: nothing is sent anywhere and no AI command shows in your notes."
           changed={status.enabled}
           onReset={() => void ai.actions.configure({ enabled: false })}
         >
@@ -434,6 +481,7 @@ export function AiPreferencesPage() {
         </SettingRow>
         {ai.errors.page && <div className="ai-connection-error" role="alert">{ai.errors.page.message}</div>}
       </SettingsGroup>
+      <HowToUse shortcut={shortcut} />
       <UsageRows ai={ai} />
       {status.families.map((family) => {
         const connections = status.connections.filter((connection) => connection.family === family.id);

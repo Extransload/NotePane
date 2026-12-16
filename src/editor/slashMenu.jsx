@@ -14,10 +14,14 @@ import {
   size,
 } from "@floating-ui/react";
 import {
+  AlignLeft,
   Bookmark,
   Columns2,
   Heading4,
   Lightbulb,
+  ListChecks,
+  PenLine,
+  Sparkles,
   Upload,
 } from "lucide-react";
 import {
@@ -116,7 +120,30 @@ function useCloseSuggestionMenuOnEscape() {
   }, [suggestionMenu]);
 }
 
-export function NotePaneSlashMenuController({ editor, onImportMarkdown }) {
+// The AI group (docs/ai.md, "Commands"): Ask AI opens the AI box at the line; the others run on
+// the note at once. `ai` is null while AI is off.
+function getAiSlashMenuItems(ai) {
+  const item = (key, title, subtext, Icon, aliases, onItemClick) => ({
+    key,
+    title,
+    subtext,
+    aliases: ["ai", ...aliases],
+    group: "AI",
+    icon: <Icon size={18} />,
+    onItemClick,
+  });
+  return [
+    {
+      ...item("ai_ask", "Ask AI", "Summarize, polish, continue or pull out to-dos", Sparkles, ["ask", "gpt", "chatgpt", "claude", "gemini", "인공지능"], ai.open),
+      badge: formatKeyboardShortcutLabel(ai.shortcut) || undefined,
+    },
+    item("ai_continue", "Continue writing", "AI writes on from here", PenLine, ["continue", "write", "이어", "이어쓰기"], () => ai.runNow("continue")),
+    item("ai_summarize", "Summarize note", "AI sums up the whole note", AlignLeft, ["summarize", "summary", "tldr", "요약"], () => ai.runNow("summarize")),
+    item("ai_todos", "Pull out to-dos", "AI lists the note's to-dos as a checklist", ListChecks, ["todo", "todos", "tasks", "checklist", "할일", "할 일"], () => ai.runNow("todos")),
+  ];
+}
+
+export function NotePaneSlashMenuController({ editor, onImportMarkdown, ai = null }) {
   const floatingUIOptions = useMemo(createSlashMenuFloatingUIOptions, []);
   useCloseSuggestionMenuOnEscape();
   const getItems = useCallback(async (query) => {
@@ -192,10 +219,13 @@ export function NotePaneSlashMenuController({ editor, onImportMarkdown }) {
       key: "bookmark",
       onItemClick: () => insertBookmark(editor),
     });
+    if (ai) {
+      items.push(...getAiSlashMenuItems(ai));
+    }
     // Last, so `/` and Enter inserts a block rather than opening a file dialog.
     items.push(importMarkdown);
     return filterSuggestionItems(items, query);
-  }, [editor, onImportMarkdown]);
+  }, [ai, editor, onImportMarkdown]);
 
   return (
     <SuggestionMenuController

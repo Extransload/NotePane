@@ -62,8 +62,18 @@ it, and pieces arriving after the reply were lost.
 
 ## Commands
 
-With AI on, `Mod+J` in a note opens the AI box under the line the cursor is on, and the command
-palette lists the same commands ("AI: Summarize" and so on). The box is
+With AI on, the commands are found in four places:
+
+| Where | What it does |
+|---|---|
+| `Mod+J` in a note | opens the AI box under the line the cursor is on, with the four commands and, in the tabs layout, **Organize notes…** last |
+| **Ask AI** at the top of a selection's formatting toolbar | opens the same box, reading the selection |
+| the slash menu's AI group (`/ai`) | **Ask AI** opens the box; **Continue writing**, **Summarize note** and **Pull out to-dos** run at once |
+| the command palette | "AI: Summarize" and so on, and "AI: Organize notes" |
+
+With AI off (or no model picked), `Mod+J` opens the box with only that message and a **Settings › AI**
+button, and the palette has "AI: Set up…". Settings › AI lists these places under **How to use**,
+with the user's own shortcut. The box is
 `src/ui/AiCommandBox.jsx`, its state is `src/hooks/useAiCommands.js`, the prompts are
 `src/model/aiCommands.js`, and where a command reads and writes is `src/editor/aiTarget.js`.
 

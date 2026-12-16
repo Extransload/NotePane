@@ -2449,10 +2449,14 @@ function StickyEditor({
   });
 
   const openOrganizeNotes = useCallback(() => openOverlay("organizeNotes"), [openOverlay]);
+  const aiSlashMenu = useMemo(() => (aiStatus.enabled
+    ? { open: aiCommands.open, runNow: aiCommands.runNow, shortcut: getEnabledShortcut("aiCommands") }
+    : null), [aiCommands.open, aiCommands.runNow, aiStatus.enabled, getEnabledShortcut]);
   const paletteCommands = usePaletteCommands({
     activeThemeId: activeTheme.id,
+    aiAvailable: aiStatus.available,
     aiEnabled: aiStatus.enabled,
-    runAiCommand: aiCommands.runFromPalette,
+    runAiCommand: aiCommands.runNow,
     openOrganizeNotes,
     adjustAppZoom,
     createFolderAndRename,
@@ -3152,10 +3156,13 @@ function StickyEditor({
               <NotePaneSlashMenuController
                 editor={editor}
                 onImportMarkdown={() => openOverlay("markdownImport")}
+                ai={aiSlashMenu}
               />
               <RecentColorFormattingToolbarController
                 recentColors={recentEditorColors}
                 onColorUsed={onEditorColorUsed}
+                onAskAi={aiStatus.enabled ? aiCommands.open : null}
+                askAiShortcut={getEnabledShortcut("aiCommands")}
                 portalElement={document.body}
                 // The export menu stands for the whole note, and the media menu for its block:
                 // the toolbar of a selection would sit under either, so it is hidden until the
@@ -3519,6 +3526,7 @@ function StickyEditor({
           editor={editor}
           ai={aiCommands}
           modelName={aiStatus.model?.model ?? ""}
+          onOrganizeNotes={normalizedLayoutMode === "tabs" ? openOrganizeNotes : null}
           onOpenSettings={canOpenPreferences
             ? () => {
                 aiCommands.close({ focus: false });

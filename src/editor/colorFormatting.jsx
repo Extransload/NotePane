@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import { TableHandlesExtension } from "@blocknote/core/extensions";
-import { Combine, SplitSquareHorizontal } from "lucide-react";
+import { Combine, Sparkles, SplitSquareHorizontal } from "lucide-react";
 import {
   BasicTextStyleButton,
   blockTypeSelectItems as getBlockTypeSelectItems,
@@ -67,9 +67,12 @@ export function applyEditorColor(editor, colorChoice) {
   }
 }
 
+// `onAskAi` (null while AI is off) adds Ask AI at the top, opening the AI box on the selection.
 export function RecentColorFormattingToolbarController({
   recentColors,
   onColorUsed,
+  onAskAi = null,
+  askAiShortcut = "",
   portalElement,
   hidden = false,
 }) {
@@ -79,9 +82,11 @@ export function RecentColorFormattingToolbarController({
         {...props}
         recentColors={recentColors}
         onColorUsed={onColorUsed}
+        onAskAi={onAskAi}
+        askAiShortcut={askAiShortcut}
       />
     ),
-    [onColorUsed, recentColors],
+    [askAiShortcut, onAskAi, onColorUsed, recentColors],
   );
 
   const floatingUIOptions = useMemo(
@@ -106,6 +111,8 @@ function RecentColorFormattingToolbar({
   blockTypeSelectItems,
   recentColors,
   onColorUsed,
+  onAskAi,
+  askAiShortcut,
 }) {
   const Components = useComponentsContext();
   const editor = useBlockNoteEditor();
@@ -155,6 +162,19 @@ function RecentColorFormattingToolbar({
         isInsideTableCell ? "is-table-context" : "",
       ].filter(Boolean).join(" ")}
     >
+      {onAskAi && (
+        <button
+          type="button"
+          className="notepane-formatting-ai"
+          // The selection stays in the note, so the box reads what was selected.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onAskAi}
+        >
+          <span className="notepane-formatting-ai-icon" aria-hidden="true"><Sparkles size={14} /></span>
+          <span className="notepane-formatting-ai-label">Ask AI</span>
+          {askAiShortcut && <kbd className="notepane-formatting-ai-key">{formatKeyboardShortcutLabel(askAiShortcut)}</kbd>}
+        </button>
+      )}
       {!isInsideTableCell && (
         <div className="notepane-formatting-type-row">
           <BlockTypeSelect items={supportedBlockTypeSelectItems} />

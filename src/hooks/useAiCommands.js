@@ -29,6 +29,7 @@ export function useAiStatus() {
     };
   }, [api]);
   return {
+    available: Boolean(api),
     enabled: Boolean(api && status?.enabled),
     model: status?.model ?? null,
   };
@@ -74,13 +75,19 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     }
   }, [cancelRequest, editor]);
 
+  // With AI off or no model picked, the box says where that is fixed instead of offering commands.
   const open = useCallback(() => {
-    if (!aiStatus.enabled) {
+    const anchorId = editor.getTextCursorPosition().block.id;
+    if (!aiStatus.enabled || !aiStatus.model) {
+      const error = aiStatus.enabled
+        ? { code: "ai_no_model", message: "Pick a model in Settings › AI to use AI here." }
+        : { code: "ai_off", message: "AI is off. Turn it on and connect a model in Settings › AI." };
+      setBox({ phase: "error", anchorId, answer: "", error });
       return;
     }
     const targets = Object.fromEntries(AI_COMMAND_IDS.map((commandId) => [commandId, readAiTarget(editor, commandId)]));
-    setBox({ phase: "menu", anchorId: editor.getTextCursorPosition().block.id, targets });
-  }, [aiStatus.enabled, editor]);
+    setBox({ phase: "menu", anchorId, targets });
+  }, [aiStatus.enabled, aiStatus.model, editor]);
 
   const start = useCallback((commandId, target) => {
     cancelRequest();
@@ -163,8 +170,8 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     }
   }, [aiStatus.enabled, close]);
 
-  // From the command palette: runs one command at once, without the menu.
-  const runFromPalette = useCallback((commandId) => {
+  // From the command palette or the slash menu: runs one command at once, without the menu.
+  const runNow = useCallback((commandId) => {
     if (aiStatus.enabled) {
       run(commandId);
     }
@@ -183,7 +190,7 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
         close();
         return;
       }
-      if (!aiStatus.enabled || !(event.target instanceof Element) || !editor.domElement?.contains(event.target)) {
+      if (!(event.target instanceof Element) || !editor.domElement?.contains(event.target)) {
         return;
       }
       event.preventDefault();
@@ -193,7 +200,7 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     // keys before it made (it reads it lazily, and skips a key prevented earlier).
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [aiStatus.enabled, api, close, editor, matchesEnabledKeyboardShortcut, open]);
+  }, [api, close, editor, matchesEnabledKeyboardShortcut, open]);
 
   return {
     box,
@@ -203,6 +210,6 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     stop,
     accept,
     close,
-    runFromPalette,
+    runNow,
   };
 }
