@@ -328,8 +328,10 @@ BlockNote handles editor interaction directly.
 ## Sync
 
 - Optional, off until Settings › Sync › Connect Google account; the app works the same without it
-- Encrypted on the device with a key unlocked by a 24-character recovery code, stored in a hidden NotePane folder of
-  the user's own Google Drive (`drive.appdata` scope only); there is no NotePane server
+- Encrypted on the device and stored in a hidden NotePane folder of the user's own Google Drive (`drive.appdata` scope
+  only); there is no NotePane server. By default the Google sign-in opens the notes on a new device; Settings › Sync ›
+  Extra protection locks them with a 24-character recovery code only the user keeps (a new key too), so neither
+  Google nor anyone in the Google account can read them, and turns back off to the sign-in
 - Edits to different blocks of a note merge; the same block changed on two devices keeps every version, with a
   side-by-side Compare and Keep all / Keep only this version
 - Changes from other devices light up in the open note and mark their sidebar tab; uploads wait for a pause in typing

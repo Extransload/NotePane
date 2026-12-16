@@ -51,11 +51,13 @@ import {
 } from "../model/sync.js";
 import {
   SettingsGroup,
+  Switch,
 } from "./settingsControls.jsx";
 import {
   ChangeKeyDialog,
   DeleteDriveDataDialog,
   DisconnectDialog,
+  ProtectionDialog,
   RemoveDeviceDialog,
   SaveRecoveryCodeDialog,
 } from "./syncDialogs.jsx";
@@ -212,7 +214,7 @@ function DisconnectedSyncPage({ sync, onConnect }) {
       <SyncIntro
         motion={signingIn ? "syncing" : "flowing"}
         title="Your notes on every device"
-        text="End-to-end encrypted, kept in your own Google Drive."
+        text="Encrypted and kept in your own Google Drive. Your Google sign-in is all a new device needs."
       >
         {signingIn ? (
           <>
@@ -300,7 +302,7 @@ function StatusAlerts({ sync, onConnect, onOpenSyncDialog }) {
     case "new-code":
       alerts.push(stateAlert(
         KeyRound,
-        "The key was changed on another device. Enter the new recovery code to keep syncing.",
+        status.message || "The key was changed on another device. Enter the new recovery code to keep syncing.",
         <DataButton Icon={KeyRound} onClick={() => onOpenSyncDialog({ type: "new-code" })}>Enter code</DataButton>,
       ));
       break;
@@ -477,9 +479,11 @@ function DeviceCards({ status, onRemove }) {
   );
 }
 
-// The recovery code as six groups of four: dots until Show code asks main for it, then the code
-// itself with Copy, hidden again after a minute.
-function EncryptionCard({ api, onChangeKey }) {
+// How the notes in Drive are locked: by the Google sign-in (the default), or with extra protection,
+// by a recovery code only the user keeps. With it on, the code shows as six groups of four: dots
+// until Show code asks main for it, then the code itself with Copy, hidden again after a minute.
+function EncryptionCard({ api, protection, onChangeKey, onProtectionChange }) {
+  const isProtected = protection === "code";
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
   const hideTimer = useRef(0);
@@ -501,14 +505,19 @@ function EncryptionCard({ api, onChangeKey }) {
   return (
     <SyncSection label="Encryption">
       <div className="settings-card sync-vault">
-        <div className="sync-vault-head">
-          <span className="sync-vault-icon" aria-hidden="true"><ShieldCheck size={20} /></span>
+        <div className="sync-vault-head" data-setting-id="syncExtraProtection">
+          <span className="sync-vault-icon" aria-hidden="true">{isProtected ? <ShieldCheck size={20} /> : <Lock size={20} />}</span>
           <div className="sync-vault-text">
-            <b>End-to-end encrypted</b>
-            <span>Only your devices can read your notes.</span>
+            <b>Extra protection</b>
+            <span>
+              {isProtected
+                ? "On: only your devices and your recovery code open your notes. Google can't read them."
+                : "Off: your Google sign-in opens your notes on a new device. Turn it on so only you can read them, not even Google."}
+            </span>
           </div>
-          <DataButton Icon={KeyRound} onClick={onChangeKey}>Change key…</DataButton>
+          <Switch label="Extra protection" checked={isProtected} onChange={onProtectionChange} />
         </div>
+        {isProtected && (
         <div className="sync-vault-code" data-shown={code ? "true" : undefined}>
           <span className="sync-vault-code-label">Recovery code</span>
           <span className="sync-code-groups" data-testid={code ? "sync-recovery-code" : undefined} aria-label={code || "Hidden"}>
@@ -529,9 +538,13 @@ function EncryptionCard({ api, onChangeKey }) {
               <DataButton Icon={EyeOff} onClick={hide}>Hide</DataButton>
             </span>
           ) : (
-            <DataButton Icon={Eye} onClick={() => void show()}>Show code</DataButton>
+            <span className="sync-vault-code-actions">
+              <DataButton Icon={Eye} onClick={() => void show()}>Show code</DataButton>
+              <DataButton Icon={KeyRound} onClick={onChangeKey}>Change key…</DataButton>
+            </span>
           )}
         </div>
+        )}
       </div>
     </SyncSection>
   );
@@ -619,6 +632,22 @@ function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
   const thisDeviceLabel = getThisDeviceLabel(electronApi?.platform);
   const closeDialog = useCallback(() => setDialog(null), []);
 
+  // Extra protection on shows its new code next; off just closes.
+  const setProtection = async (on) => {
+    setChangeKeyState({ busy: true, error: "" });
+    try {
+      const result = await api.setProtection(on);
+      if (!result?.ok) {
+        setChangeKeyState({ busy: false, error: result?.error?.message || "Couldn't change extra protection. Try again." });
+        return;
+      }
+      setChangeKeyState({ busy: false, error: "" });
+      setDialog(on && result.code ? { type: "code", mode: "protected", code: result.code } : null);
+    } catch (error) {
+      setChangeKeyState({ busy: false, error: String(error?.message ?? error) });
+    }
+  };
+
   const rotateKey = async (afterRemove = false) => {
     setChangeKeyState({ busy: true, error: "" });
     try {
@@ -649,9 +678,14 @@ function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
       <DeviceCards status={status} onRemove={(device) => setDialog({ type: "remove", device })} />
       <EncryptionCard
         api={api}
+        protection={status.protection}
         onChangeKey={() => {
           setChangeKeyState({ busy: false, error: "" });
           setDialog({ type: "change-key" });
+        }}
+        onProtectionChange={(on) => {
+          setChangeKeyState({ busy: false, error: "" });
+          setDialog({ type: "protection", on });
         }}
       />
       {status.storage && <StorageGauge storage={status.storage} />}
@@ -667,6 +701,7 @@ function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
               return (
                 <RemoveDeviceDialog
                   device={current.device}
+                  protection={status.protection}
                   onCancel={closeDialog}
                   onConfirm={async ({ lost }) => {
                     await api.removeDevice(current.device.id);
@@ -676,6 +711,16 @@ function ConnectedSyncPage({ sync, onConnect, onOpenSyncDialog }) {
                     }
                     closeDialog();
                   }}
+                />
+              );
+            case "protection":
+              return (
+                <ProtectionDialog
+                  on={current.on}
+                  error={changeKeyState.error}
+                  isBusy={changeKeyState.busy}
+                  onCancel={closeDialog}
+                  onConfirm={() => void setProtection(current.on)}
                 />
               );
             case "change-key":

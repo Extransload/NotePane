@@ -216,7 +216,8 @@ export const SETTINGS_INDEX = [
   { page: "backup", id: "importBackup", title: "Import a backup", description: "Replaces your notes with a .notepane file.", keywords: "backup import restore data file workspace" },
   ...(HAS_SYNC ? [
     { page: "sync", id: "syncConnect", selector: ".sync-hero, [data-setting-id='syncConnect']", title: "Sync with Google Drive", description: "Keeps your notes the same on every device.", keywords: "sync google drive account cloud devices connect sign in status" },
-    { page: "sync", id: "syncRecoveryCode", title: "Recovery code", description: "The code a new device needs to sync.", keywords: "sync recovery code key encryption show" },
+    { page: "sync", id: "syncExtraProtection", title: "Extra protection", description: "Locks synced notes with a recovery code only you keep.", keywords: "sync encryption end-to-end e2e google privacy recovery code protect" },
+    { page: "sync", id: "syncRecoveryCode", title: "Recovery code", description: "With extra protection, the code a new device needs.", keywords: "sync recovery code key encryption show" },
     { page: "sync", id: "syncChangeKey", title: "Change key", description: "Locks synced notes with a new key and code.", keywords: "sync key rotate leaked lost device encryption" },
     { page: "sync", id: "syncDisconnect", title: "Disconnect this device", description: "Stops syncing here; notes stay.", keywords: "sync disconnect sign out turn off" },
     { page: "sync", id: "syncDeleteDriveData", title: "Delete synced data from Google Drive", description: "Removes NotePane's data from your Drive.", keywords: "sync delete drive data remove erase" },

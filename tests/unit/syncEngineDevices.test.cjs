@@ -53,7 +53,7 @@ function allTexts(device, noteId) {
 test("a removed device uploads what it has, disconnects itself, and joins again under a new ID", withWorld(async (world) => {
   const mac = addDevice(world, "Mac");
   const pc = addDevice(world, "PC");
-  const code = await connectAll([mac, pc]);
+  await connectAll([mac, pc]);
   const note = createNote(mac, "Shared", ["shared"]);
   await syncAll([mac, pc]);
   const pcId = pc.store.getDeviceId();
@@ -69,8 +69,7 @@ test("a removed device uploads what it has, disconnects itself, and joins again 
   await mac.engine.syncNow();
   assert.deepEqual(texts(mac.store.getStoredNote(note.id)), ["shared", "last words from PC"]);
 
-  await pc.engine.connect();
-  assert.equal((await pc.engine.enterRecoveryCode(code)).ok, true);
+  assert.equal((await pc.engine.connect()).ok, true);
   assert.notEqual(pc.store.getDeviceId(), pcId);
   await syncAll([pc, mac, pc]);
   assert.equal(pc.engine.isConnected(), true);
@@ -127,7 +126,7 @@ test("a vault.bin gone without a record stops sync as Sync data is missing until
 test("changing the key re-encrypts Drive, asks the other devices for the new code and drops the old key", withWorld(async (world) => {
   const devices = ["Mac", "PC", "Laptop"].map((name) => addDevice(world, name));
   const [mac, pc, laptop] = devices;
-  const oldCode = await connectAll(devices);
+  const oldCode = await connectAll(devices, { protect: true });
   const note = createNote(mac, "Secret", ["secret"]);
   await syncAll(devices);
   const oldKeyId = mac.engine.keyring.currentKeyId;
@@ -172,7 +171,7 @@ test("changing the key re-encrypts Drive, asks the other devices for the new cod
 test("a key change cut short is finished by another device once its lock is old", withWorld(async (world) => {
   const mac = addDevice(world, "Mac");
   const pc = addDevice(world, "PC");
-  await connectAll([mac, pc]);
+  await connectAll([mac, pc], { protect: true });
   const notes = ["a", "b", "c"].map((text) => createNote(mac, text, [text]));
   await syncAll([mac, pc]);
 

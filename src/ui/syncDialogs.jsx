@@ -224,9 +224,10 @@ export function SaveRecoveryCodeDialog({ code, mode = "first", local = false, on
   return (
     <SyncDialog
       title={mode === "rotated" ? "Save your new recovery code" : "Save your recovery code"}
-      message={mode === "rotated"
-        ? "The old code no longer works. Every other device asks for this new code once."
-        : "You'll enter this code once on each new device. Nobody else has it, not NotePane and not Google, so it can't be recovered if you lose it. If you lose every device and the code, the notes in Google Drive can't be read."}
+      message={{
+        rotated: "The old code no longer works. Every other device asks for this new code once.",
+        protected: "Extra protection is on. Every other device asks for this code once, and so does each new one. Nobody else has it, not NotePane and not Google, so it can't be recovered if you lose it.",
+      }[mode] ?? "You'll enter this code once on each new device. Nobody else has it, not NotePane and not Google, so it can't be recovered if you lose it. If you lose every device and the code, the notes in Google Drive can't be read."}
       local={local}
       onCancel={onCancel}
       actions={(
@@ -293,7 +294,7 @@ export function EnterRecoveryCodeDialog({
 
   const title = mode === "new-code" ? "Enter the new recovery code" : "Enter your recovery code";
   const defaultMessage = mode === "new-code"
-    ? "The key was changed on another device. Enter the new recovery code from that device to keep syncing. Your edits stay here meanwhile."
+    ? "Extra protection was turned on, or its key changed, on another device. Enter the recovery code from that device to keep syncing. Your edits stay here meanwhile."
     : `This Google account already syncs NotePane${joinFrom ? ` from ${joinFrom}` : ""}. Enter the recovery code you saved when you first turned on sync.`;
   return (
     <SyncDialog
@@ -1008,8 +1009,29 @@ export function DeleteDriveDataDialog({ status, onSyncNow, onConfirm, onCancel }
  * Removing another device (design 7.1). "This device was lost" goes on to change the key, since
  * the lost device still holds it.
  */
-export function RemoveDeviceDialog({ device, onConfirm, onCancel }) {
+export function RemoveDeviceDialog({ device, protection = "code", onConfirm, onCancel }) {
   const [lost, setLost] = useState(false);
+  // Without extra protection the Google sign-in is the key: a lost device is shut out in Google.
+  if (protection !== "code") {
+    return (
+      <SyncDialog
+        title={`Remove ${device.name}?`}
+        message={`${device.name} stops syncing the next time it opens. Its notes stay on it. To sync again it connects again.`}
+        local
+        onCancel={onCancel}
+        actions={(
+          <>
+            <SyncDialogButton onClick={onCancel}>Cancel</SyncDialogButton>
+            <SyncDialogButton kind="danger" onClick={() => onConfirm({ lost: false })}>Remove</SyncDialogButton>
+          </>
+        )}
+      >
+        <div className="trash-confirm-message">
+          If it was lost, also remove NotePane's access in your Google Account's security settings. Every device then signs in again.
+        </div>
+      </SyncDialog>
+    );
+  }
   return (
     <SyncDialog
       title={`Remove ${device.name}?`}
@@ -1033,6 +1055,30 @@ export function RemoveDeviceDialog({ device, onConfirm, onCancel }) {
         </div>
       )}
     </SyncDialog>
+  );
+}
+
+// Turning extra protection on (a new key and a recovery code, shown next) or off (the Google sign-in
+// opens the notes again).
+export function ProtectionDialog({ on, error, isBusy, onConfirm, onCancel }) {
+  return (
+    <SyncDialog
+      title={on ? "Turn on extra protection?" : "Turn off extra protection?"}
+      message={on
+        ? "Your notes in Google Drive are locked again with a new key and a recovery code only you keep. Google can't read them, and nobody who gets into your Google account can either. Every other device asks for the code once. If you lose every device and the code, the notes in Google Drive can't be read."
+        : "Your Google sign-in opens your notes on a new device again, and the recovery code is no longer needed. Anyone who gets into your Google account, or Google itself, could then read the notes in Google Drive."}
+      local
+      onCancel={onCancel}
+      actions={(
+        <>
+          {error && <span className="sync-dialog-error" role="alert">{error}</span>}
+          <SyncDialogButton onClick={onCancel}>Cancel</SyncDialogButton>
+          <SyncDialogButton kind={on ? "primary" : "danger"} disabled={isBusy} onClick={onConfirm}>
+            {isBusy ? (on ? "Turning on…" : "Turning off…") : (on ? "Turn on" : "Turn off")}
+          </SyncDialogButton>
+        </>
+      )}
+    />
   );
 }
 

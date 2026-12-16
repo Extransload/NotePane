@@ -125,6 +125,8 @@ function installFakeBridge(options = {}) {
     state: "synced",
     label: "Synced",
     account: { email: "you@gmail.com", accountId: "acct-1" },
+    // Extra protection on, as for a vault made before it was optional.
+    protection: "code",
     deviceName: "Mac mini",
     deviceId: "device-mini",
     deviceNames: { "device-mini": "Mac mini", "device-air": "MacBook Air", "device-imac": "iMac" },
@@ -270,6 +272,10 @@ function installFakeBridge(options = {}) {
             }
           : { ok: false, error: "wrong-code" }),
       rotateKey: record("rotateKey", { code: "N3WC-0DE0-0000-1111-2222-3333" }),
+      setProtection: record("setProtection", (on) => {
+        window.fakeSync.set({ protection: on ? "code" : "account" });
+        return { ok: true, code: on ? "PR0T-ECT0-0000-1111-2222-3333" : null };
+      }),
       confirmCodeSaved: record("confirmCodeSaved", () => {
         window.fakeSync.set({ state: "synced", label: "Synced", recoveryCode: undefined });
         return { ok: true };
@@ -617,6 +623,38 @@ test("Disconnect turns sync off here", async ({ page }) => {
   await page.getByRole("dialog", { name: "Disconnect this Mac?" }).getByRole("button", { name: "Disconnect" }).click();
   expect(await calls(page)).toContainEqual(["disconnect"]);
   await expect(settings(page).getByRole("button", { name: "Connect Google account" })).toBeVisible();
+});
+
+test("extra protection is off by default, turns on with a code to save, and off again after a warning", async ({ page }) => {
+  await openApp(page, { status: { protection: "account" } });
+  await openSyncPage(page);
+  const body = settings(page);
+  const toggle = body.getByRole("switch", { name: "Extra protection" });
+  await expect(toggle).not.toBeChecked();
+  await expect(body.locator('[data-setting-id="syncExtraProtection"]')).toContainText("your Google sign-in opens your notes");
+  // Without it there is no code to show or change.
+  await expect(body.getByRole("button", { name: "Show code" })).toHaveCount(0);
+  await expect(body.getByRole("button", { name: "Change key…" })).toHaveCount(0);
+
+  await toggle.click();
+  const turnOn = page.getByRole("dialog", { name: "Turn on extra protection?" });
+  await expect(turnOn).toContainText("Google can't read them");
+  await turnOn.getByRole("button", { name: "Turn on" }).click();
+  const saveCode = page.getByRole("dialog", { name: "Save your recovery code" });
+  await expect(saveCode).toContainText("Extra protection is on");
+  await expect(saveCode.getByTestId("sync-recovery-code")).toHaveText("PR0T-ECT0-0000-1111-2222-3333");
+  await saveCode.getByLabel("I saved my recovery code somewhere safe").check();
+  await saveCode.getByRole("button", { name: "Continue" }).click();
+  await expect(toggle).toBeChecked();
+  await expect(body.getByRole("button", { name: "Show code" })).toBeVisible();
+
+  await toggle.click();
+  const turnOff = page.getByRole("dialog", { name: "Turn off extra protection?" });
+  await expect(turnOff).toContainText("or Google itself, could then read");
+  await turnOff.getByRole("button", { name: "Turn off" }).click();
+  await expect(turnOff).toHaveCount(0);
+  await expect(toggle).not.toBeChecked();
+  expect((await calls(page)).filter(([name]) => name === "setProtection")).toEqual([["setProtection", true], ["setProtection", false]]);
 });
 
 test("removing a lost device goes on to change the key", async ({ page }) => {

@@ -24,8 +24,10 @@ test("code input ignores case, spaces and hyphens and reads I/L/O as digits", ()
 });
 
 test("a vault opens with its code in any spelling and not with another code", () => {
-  const created = vault.createVault();
+  const created = vault.createVault({ protect: true });
   assert.equal(vault.readVaultHeader(created.vaultFile).vaultId, created.vaultId);
+  assert.equal(vault.readVaultHeader(created.vaultFile).protected, true);
+  assert.throws(() => vault.openVault(created.vaultFile, null), VaultCodeError);
   const opened = vault.openVault(created.vaultFile, created.recoveryCode.toLowerCase().replace(/-/g, " "));
   assert.equal(opened.vaultId, created.vaultId);
   assert.deepEqual(vault.serializeKeyring(opened.keyring), vault.serializeKeyring(created.keyring));
@@ -38,19 +40,41 @@ test("a vault opens with its code in any spelling and not with another code", ()
 });
 
 test("the code is bound to the vault ID", () => {
-  const first = vault.createVault();
-  const other = vault.rewrapVault({ keyring: { ...first.keyring, vaultId: "other-vault" }, recoveryCode: first.recoveryCode });
+  const first = vault.createVault({ protect: true });
+  const other = vault.rewrapVault({ keyring: { ...first.keyring, vaultId: "other-vault" }, recoveryCode: first.recoveryCode, protect: true });
   // Same code, different vault ID -> a different wrapping key; swapping the header ID fails.
   const swapped = Buffer.concat([other.vaultFile.subarray(0, vault.readVaultHeader(other.vaultFile).headerLength), first.vaultFile.subarray(vault.readVaultHeader(first.vaultFile).headerLength)]);
   assert.throws(() => vault.openVault(swapped, first.recoveryCode), VaultCodeError);
   assert.equal(vault.openVault(other.vaultFile, first.recoveryCode).vaultId, "other-vault");
 });
 
-test("a newer vault.bin or file format is reported as newerFormat", () => {
+test("an account vault opens with no code, cannot be turned into a protected one, and code and account seal apart", () => {
   const created = vault.createVault();
+  assert.equal(created.recoveryCode, null);
+  const header = vault.readVaultHeader(created.vaultFile);
+  assert.deepEqual([header.format, header.protected], [2, false]);
+  // Whatever code is passed, the account's own key opens it.
+  assert.equal(vault.openVault(created.vaultFile, null).protected, false);
+  assert.equal(vault.openVault(created.vaultFile, vault.createRecoveryCode()).vaultId, created.vaultId);
+  // Its format byte is authenticated: flipping it to "protected" does not open with any code.
+  const flipped = Buffer.from(created.vaultFile);
+  flipped[7] = 1;
+  assert.throws(() => vault.openVault(flipped, vault.createRecoveryCode()), VaultCodeError);
+  // Turning protection on and off re-seals the same keyring.
+  const protectedVault = vault.rewrapVault({ keyring: created.keyring, protect: true });
+  assert.match(protectedVault.recoveryCode, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){5}$/);
+  assert.throws(() => vault.openVault(protectedVault.vaultFile, null), VaultCodeError);
+  const open = vault.rewrapVault({ keyring: vault.openVault(protectedVault.vaultFile, protectedVault.recoveryCode).keyring, protect: false });
+  assert.equal(open.recoveryCode, null);
+  assert.deepEqual(vault.serializeKeyring(vault.openVault(open.vaultFile, null).keyring), vault.serializeKeyring(created.keyring));
+  assert.throws(() => vault.rewrapVault({ keyring: created.keyring }), TypeError);
+});
+
+test("a newer vault.bin or file format is reported as newerFormat", () => {
+  const created = vault.createVault({ protect: true });
   const newer = Buffer.from(created.vaultFile);
-  newer[7] = 2;
-  assert.throws(() => vault.openVault(newer, created.recoveryCode), (error) => error instanceof VaultFormatError && error.newerFormat && error.format === 2);
+  newer[7] = 3;
+  assert.throws(() => vault.openVault(newer, created.recoveryCode), (error) => error instanceof VaultFormatError && error.newerFormat && error.format === 3);
   const file = vault.encryptFile(created.keyring, { kind: "note", id: "n1" }, Buffer.from("x"));
   file[3] = 2;
   assert.equal(vault.readFileHeader(file).newerFormat, true);
@@ -126,10 +150,10 @@ test("assets check their sha256 and get deterministic names per keyring", () => 
 });
 
 test("after rotation old files stay readable, new files use the new key and the old code stops working", () => {
-  const created = vault.createVault();
+  const created = vault.createVault({ protect: true });
   const oldFile = vault.encryptFile(created.keyring, { kind: "note", id: "n1" }, Buffer.from("old"));
   const oldName = vault.assetFileName(created.keyring, sha("x"));
-  const rotated = vault.rewrapVault({ keyring: created.keyring, rotate: true });
+  const rotated = vault.rewrapVault({ keyring: created.keyring, rotate: true, protect: true });
   assert.notEqual(rotated.recoveryCode, created.recoveryCode);
   assert.notEqual(rotated.keyring.currentKeyId, created.keyring.currentKeyId);
   assert.equal(rotated.keyring.keys.length, 2);
@@ -142,7 +166,7 @@ test("after rotation old files stay readable, new files use the new key and the 
   assert.notEqual(vault.assetFileName(opened.keyring, sha("x")), oldName);
   assert.equal(vault.assetFileName(opened.keyring, sha("x"), created.keyring.currentKeyId), oldName);
 
-  const final = vault.rewrapVault({ keyring: vault.dropOldKeys(opened.keyring), recoveryCode: rotated.recoveryCode });
+  const final = vault.rewrapVault({ keyring: vault.dropOldKeys(opened.keyring), recoveryCode: rotated.recoveryCode, protect: true });
   const finalKeyring = vault.openVault(final.vaultFile, rotated.recoveryCode).keyring;
   assert.equal(finalKeyring.keys.length, 1);
   assert.throws(() => vault.decryptFile(finalKeyring, { kind: "note", id: "n1" }, oldFile), VaultAuthError);

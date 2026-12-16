@@ -76,16 +76,21 @@ Markdown file. A PDF uses NotePane Light's colours whatever theme is selected.
 ### Sync across devices
 
 Sync is off until you turn it on, and NotePane works the same without it. It keeps every Mac and PC you use in step
-through a hidden NotePane folder in your own Google Drive; notes are encrypted on the device first, so neither Google
-nor NotePane can read them ([privacy policy](https://extransload.github.io/notepane/privacy/)).
+through a hidden NotePane folder in your own Google Drive. NotePane has no server and never receives your notes
+([privacy policy](https://extransload.github.io/notepane/privacy/)).
 
 **The first device.** Settings › Sync › **Connect Google account** opens Google's sign-in in your browser. NotePane asks
-only for its own app folder, not the rest of your Drive. It then shows a 24-character **recovery code**: save or copy
-it and tick "I saved my recovery code somewhere safe". The code is the only way to unlock your notes on a new device.
+only for its own app folder, not the rest of your Drive.
 
-**Every other device.** Connect the same Google account, enter the recovery code, and the notes of both devices are
-combined; nothing on either side is deleted. A device that already has a connected NotePane shows the code again under
-Settings › Sync › **Show code**.
+**Every other device.** Connect the same Google account, and the notes of both devices are combined; nothing on either
+side is deleted.
+
+**Extra protection.** Notes are encrypted in Drive, and by default your Google sign-in is what opens them on a new
+device, so someone who gets into your Google account, or Google itself, could read them. Settings › Sync ›
+**Extra protection** locks them with a 24-character **recovery code** only you keep instead: save or copy it and tick
+"I saved my recovery code somewhere safe". Every other device asks for the code once, and so does each new one; a
+connected device shows it again under **Show code**. Turning it on also changes the key. Lose every device and the code,
+and the notes in Drive can't be read. Turning it off goes back to the Google sign-in.
 
 **While you work.**
 
@@ -107,4 +112,5 @@ device deletes many notes at once, nothing is deleted here until you choose **De
 
 **Turning it off.** Settings › Sync › Turn off sync › **Disconnect** stops this device and keeps its notes.
 **Delete synced data** removes NotePane's folder from your Drive and turns sync off on every device; the notes stay on
-each one. **Change key…** makes a new recovery code, for example if the old one was seen by someone else.
+each one. With extra protection on, **Change key…** makes a new recovery code, for example if the old one was seen by
+someone else.

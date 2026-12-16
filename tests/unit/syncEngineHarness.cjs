@@ -118,23 +118,33 @@ function addDevice(world, name, { userDataPath = path.join(world.root, name), se
   return device;
 }
 
-// The first device connects and saves its code; the others join with it.
-async function connectAll(devices) {
+// The first device connects; the others join with the Google sign-in alone. With `protect`, the
+// first device turns on extra protection and the others join with its recovery code, which is
+// returned (null without it).
+async function connectAll(devices, { protect = false } = {}) {
   const [first, ...rest] = devices;
   const result = await first.engine.connect();
   if (!result.ok) {
     throw new Error(`connect failed: ${JSON.stringify(result)}`);
   }
-  first.engine.confirmCodeSaved();
-  const { code } = first.engine.showRecoveryCode();
+  let code = null;
+  if (protect) {
+    const protectedResult = await first.engine.setProtection(true);
+    if (!protectedResult.ok || !protectedResult.code) {
+      throw new Error(`protection failed: ${JSON.stringify(protectedResult)}`);
+    }
+    code = protectedResult.code;
+  }
   for (const device of rest) {
     const connected = await device.engine.connect();
-    if (!connected.needsCode) {
-      throw new Error(`join did not ask for the code: ${JSON.stringify(connected)}`);
+    if (Boolean(connected.needsCode) !== protect || (!protect && !connected.ok)) {
+      throw new Error(`join went another way than expected: ${JSON.stringify(connected)}`);
     }
-    const joined = await device.engine.enterRecoveryCode(code);
-    if (!joined.ok) {
-      throw new Error(`join failed: ${JSON.stringify(joined)}`);
+    if (protect) {
+      const joined = await device.engine.enterRecoveryCode(code);
+      if (!joined.ok) {
+        throw new Error(`join failed: ${JSON.stringify(joined)}`);
+      }
     }
   }
   return code;

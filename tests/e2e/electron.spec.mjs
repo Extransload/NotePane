@@ -3503,13 +3503,13 @@ test("two app instances sync a note through one fake Drive folder", async () => 
     await expect.poll(() => syncState(pageB)).toBe("off");
 
     expect(await pageA.evaluate(() => window.blocknoteSticky.sync.connect())).toEqual({ ok: true });
-    expect(await syncState(pageA)).toBe("save-code");
-    const { code } = await pageA.evaluate(() => window.blocknoteSticky.sync.showRecoveryCode());
-    await pageA.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
+    expect(await syncState(pageA)).toBe("synced");
 
-    expect(await pageB.evaluate(() => window.blocknoteSticky.sync.connect())).toEqual({ ok: true, needsCode: true });
-    const joined = await pageB.evaluate((recoveryCode) => window.blocknoteSticky.sync.enterRecoveryCode(recoveryCode), code);
+    // The second instance joins with the Google sign-in alone; extra protection is off by default.
+    const joined = await pageB.evaluate(() => window.blocknoteSticky.sync.connect());
     expect(joined.ok).toBe(true);
+    expect(joined.needsCode).toBeUndefined();
+    expect(await pageB.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.protection))).toBe("account");
 
     const noteId = await pageA.evaluate(async () => {
       const note = await window.blocknoteSticky.createNote();
@@ -3550,7 +3550,6 @@ test("switching notes does not draw the header's sync check in again", async () 
     const page = await app.firstWindow();
     await expect.poll(() => page.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.state))).toBe("off");
     await page.evaluate(() => window.blocknoteSticky.sync.connect());
-    await page.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
     await page.evaluate(async () => {
       const write = (noteId, line) => window.blocknoteSticky.saveContent({
         noteId,
@@ -3590,10 +3589,11 @@ test("a note open on the second instance takes in an edit from the first without
     const pageB = await second.firstWindow();
     await expect.poll(() => pageA.evaluate(() => window.blocknoteSticky.sync.getStatus().then((status) => status.state))).toBe("off");
     await pageA.evaluate(() => window.blocknoteSticky.sync.connect());
-    const { code } = await pageA.evaluate(() => window.blocknoteSticky.sync.showRecoveryCode());
-    await pageA.evaluate(() => window.blocknoteSticky.sync.confirmCodeSaved());
-    await pageB.evaluate(() => window.blocknoteSticky.sync.connect());
-    await pageB.evaluate((recoveryCode) => window.blocknoteSticky.sync.enterRecoveryCode(recoveryCode), code);
+    // Extra protection on: the second instance joins with the recovery code.
+    const { code } = await pageA.evaluate(() => window.blocknoteSticky.sync.setProtection(true));
+    expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){5}$/);
+    expect(await pageB.evaluate(() => window.blocknoteSticky.sync.connect())).toEqual({ ok: true, needsCode: true });
+    expect((await pageB.evaluate((recoveryCode) => window.blocknoteSticky.sync.enterRecoveryCode(recoveryCode), code)).ok).toBe(true);
 
     const write = (page, id, text) => page.evaluate(({ noteId, line }) => window.blocknoteSticky.saveContent({
       noteId,

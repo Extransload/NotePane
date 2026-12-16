@@ -209,6 +209,8 @@ class SyncEngine {
     this.error = null;
     // While joining: { account, vaultFileId } until the recovery code is entered.
     this.pendingJoin = null;
+    // A vault of the account replaced this one during a round: joined once the round ends.
+    this.joinAfterRound = false;
     // An empty account another than the last one, signed in and waiting for the user's yes (7.3).
     this.pendingEmptyAccount = null;
     this.running = null;
@@ -496,6 +498,9 @@ class SyncEngine {
         : null,
       joinFrom: null,
       recoveryCode: state === "save-code" ? this.recoveryCode : null,
+      // "code": extra protection, only a recovery code opens the notes; "account": the Google
+      // sign-in does.
+      protection: connected ? (this.recoveryCode ? "code" : "account") : null,
       joinResult: connected ? this.state.joinResult ?? null : null,
     };
   }
@@ -805,7 +810,7 @@ class SyncEngine {
       if (creating) {
         this.secrets.update({ syncCreatingVault: null });
       }
-      return this.askForCode(account, firstVault(vaults), null);
+      return this.joinOrAskForCode(account, firstVault(vaults), null);
     }
     const lastAccountId = this.local.lastAccountId();
     if (!creating && !startEmpty && lastAccountId && lastAccountId !== account.accountId) {
@@ -820,9 +825,9 @@ class SyncEngine {
       this.emitStatus();
       return { ok: false, error: this.error };
     }
-    // The first device (5.5): the keyring and code are kept before vault.bin exists, so a
-    // vault.bin on Drive always has its code on this device; then wait, and look again before
-    // showing the code.
+    // The first device (5.5): the keyring is kept before vault.bin exists, so a vault.bin on Drive
+    // always has its keyring on this device; then wait, and look again. A new vault is the
+    // account's, with no recovery code; extra protection is turned on later in Settings › Sync.
     if (!creating) {
       const created = this.vault.createVault();
       const [vaultFileId] = await this.drive.generateIds(1);
@@ -853,7 +858,7 @@ class SyncEngine {
       const winner = firstVault((await this.drive.listAll()).filter((file) => file.name === VAULT_FILE));
       if (winner && winner.id !== creating.vaultFileId) {
         await this.abandonVault(creating);
-        return this.askForCode(account, winner, "Another device just started syncing. Enter that device's recovery code.");
+        return this.joinOrAskForCode(account, winner, "Another device just started syncing. Enter that device's recovery code.");
       }
     } catch (error) {
       // Nobody else can open this vault.bin yet: it goes. When even that fails, the kept keyring
@@ -862,9 +867,11 @@ class SyncEngine {
       throw error;
     }
     const keyring = this.vault.parseKeyring(creating.keyring);
-    this.saveKeys(keyring, creating.recoveryCode);
+    const recoveryCode = creating.recoveryCode ?? null;
+    this.saveKeys(keyring, recoveryCode);
     this.secrets.update({ syncCreatingVault: null });
-    this.beginConnection(account, keyring.vaultId, creating.vaultFileId, { codeSaved: false });
+    // Only a vault with a recovery code waits for the code to be saved.
+    this.beginConnection(account, keyring.vaultId, creating.vaultFileId, { codeSaved: recoveryCode === null });
     await this.runRound({ flush: true });
     return { ok: true };
   }
@@ -872,7 +879,8 @@ class SyncEngine {
   // The first vault this device began making, as kept in secrets.json, or null.
   readCreatingVault() {
     const creating = this.secrets.read()?.syncCreatingVault;
-    return creating && typeof creating.vaultFileId === "string" && creating.keyring && creating.recoveryCode && creating.vaultFile
+    return creating && typeof creating.vaultFileId === "string" && creating.keyring && creating.vaultFile
+      && (creating.recoveryCode === null || creating.recoveryCode === undefined || typeof creating.recoveryCode === "string")
       ? creating
       : null;
   }
@@ -888,6 +896,28 @@ class SyncEngine {
     this.message = message;
     this.emitStatus();
     return { ok: true, needsCode: true };
+  }
+
+  // Joins an existing vault: at once when it is the account's, or after its recovery code when it
+  // has extra protection.
+  async joinOrAskForCode(account, vaultFile, message) {
+    let header;
+    try {
+      header = this.vault.readVaultHeader(await this.drive.get(vaultFile.id));
+    } catch (error) {
+      if (!error?.newerFormat) {
+        throw error;
+      }
+      this.pendingJoin = { account, vaultFileId: vaultFile.id };
+      this.phase = "update-to-sync";
+      this.emitStatus();
+      return { ok: false, error: { code: "update", message: LABELS["update-to-sync"] } };
+    }
+    if (header.protected) {
+      return this.askForCode(account, vaultFile, message);
+    }
+    this.pendingJoin = { account, vaultFileId: vaultFile.id };
+    return this.enterRecoveryCode(null);
   }
 
   // A fresh connection to `vaultId`: a new device ID so no old record of this device applies
@@ -934,13 +964,16 @@ class SyncEngine {
     }
   }
 
-  // The recovery code: joining a vault, or the new code after another device changed the key.
+  // The recovery code: joining a vault, or the new code after another device changed the key or
+  // turned on extra protection. `null` joins a vault of the account, which needs no code.
   async enterRecoveryCode(text) {
-    let code;
-    try {
-      code = this.vault.normalizeRecoveryCode(text);
-    } catch {
-      return { ok: false, error: "wrong-code" };
+    let code = null;
+    if (text !== null) {
+      try {
+        code = this.vault.normalizeRecoveryCode(text);
+      } catch {
+        return { ok: false, error: "wrong-code" };
+      }
     }
     const vaultFileId = this.pendingJoin?.vaultFileId ?? this.state?.vaultFileId;
     if (!vaultFileId) {
@@ -962,16 +995,18 @@ class SyncEngine {
       this.emitStatus();
       return { ok: false, error: this.error.code };
     }
+    // The code is kept only for a vault that needs it.
+    const keptCode = opened.protected ? code : null;
     if (this.isConnected() && opened.vaultId === this.state.vaultId) {
       // A key change elsewhere (3.4-5): the new keyring joins the old keys kept here.
-      this.saveKeys(this.vault.mergeKeyrings(this.keyring, opened.keyring), code);
+      this.saveKeys(this.vault.mergeKeyrings(this.keyring, opened.keyring), keptCode);
       this.phase = null;
       this.message = null;
       await this.runRound({ flush: true });
       return { ok: true };
     }
     const account = this.pendingJoin?.account ?? { accountId: this.state?.accountId, email: this.state?.email };
-    this.saveKeys(opened.keyring, code);
+    this.saveKeys(opened.keyring, keptCode);
     this.beginConnection(account, opened.vaultId, vaultFileId, { codeSaved: true });
     await this.runRound({ flush: true });
     return { ok: true, joinResult: this.state?.joinResult ?? null };
@@ -1125,6 +1160,11 @@ class SyncEngine {
   }
 
   afterRounds() {
+    if (this.joinAfterRound) {
+      // A vault of the account took this one's place: joined without a code (checkVault).
+      this.joinAfterRound = false;
+      this.enterRecoveryCode(null).catch((error) => this.log.error?.("[NotePane] Joining the new vault failed:", error));
+    }
     this.emitStatus();
     if (this.isConnected() && !["needs-code", "new-code", "turned-off", "update-to-sync"].includes(this.phase)) {
       // An edit held back by UPLOAD_GAP_MS goes up the moment its gap ends, not at the next poll.
@@ -1303,13 +1343,19 @@ class SyncEngine {
       throw error;
     }
     if (header.vaultId !== this.state.vaultId) {
-      // Another vault took this one's place (its data was deleted and sync started again).
+      // Another vault took this one's place (its data was deleted and sync started again): one of
+      // the account is joined once this round ends, one with extra protection asks for its code.
       const account = { accountId: this.state.accountId, email: this.state.email };
       const vaultFileId = this.state.vaultFileId;
       this.forgetConnection({ keepTokens: true });
       this.pendingJoin = { account, vaultFileId };
-      this.phase = "needs-code";
-      this.message = "Sync was started again from another device. Enter its recovery code.";
+      if (header.protected) {
+        this.phase = "needs-code";
+        this.message = "Sync was started again from another device. Enter its recovery code.";
+      } else {
+        this.phase = "signing-in";
+        this.joinAfterRound = true;
+      }
       return false;
     }
     let opened;
@@ -1318,7 +1364,9 @@ class SyncEngine {
     } catch (error) {
       if (error instanceof this.vault.VaultCodeError) {
         this.phase = "new-code";
-        this.message = "The encryption key was changed on another device. Enter the new recovery code.";
+        this.message = this.recoveryCode
+          ? "The encryption key was changed on another device. Enter the new recovery code."
+          : "Extra protection was turned on on another device. Enter its recovery code to keep syncing.";
         return false;
       }
       if (error?.newerFormat) {
@@ -1329,8 +1377,11 @@ class SyncEngine {
     }
     this.vaultKeyring = opened.keyring;
     const merged = this.vault.mergeKeyrings(this.keyring, opened.keyring);
-    if (canonicalJson(this.vault.serializeKeyring(merged)) !== canonicalJson(this.vault.serializeKeyring(this.keyring))) {
-      this.saveKeys(merged, this.recoveryCode);
+    // Extra protection turned off on another device: the code is no longer needed here.
+    const code = opened.protected ? this.recoveryCode : null;
+    if (code !== this.recoveryCode
+      || canonicalJson(this.vault.serializeKeyring(merged)) !== canonicalJson(this.vault.serializeKeyring(this.keyring))) {
+      this.saveKeys(merged, code);
     }
     if (this.vaultRecheck) {
       this.vaultRecheck = false;
@@ -1366,7 +1417,7 @@ class SyncEngine {
       if (!this.isConnected() || this.phase !== "data-missing") {
         return { ok: false };
       }
-      const sealed = this.vault.rewrapVault({ keyring: this.keyring, recoveryCode: this.recoveryCode });
+      const sealed = this.vault.rewrapVault({ keyring: this.keyring, recoveryCode: this.recoveryCode, protect: this.recoveryCode !== null });
       const vaultFileId = await this.takeFileId();
       const file = await this.drive.create({ id: vaultFileId, name: VAULT_FILE, data: sealed.vaultFile });
       this.recordOwnFile(file);
@@ -2729,13 +2780,60 @@ class SyncEngine {
       if (!lock) {
         return { ok: false, error: { code: "busy", message: "The key is being changed on another device." } };
       }
-      const sealed = this.vault.rewrapVault({ keyring: this.vault.mergeKeyrings(this.vaultKeyring, this.keyring), rotate: true });
+      // A vault with extra protection gets a new code with its new key; the account's needs none.
+      const sealed = this.vault.rewrapVault({
+        keyring: this.vault.mergeKeyrings(this.vaultKeyring, this.keyring),
+        rotate: true,
+        protect: this.recoveryCode !== null,
+      });
       const file = await this.drive.update(this.state.vaultFileId, sealed.vaultFile);
       this.recordOwnFile(file);
       this.vaultKeyring = sealed.keyring;
       this.saveKeys(this.vault.mergeKeyrings(this.keyring, sealed.keyring), sealed.recoveryCode);
       this.saveState();
       await this.continueRotation();
+      this.saveState();
+      return { ok: true, code: sealed.recoveryCode };
+    });
+  }
+
+  // Extra protection on or off (Settings › Sync). On: vault.bin is sealed with a new recovery code
+  // and the key changes too, since the old one sat in Drive where the account could read it; every
+  // other device asks for the code once. Off: vault.bin is sealed for the account again, keeping the
+  // key, and the other devices go on without the code. Returns { ok, code } (the new code when on).
+  async setProtection(on) {
+    return this.runAction(async () => {
+      if (!this.isConnected()) {
+        return { ok: false, error: { code: "not-connected" } };
+      }
+      await this.refreshFiles();
+      if (!(await this.checkVault())) {
+        return { ok: false, error: { code: "failed", message: LABELS[this.phase] ?? "Sync is not ready" } };
+      }
+      if ((this.recoveryCode !== null) === on) {
+        return { ok: true, code: this.recoveryCode };
+      }
+      const lock = await this.takeRotateLock();
+      if (!lock) {
+        return { ok: false, error: { code: "busy", message: "The key is being changed on another device." } };
+      }
+      const sealed = this.vault.rewrapVault({
+        keyring: this.vault.mergeKeyrings(this.vaultKeyring, this.keyring),
+        rotate: on,
+        protect: on,
+      });
+      const file = await this.drive.update(this.state.vaultFileId, sealed.vaultFile);
+      this.recordOwnFile(file);
+      this.vaultKeyring = sealed.keyring;
+      this.saveKeys(this.vault.mergeKeyrings(this.keyring, sealed.keyring), sealed.recoveryCode);
+      this.saveState();
+      if (on) {
+        await this.continueRotation();
+      } else {
+        for (const record of this.recordsOfKind("rotate-lock")) {
+          await this.removeFile(record.id);
+        }
+      }
       this.saveState();
       return { ok: true, code: sealed.recoveryCode };
     });
@@ -2802,7 +2900,11 @@ class SyncEngine {
     if (await this.reencryptAll(current)) {
       return;
     }
-    const sealed = this.vault.rewrapVault({ keyring: this.vault.dropOldKeys(vaultKeyring), recoveryCode: this.recoveryCode });
+    const sealed = this.vault.rewrapVault({
+      keyring: this.vault.dropOldKeys(vaultKeyring),
+      recoveryCode: this.recoveryCode,
+      protect: this.recoveryCode !== null,
+    });
     const file = await this.drive.update(this.state.vaultFileId, sealed.vaultFile);
     this.recordOwnFile(file);
     this.vaultKeyring = sealed.keyring;

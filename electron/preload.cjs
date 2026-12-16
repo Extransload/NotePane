@@ -147,6 +147,8 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
     showRecoveryCode: () => ipcRenderer.invoke("sync:show-recovery-code"),
     enterRecoveryCode: (code) => ipcRenderer.invoke("sync:enter-recovery-code", code),
     rotateKey: () => ipcRenderer.invoke("sync:rotate-key"),
+    // Extra protection on (a recovery code; returns { ok, code }) or off (the Google sign-in opens the notes).
+    setProtection: (on) => ipcRenderer.invoke("sync:set-protection", on),
     confirmCodeSaved: () => ipcRenderer.invoke("sync:confirm-code-saved"),
     confirmDeletions: (payload) => ipcRenderer.invoke("sync:confirm-deletions", payload),
     listRecentlyDeleted: () => ipcRenderer.invoke("sync:list-recently-deleted"),

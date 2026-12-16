@@ -6,14 +6,21 @@
 // takes in a newer keyring without losing old keys.
 //
 // vault.bin:  "NPVAULT" | format u8 | vaultId length u8 | vaultId utf8 | IV(12) | tag(16) | ciphertext
-//             ciphertext = AES-256-GCM(JSON keyring) under HKDF-SHA256(code, salt=vaultId, "notepane-vault-kek"),
-//             everything before the IV is authenticated as additional data.
+//             ciphertext = AES-256-GCM(JSON keyring), everything before the IV authenticated as additional data,
+//             under a key the format names:
+//             1, extra protection: HKDF-SHA256(recovery code, salt=vaultId, "notepane-vault-kek"); only the code
+//                opens it, so neither Google nor anyone in the Google account can read the notes.
+//             2, the account (the default): HKDF-SHA256(vaultId, salt=vaultId, "notepane-vault-account"); whoever can
+//                read the Drive app folder can open it, so the Google sign-in is all a new device needs.
 // file:       "NPE" | format u8 | vaultId length u8 | vaultId utf8 | keyId(8) | IV(12) | tag(16) | ciphertext
 //             additional data = the header before the IV, then kind, NUL, id.
 const crypto = require("node:crypto");
 
 const VAULT_MAGIC = Buffer.from("NPVAULT", "ascii");
-const VAULT_FORMAT = 1;
+// Sealed with a recovery code (extra protection), or only with the vault's own ID (the account).
+const VAULT_FORMAT_CODE = 1;
+const VAULT_FORMAT_ACCOUNT = 2;
+const VAULT_FORMAT_NEWEST = VAULT_FORMAT_ACCOUNT;
 const FILE_MAGIC = Buffer.from("NPE", "ascii");
 const FILE_FORMAT = 1;
 const KEY_ID_BYTES = 8;
@@ -161,22 +168,28 @@ function normalizeRecoveryCode(text) {
   return formatRecoveryCode(compact);
 }
 
+// The key that seals the keyring: the recovery code's, or, with no code, the vault ID's own.
 function wrappingKey(recoveryCode, vaultId) {
+  const salt = Buffer.from(vaultId, "utf8");
+  if (recoveryCode === null) {
+    return hkdf(salt, salt, "notepane-vault-account");
+  }
   const code = normalizeRecoveryCode(recoveryCode).replace(/-/g, "");
-  return hkdf(Buffer.from(code, "ascii"), Buffer.from(vaultId, "utf8"), "notepane-vault-kek");
+  return hkdf(Buffer.from(code, "ascii"), salt, "notepane-vault-kek");
 }
 
 // vault.bin -------------------------------------------------------------------------------------
 
-function vaultHeader(vaultId) {
+function vaultHeader(vaultId, format) {
   const id = Buffer.from(vaultId, "utf8");
   if (!id.length || id.length > 255) throw new VaultFormatError("The vault ID is not valid.");
-  return Buffer.concat([VAULT_MAGIC, Buffer.from([VAULT_FORMAT, id.length]), id]);
+  return Buffer.concat([VAULT_MAGIC, Buffer.from([format, id.length]), id]);
 }
 
+// `recoveryCode` null seals it for the account (format 2), a code for extra protection (format 1).
 function sealVault(keyring, recoveryCode) {
   const { vaultId } = keyring;
-  const header = vaultHeader(vaultId);
+  const header = vaultHeader(vaultId, recoveryCode === null ? VAULT_FORMAT_ACCOUNT : VAULT_FORMAT_CODE);
   const iv = crypto.randomBytes(IV_BYTES);
   const cipher = crypto.createCipheriv("aes-256-gcm", wrappingKey(recoveryCode, vaultId), iv);
   cipher.setAAD(header);
@@ -184,33 +197,36 @@ function sealVault(keyring, recoveryCode) {
   return Buffer.concat([header, iv, cipher.getAuthTag(), body]);
 }
 
-// { vaultId, format, headerLength } without the code. Throws VaultFormatError; `newerFormat` is true when a
-// newer app wrote it ("Update to sync").
+// { vaultId, format, headerLength, protected } without the code; `protected` is true when only a recovery
+// code opens it. Throws VaultFormatError; `newerFormat` is true when a newer app wrote it ("Update to sync").
 function readVaultHeader(vaultFile) {
   const data = Buffer.from(vaultFile);
   const at = VAULT_MAGIC.length;
   if (data.length < at + 2 || !data.subarray(0, at).equals(VAULT_MAGIC)) throw new VaultFormatError();
   const format = data[at];
-  if (format > VAULT_FORMAT) throw new VaultFormatError(`Vault format ${format} is newer than this app.`, { newerFormat: true, format });
-  if (format !== VAULT_FORMAT) throw new VaultFormatError(undefined, { format });
+  if (format > VAULT_FORMAT_NEWEST) throw new VaultFormatError(`Vault format ${format} is newer than this app.`, { newerFormat: true, format });
+  if (format !== VAULT_FORMAT_CODE && format !== VAULT_FORMAT_ACCOUNT) throw new VaultFormatError(undefined, { format });
   const idLength = data[at + 1];
   const headerLength = at + 2 + idLength;
   if (!idLength || data.length < headerLength + IV_BYTES + TAG_BYTES) throw new VaultFormatError();
-  return { vaultId: data.subarray(at + 2, headerLength).toString("utf8"), format, headerLength };
+  return { vaultId: data.subarray(at + 2, headerLength).toString("utf8"), format, headerLength, protected: format === VAULT_FORMAT_CODE };
 }
 
-function createVault() {
+// A new vault, for the account (no code) unless `protect` asks for a recovery code.
+function createVault({ protect = false } = {}) {
   const vaultId = crypto.randomUUID();
   const keyring = createKeyring(vaultId);
-  const recoveryCode = createRecoveryCode();
+  const recoveryCode = protect ? createRecoveryCode() : null;
   return { vaultId, keyring, recoveryCode, vaultFile: sealVault(keyring, recoveryCode) };
 }
 
-// { vaultId, keyring }; a wrong code throws VaultCodeError, a damaged file VaultFormatError.
+// { vaultId, keyring, protected }. An account vault opens without a code, whatever is passed; a protected one
+// needs its code: a wrong or missing code throws VaultCodeError, a damaged file VaultFormatError.
 function openVault(vaultFile, recoveryCode) {
   const data = Buffer.from(vaultFile);
-  const { vaultId, headerLength } = readVaultHeader(data);
-  const key = wrappingKey(recoveryCode, vaultId);
+  const { vaultId, headerLength, protected: isProtected } = readVaultHeader(data);
+  if (isProtected && !recoveryCode) throw new VaultCodeError("This vault needs its recovery code.");
+  const key = wrappingKey(isProtected ? recoveryCode : null, vaultId);
   const iv = data.subarray(headerLength, headerLength + IV_BYTES);
   const tag = data.subarray(headerLength + IV_BYTES, headerLength + IV_BYTES + TAG_BYTES);
   let plain;
@@ -224,15 +240,17 @@ function openVault(vaultFile, recoveryCode) {
   }
   const keyring = parseKeyring(JSON.parse(plain.toString("utf8")));
   if (keyring.vaultId !== vaultId) throw new VaultFormatError("The vault file's keyring belongs to another vault.");
-  return { vaultId, keyring };
+  return { vaultId, keyring, protected: isProtected };
 }
 
-// Re-seal a keyring (its own vaultId). With `rotate: true` a new current key is added (old keys kept);
-// with no `recoveryCode` a new code is made, otherwise that code is reused (e.g. after `dropOldKeys`).
-// Returns { vaultId, keyring, recoveryCode, vaultFile }.
-function rewrapVault({ keyring, recoveryCode = null, rotate = false }) {
+// Re-seal a keyring (its own vaultId). With `rotate: true` a new current key is added (old keys kept).
+// `protect: false` seals it for the account, with no code; `protect: true` with a recovery code, the one given
+// (e.g. after `dropOldKeys`) or a new one. Returns { vaultId, keyring, recoveryCode (null for the account),
+// vaultFile }.
+function rewrapVault({ keyring, recoveryCode = null, rotate = false, protect }) {
+  if (typeof protect !== "boolean") throw new TypeError("rewrapVault needs `protect`");
   const nextKeyring = rotate ? rotateKeyring(keyring) : keyring;
-  const code = recoveryCode ? normalizeRecoveryCode(recoveryCode) : createRecoveryCode();
+  const code = !protect ? null : recoveryCode ? normalizeRecoveryCode(recoveryCode) : createRecoveryCode();
   return { vaultId: nextKeyring.vaultId, keyring: nextKeyring, recoveryCode: code, vaultFile: sealVault(nextKeyring, code) };
 }
 

@@ -2534,6 +2534,7 @@ function installIpcHandlers() {
   ipcMain.handle("sync:enter-recovery-code", (_event, code) =>
     runSyncAction(() => syncEngine.enterRecoveryCode(String(code ?? ""))));
   ipcMain.handle("sync:rotate-key", () => runSyncAction(() => syncEngine.rotateKey()));
+  ipcMain.handle("sync:set-protection", (_event, on) => runSyncAction(() => syncEngine.setProtection(on === true)));
   ipcMain.handle("sync:confirm-code-saved", () => syncEngine.confirmCodeSaved());
   ipcMain.handle("sync:confirm-deletions", (_event, payload) =>
     runSyncAction(() => syncEngine.confirmDeletions({ deleteHere: payload?.deleteHere === true })));

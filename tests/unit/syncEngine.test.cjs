@@ -17,6 +17,7 @@ const {
   texts,
 } = require("./syncEngineHarness.cjs");
 const { createSyncEngine } = require("../../electron/sync/syncEngine.cjs");
+const vault = require("../../electron/sync/vault.cjs");
 
 function withWorld(run) {
   return async () => {
@@ -33,7 +34,7 @@ function noteFiles(world) {
   return driveFiles(world).filter((file) => file.name.startsWith("note-"));
 }
 
-test("the first device makes the vault and shows its code; a second device joins with it", withWorld(async (world) => {
+test("the first device makes the account's vault, and a second device joins with the Google sign-in alone", withWorld(async (world) => {
   const mac = addDevice(world, "Mac");
   const pc = addDevice(world, "PC");
   assert.equal(mac.engine.getStatus().state, "off");
@@ -42,25 +43,61 @@ test("the first device makes the vault and shows its code; a second device joins
   const connected = await mac.engine.connect();
   assert.deepEqual(connected, { ok: true });
   const status = mac.engine.getStatus();
-  assert.equal(status.state, "save-code");
-  assert.match(status.recoveryCode, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){5}$/);
+  assert.equal(status.state, "synced");
+  assert.equal(status.protection, "account");
+  assert.equal(status.recoveryCode, null);
   assert.equal(status.account.email, "you@example.com");
-  mac.engine.confirmCodeSaved();
-  assert.equal(mac.engine.getStatus().state, "synced");
-  assert.equal(mac.engine.getStatus().recoveryCode, null);
+  assert.equal(mac.secrets.read().syncRecoveryCode, undefined);
 
-  const join = await pc.engine.connect();
-  assert.deepEqual(join, { ok: true, needsCode: true });
-  assert.equal(pc.engine.getStatus().state, "needs-code");
-  assert.deepEqual(await pc.engine.enterRecoveryCode("AAAA-BBBB-CCCC-DDDD-EEEE-FFFF"), { ok: false, error: "wrong-code" });
-  const code = mac.engine.showRecoveryCode().code;
-  const joined = await pc.engine.enterRecoveryCode(code.toLowerCase().replaceAll("-", " "));
+  const joined = await pc.engine.connect();
   assert.equal(joined.ok, true);
+  assert.equal(joined.needsCode, undefined);
   assert.ok(fs.existsSync(joined.joinResult.safetyCopyPath));
   assert.equal(pc.engine.getStatus().state, "synced");
+  assert.equal(pc.engine.getStatus().protection, "account");
   await syncAll([mac, pc]);
   assert.deepEqual(mac.engine.listDevices().map((device) => device.name).sort(), ["Mac", "PC"]);
   assert.equal(mac.engine.listDevices().find((device) => device.isThisDevice).name, "Mac");
+}));
+
+test("extra protection changes the key and asks the other devices for its code; turning it off needs no code", withWorld(async (world) => {
+  const mac = addDevice(world, "Mac");
+  const pc = addDevice(world, "PC");
+  await connectAll([mac, pc]);
+  const note = createNote(mac, "Plan", ["before"]);
+  await syncAll([mac, pc]);
+  const oldKeyId = mac.engine.keyring.currentKeyId;
+
+  const turnedOn = await mac.engine.setProtection(true);
+  assert.equal(turnedOn.ok, true);
+  assert.match(turnedOn.code, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){5}$/);
+  assert.equal(mac.engine.getStatus().protection, "code");
+  // The key the account could read is gone from Drive once the files are written again under the new one.
+  assert.notEqual(mac.engine.keyring.currentKeyId, oldKeyId);
+  assert.equal(mac.engine.vaultKeyring.keys.length, 1);
+  const vaultFile = await mac.drive.get(driveFiles(world).find((file) => file.name === "vault.bin").id);
+  assert.equal(vault.readVaultHeader(vaultFile).protected, true);
+
+  await pc.engine.syncNow();
+  assert.equal(pc.engine.getStatus().state, "new-code");
+  assert.match(pc.engine.getStatus().message, /Extra protection was turned on/);
+  assert.deepEqual(await pc.engine.enterRecoveryCode("AAAA-BBBB-CCCC-DDDD-EEEE-FFFF"), { ok: false, error: "wrong-code" });
+  assert.equal((await pc.engine.enterRecoveryCode(turnedOn.code.toLowerCase())).ok, true);
+  assert.equal(pc.engine.getStatus().protection, "code");
+  editNote(pc, note.id, ["after"]);
+  await syncAll([pc, mac]);
+  assert.deepEqual(texts(mac.store.getStoredNote(note.id)), ["after"]);
+
+  // A third device now needs the code to join.
+  const laptop = addDevice(world, "Laptop");
+  assert.deepEqual(await laptop.engine.connect(), { ok: true, needsCode: true });
+
+  const turnedOff = await pc.engine.setProtection(false);
+  assert.deepEqual(turnedOff, { ok: true, code: null });
+  await mac.engine.syncNow();
+  assert.equal(mac.engine.getStatus().state, "synced");
+  assert.equal(mac.engine.getStatus().protection, "account");
+  assert.equal(mac.secrets.read().syncRecoveryCode, undefined);
 }));
 
 test("edits on one device arrive on the other, and their own window stays closed", withWorld(async (world) => {
@@ -245,12 +282,10 @@ test("two devices that both start as the first device end on one vault", withWor
   assert.equal(macResult.ok, true);
   const vaults = driveFiles(world).filter((file) => file.name === "vault.bin");
   assert.equal(vaults.length, 1);
-  // The vault Drive made first stays; the other device asks for its code before showing its own.
-  assert.equal(mac.engine.getStatus().state, "save-code");
-  assert.equal(pc.engine.getStatus().state, "needs-code");
-  assert.match(pc.engine.getStatus().message, /Another device just started syncing/);
-  const joined = await pc.engine.enterRecoveryCode(mac.engine.showRecoveryCode().code);
-  assert.equal(joined.ok, true);
+  // The vault Drive made first stays; the other device gives its own up and joins that one.
+  assert.equal(mac.engine.getStatus().state, "synced");
+  assert.equal(pc.engine.getStatus().state, "synced");
+  assert.equal(pc.engine.state.vaultId, mac.engine.state.vaultId);
 }));
 
 test("an editor save on top of a body that changed since is merged, or keeps both versions", withWorld(async (world) => {
@@ -421,7 +456,7 @@ test("an empty Google account other than the last one is asked about before it b
   assert.equal(mac.engine.getStatus().state, "off");
   const started = await mac.engine.connect({ startEmpty: true });
   assert.deepEqual(started, { ok: true });
-  assert.equal(mac.engine.getStatus().state, "save-code");
+  assert.equal(mac.engine.getStatus().state, "synced");
   assert.equal(mac.engine.getStatus().account.email, "other@example.com");
 }));
 
@@ -441,7 +476,7 @@ test("Disconnect while the first device waits to check its new vault takes the v
   assert.equal(driveFiles(world).filter((file) => file.name === "vault.bin").length, 0);
   assert.equal(mac.secrets.read().syncCreatingVault, undefined);
   assert.deepEqual(await pc.engine.connect(), { ok: true });
-  assert.equal(pc.engine.getStatus().state, "save-code");
+  assert.equal(pc.engine.getStatus().state, "synced");
 }));
 
 test("a failure after the first vault.bin is made removes it again", withWorld(async (world) => {
@@ -459,7 +494,7 @@ test("a failure after the first vault.bin is made removes it again", withWorld(a
   assert.deepEqual(await pc.engine.connect(), { ok: true });
 }));
 
-test("a first vault.bin that could not be taken back is finished with the code kept for it on the next connect", withWorld(async (world) => {
+test("a first vault.bin that could not be taken back is finished with the keyring kept for it on the next connect", withWorld(async (world) => {
   const mac = addDevice(world, "Mac");
   const pc = addDevice(world, "PC");
   const macSleep = mac.engine.sleep;
@@ -470,14 +505,14 @@ test("a first vault.bin that could not be taken back is finished with the code k
   assert.equal((await mac.engine.connect()).ok, false);
   mac.engine.sleep = macSleep;
   assert.equal(driveFiles(world).filter((file) => file.name === "vault.bin").length, 1);
-  assert.ok(mac.secrets.read().syncCreatingVault, "the keyring and code of that vault are kept");
+  assert.ok(mac.secrets.read().syncCreatingVault, "the keyring of that vault is kept");
 
   assert.deepEqual(await mac.engine.connect(), { ok: true });
-  assert.equal(mac.engine.getStatus().state, "save-code");
+  assert.equal(mac.engine.getStatus().state, "synced");
   assert.equal(driveFiles(world).filter((file) => file.name === "vault.bin").length, 1);
   assert.equal(mac.secrets.read().syncCreatingVault, undefined);
-  await pc.engine.connect();
-  assert.equal((await pc.engine.enterRecoveryCode(mac.engine.showRecoveryCode().code)).ok, true);
+  assert.equal((await pc.engine.connect()).ok, true);
+  assert.equal(pc.engine.state.vaultId, mac.engine.state.vaultId);
 }));
 
 test("a secrets file that cannot be read leaves sync off with the error, and the app goes on", withWorld(async (world) => {
@@ -495,19 +530,31 @@ test("a secrets file that cannot be read leaves sync off with the error, and the
   assert.match(status.error.message, /could not be decrypted/);
 }));
 
-test("another vault in place of this one asks for its code with the Google sign-in kept", withWorld(async (world) => {
+test("another vault in place of this one is joined with the Google sign-in kept, asking for its code only with extra protection", withWorld(async (world) => {
   const mac = addDevice(world, "Mac");
   const pc = addDevice(world, "PC");
   await connectAll([mac, pc]);
-  for (const file of driveFiles(world)) {
-    await mac.drive.remove(file.id);
-  }
+  const clearDrive = async () => {
+    for (const file of driveFiles(world)) {
+      await mac.drive.remove(file.id);
+    }
+  };
+  await clearDrive();
   const laptop = addDevice(world, "Laptop");
   await connectAll([laptop]);
   await pc.engine.syncNow();
+  // The round finds the new vault; the join follows once it ends.
+  await new Promise((resolve) => setImmediate(resolve));
+  await pc.engine.syncNow();
+  assert.equal(pc.engine.getStatus().state, "synced");
+  assert.equal(pc.engine.state.vaultId, laptop.engine.state.vaultId);
+
+  await clearDrive();
+  const tablet = addDevice(world, "Tablet");
+  const code = await connectAll([tablet], { protect: true });
+  await pc.engine.syncNow();
   assert.equal(pc.engine.getStatus().state, "needs-code");
-  const joined = await pc.engine.enterRecoveryCode(laptop.engine.showRecoveryCode().code);
-  assert.equal(joined.ok, true);
+  assert.equal((await pc.engine.enterRecoveryCode(code)).ok, true);
   assert.equal(pc.engine.getStatus().state, "synced");
 }));
 

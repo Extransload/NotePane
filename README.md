@@ -60,9 +60,9 @@ NotePane does both, and switches between them with one shortcut.
 - **Version history and Trash.** Every save keeps a version to go back to; a closed note waits in Trash.
 
 **Sync your devices** (optional)
-- **End-to-end encrypted.** Turn it on in Settings › Sync and every Mac and PC you sign in sees the same notes. They
-  are encrypted on the device with a recovery code only you keep, then stored in a hidden NotePane folder in your own
-  Google Drive; NotePane has no server and cannot read them.
+- **Your own Google Drive.** Turn it on in Settings › Sync and every Mac and PC you sign in sees the same notes,
+  encrypted and stored in a hidden NotePane folder in your own Google Drive; NotePane has no server and never receives
+  them. Turn on **Extra protection** to lock them with a recovery code only you keep, so not even Google can read them.
 - **Edits meet instead of clashing.** Changes to different parts of a note merge; the same line changed on two devices
   keeps both versions side by side to compare. What came in from another device lights up, on the open note and on its
   tab.
