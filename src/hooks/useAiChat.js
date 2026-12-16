@@ -3,12 +3,16 @@ import { electronApi } from "../constants.js";
 import { markdownToBlocksJSON, noteToMarkdown } from "../editor/noteConversion.js";
 import {
   buildChatRequest,
+  CHAT_TOOL_ROUNDS,
   chatChanges,
   chatChangesToOps,
+  createRefBook,
   describeChatNote,
   estimateTokens,
   parseChatAnswer,
+  parseToolCalls,
   resolveChatNotes,
+  runChatTool,
 } from "../model/aiChat.js";
 import { createRedaction, describeHidden, redactSensitive, restoreHidden } from "../model/aiRedact.js";
 import { isShortcutRecorderTarget } from "../model/keyboardShortcuts.js";
@@ -18,22 +22,46 @@ import { noteToPlainText } from "../model/search.js";
 // What the rules and the folder list add to every request, for the estimate.
 const RULES_TOKENS = 700;
 
+// The panel's width, dragged at its left edge, and whether it was open, remembered on this
+// device as the other small things the window remembers.
+export const CHAT_WIDTH = Object.freeze({ min: 300, default: 380, max: 720 });
+const WIDTH_KEY = "notepane.aiChat.width";
+const OPEN_KEY = "notepane.aiChat.open";
+
+function readStored(key, fallback) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function clampWidth(value) {
+  const number = Number.isFinite(value) ? value : CHAT_WIDTH.default;
+  return Math.round(Math.min(CHAT_WIDTH.max, Math.max(CHAT_WIDTH.min, number)));
+}
+
 function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-// The short id each note had in the conversation so far, so a block an earlier answer wrote
-// still names the same note: { noteId: "n3" }.
+// The short ids notes had in the conversation so far, so a block an earlier answer wrote still
+// names the same note: { ref: noteId }.
 function conversationRefs(messages) {
-  const refs = new Map();
+  const refs = {};
   for (const message of messages) {
-    for (const [ref, noteId] of Object.entries(message.refs ?? {})) {
-      if (!refs.has(noteId)) {
-        refs.set(noteId, ref);
-      }
-    }
+    Object.assign(refs, message.refs ?? {});
   }
   return refs;
+}
+
+function addUsage(total, usage) {
+  if (!usage) {
+    return total;
+  }
+  const add = (a, b) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+  return { inputTokens: add(total?.inputTokens, usage.inputTokens), outputTokens: add(total?.outputTokens, usage.outputTokens) };
 }
 
 /**
@@ -76,21 +104,29 @@ export function useAiChatShortcut({ chat, enabled, matchesEnabledKeyboardShortcu
  * `undo` puts them all back.
  *
  * `pending`: the answer being written, { text, noteCount } or null. `error`: the last message's
- * failure, or null.
+ * failure, or null. `draft` is what is typed in the field, kept here so a note switch (which
+ * mounts the panel again) does not lose it.
  */
 export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   const api = electronApi?.ai ?? null;
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => readStored(OPEN_KEY, false) === true);
+  const [width, setWidthState] = useState(() => clampWidth(readStored(WIDTH_KEY, CHAT_WIDTH.default)));
+  const [draft, setDraft] = useState("");
   const [focusRequest, setFocusRequest] = useState(0);
   const [messages, setMessages] = useState([]);
   const [attached, setAttached] = useState([]);
   const [includeCurrent, setIncludeCurrent] = useState(true);
+  // "all": the model may list, search and read every note outside Trash; "attached": only the
+  // notes in the chips.
+  const [access, setAccess] = useState("all");
   const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const requestRef = useRef(null);
+  // The answer Stop was pressed for: between rounds no request is running to cancel.
+  const stoppedRef = useRef(null);
   const stateRef = useRef(null);
-  stateRef.current = { messages, attached, includeCurrent, notes, folders, currentNoteId };
+  stateRef.current = { messages, attached, includeCurrent, access, notes, folders, currentNoteId };
 
   useEffect(() => {
     if (!api?.chatLoad) {
@@ -103,6 +139,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         setMessages(result.value.messages);
         setAttached(result.value.attached);
         setIncludeCurrent(result.value.includeCurrent);
+        setAccess(result.value.access === "attached" ? "attached" : "all");
       }
       if (active) {
         setLoaded(true);
@@ -116,9 +153,9 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // Saved after each change once the saved conversation is in, so loading it does not write it.
   useEffect(() => {
     if (loaded && api?.chatSave) {
-      void api.chatSave({ messages, attached, includeCurrent });
+      void api.chatSave({ messages, attached, includeCurrent, access });
     }
-  }, [api, attached, includeCurrent, loaded, messages]);
+  }, [access, api, attached, includeCurrent, loaded, messages]);
 
   const cancel = useCallback(() => {
     const requestId = requestRef.current;
@@ -139,55 +176,95 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     return RULES_TOKENS + noteTokens + historyTokens;
   }, [messages, sendingNotes]);
 
-  // Asks with the conversation as it is (its last message is the person's).
+  // Asks with the conversation as it is (its last message is the person's). With access to all
+  // notes, an answer that calls tools gets their results and is asked again, up to
+  // CHAT_TOOL_ROUNDS rounds; the last round is asked without tools so it answers. One request
+  // ID covers the whole answer, so Stop and New chat reach whichever round is running.
   const ask = useCallback(async (conversation) => {
     const state = stateRef.current;
-    const chosen = resolveChatNotes({ ...state, notes: state.notes });
-    const known = conversationRefs(conversation);
-    let next = known.size + 1;
-    const refs = {};
+    const tools = state.access === "all";
+    const chosen = resolveChatNotes(state);
+    const book = createRefBook(conversationRefs(conversation));
     const redaction = createRedaction();
-    const described = await Promise.all(chosen.map(async (note) => {
-      let ref = known.get(note.id);
-      if (!ref) {
-        ref = `n${next}`;
-        next += 1;
-      }
-      refs[ref] = note.id;
-      return describeChatNote(note, {
-        ref,
-        title: redactSensitive(getNoteDisplayTitle(note), redaction),
-        markdown: redactSensitive(await noteToMarkdown(note), redaction),
-        folders: state.folders,
-      });
-    }));
+    const titleOf = (note) => redactSensitive(getNoteDisplayTitle(note), redaction);
+    const markdownOf = async (note) => redactSensitive(await noteToMarkdown(note), redaction);
+    const described = await Promise.all(chosen.map(async (note) => describeChatNote(note, {
+      ref: book.refFor(note.id),
+      title: titleOf(note),
+      markdown: await markdownOf(note),
+      folders: state.folders,
+    })));
+    // Notes whose full text went: a rewrite may name only these.
+    const readable = new Set(described.map((note) => note.ref));
     const history = conversation.map((message) => ({
       role: message.role,
       content: redactSensitive(message.content, redaction),
     }));
-    const request = buildChatRequest({
-      notes: described,
-      folders: state.folders.map((folder) => folder.name),
-      history,
-    });
-    const hidden = describeHidden(redaction);
     const requestId = `chat-${newId()}`;
     requestRef.current = requestId;
     setError(null);
-    setPending({ text: "", noteCount: described.length, hidden });
-    let raw = "";
+    const steps = [];
     let usage = null;
-    const result = await api.ask({ requestId, ...request }, (event) => {
-      if (requestRef.current !== requestId) {
-        return;
+    let raw = "";
+    let result = null;
+    const show = (patch) => setPending((current) => ({ ...(current ?? {}), ...patch }));
+    show({ text: "", steps: [], noteCount: described.length, hidden: describeHidden(redaction) });
+    const stoppedResult = { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
+    for (let round = 0; round <= CHAT_TOOL_ROUNDS; round += 1) {
+      if (stoppedRef.current === requestId) {
+        result = stoppedResult;
+        break;
       }
-      if (event.type === "text") {
-        raw += event.text;
-        setPending((current) => (current ? { ...current, text: restoreHidden(raw, redaction) } : current));
-      } else if (event.type === "usage") {
-        usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+      const request = buildChatRequest({
+        notes: described,
+        folders: state.folders.map((folder) => folder.name),
+        history,
+        tools: tools && round < CHAT_TOOL_ROUNDS,
+      });
+      raw = "";
+      let roundUsage = null;
+      result = await api.ask({ requestId, ...request }, (event) => {
+        if (requestRef.current !== requestId) {
+          return;
+        }
+        if (event.type === "text") {
+          raw += event.text;
+          show({ text: restoreHidden(raw, redaction) });
+        } else if (event.type === "usage") {
+          roundUsage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+        }
+      });
+      usage = addUsage(usage, roundUsage);
+      if (requestRef.current !== requestId || !result?.ok) {
+        break;
       }
-    });
+      const calls = tools ? parseToolCalls(raw) : [];
+      if (calls.length === 0) {
+        break;
+      }
+      // What the model wrote before its calls shows as a step, then each call as it runs.
+      const said = restoreHidden(raw.replace(/<tool\b[\s\S]*$/i, ""), redaction).trim();
+      if (said) {
+        steps.push({ name: "note", label: said, detail: "" });
+      }
+      const results = [];
+      for (const call of calls) {
+        const ran = await runChatTool(call, {
+          notes: stateRef.current.notes,
+          folders: state.folders,
+          book,
+          titleOf,
+          textOf: (note) => redactSensitive(noteToPlainText(note), redaction),
+          markdownOf,
+        });
+        ran.read.forEach((ref) => readable.add(ref));
+        steps.push(ran.step);
+        results.push(ran.result);
+        show({ steps: [...steps], text: "", hidden: describeHidden(redaction) });
+      }
+      history.push({ role: "assistant", content: raw }, { role: "user", content: results.join("\n\n") });
+      raw = "";
+    }
     // New chat drops this answer (it clears the request); a Stop keeps what came so far.
     if (requestRef.current !== requestId) {
       return;
@@ -195,19 +272,25 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     const stopped = result?.error?.code === "ai_cancelled";
     requestRef.current = null;
     setPending(null);
-    if (result?.ok || (stopped && raw.trim())) {
+    if (result?.ok || stopped) {
+      const content = restoreHidden(raw, redaction);
+      if (!content.trim() && steps.length === 0) {
+        return;
+      }
       setMessages((current) => [...current, {
         id: newId(),
         role: "assistant",
-        content: restoreHidden(raw, redaction),
+        content,
         at: Date.now(),
         usage,
-        refs,
+        refs: { ...conversationRefs(conversation), ...book.refs },
+        readable: [...readable],
+        steps,
         noteCount: described.length,
-        hidden,
+        hidden: describeHidden(redaction),
         ...(stopped ? { stopped: true } : {}),
       }]);
-    } else if (!stopped) {
+    } else {
       setError(result?.error ?? { code: "ai_failed", message: "The AI could not answer." });
     }
   }, [api]);
@@ -241,6 +324,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   const stop = useCallback(() => {
     const requestId = requestRef.current;
     if (requestId) {
+      stoppedRef.current = requestId;
       void api?.cancel(requestId);
     }
   }, [api]);
@@ -272,7 +356,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     if (!message || !electronApi?.applyNoteBatch) {
       return;
     }
-    const chosen = chatChanges(parseChatAnswer(message.content, message.refs ?? {}))
+    const chosen = chatChanges(parseChatAnswer(message.content, message.refs ?? {}, message.readable ?? null))
       .filter((change) => keys.includes(change.key));
     const ops = chatChangesToOps(chosen, { notes: state.notes, folders: state.folders, toBlocksJSON: markdownToBlocksJSON });
     if (ops.length === 0) {
@@ -298,6 +382,18 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     setFocusRequest((value) => value + 1);
   }, []);
   const close = useCallback(() => setIsOpen(false), []);
+  useEffect(() => {
+    window.localStorage.setItem(OPEN_KEY, JSON.stringify(isOpen));
+  }, [isOpen]);
+
+  // `persist`: false while a drag is under way, so only where it ends is written.
+  const setWidth = useCallback((value, { persist = true } = {}) => {
+    const next = clampWidth(value);
+    setWidthState(next);
+    if (persist) {
+      window.localStorage.setItem(WIDTH_KEY, JSON.stringify(next));
+    }
+  }, []);
 
   return {
     available: Boolean(api),
@@ -306,10 +402,16 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     focusRequest,
     open,
     close,
+    width,
+    setWidth,
+    draft,
+    setDraft,
     messages,
     attached,
     includeCurrent,
     setIncludeCurrent,
+    access,
+    setAccess,
     sendingNotes,
     estimate,
     pending,

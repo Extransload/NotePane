@@ -9,6 +9,7 @@ const {
   callFor,
   createSseLines,
   listModels,
+  requestBody,
   secondsOf,
   streamAnswer,
 } = require("../../electron/ai/providers.cjs");
@@ -90,6 +91,45 @@ test("Anthropic's Messages stream gives its text deltas, with the key in its own
   assert.equal(calls[0].init.headers.authorization, undefined);
   assert.equal(calls[0].body.system, "s");
   assert.equal(calls[0].body.max_tokens, 8192);
+});
+
+test("each wire sends the chosen reasoning effort in its own field, and local servers none", () => {
+  const bodyOf = (options) => {
+    const call = callFor({ key: "k", chatgpt: { accessToken: "t", apiBase: "https://x" }, ...options });
+    return requestBody({ ...call, system: "s", user: "u" });
+  };
+  assert.deepEqual(bodyOf({ provider: "chatgpt", model: "gpt-5.6", effort: "high" }).reasoning, { effort: "high" });
+  assert.deepEqual(bodyOf({ provider: "chatgpt", model: "gpt-5.6" }).reasoning, { effort: "medium" });
+
+  const thinking = bodyOf({ provider: "anthropic", model: "claude-sonnet-5", effort: "medium" });
+  assert.deepEqual(thinking.thinking, { type: "enabled", budget_tokens: 8192 });
+  assert.equal(thinking.max_tokens, 8192 + 8192);
+  const off = bodyOf({ provider: "anthropic", model: "claude-sonnet-5", effort: "off" });
+  assert.equal(off.thinking, undefined);
+  assert.equal(off.max_tokens, 8192);
+
+  assert.equal(bodyOf({ provider: "gemini", model: "gemini-3-flash", effort: "high" }).reasoning_effort, "high");
+  assert.equal(bodyOf({ provider: "gemini", model: "gemini-2.0-flash", effort: "high" }).reasoning_effort, undefined);
+  for (const provider of ["ollama", "lmstudio"]) {
+    const body = bodyOf({ provider, model: "llama3", effort: "high" });
+    assert.equal(body.reasoning_effort, undefined);
+    assert.equal(body.reasoning, undefined);
+  }
+});
+
+test("Claude's thinking never shows up as answer text", async () => {
+  const { fetch } = recordingFetch(() => streamed([
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n",
+    "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me think\"}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"abc\"}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":40}}\n\n",
+  ]));
+  const call = callFor({ provider: "anthropic", model: "claude-sonnet-5", key: "sk-ant", effort: "low" });
+  const events = await collect(streamAnswer({ call, system: "s", user: "u", fetch }));
+  assert.equal(textOf(events), "Answer");
+  assert.deepEqual(events.find((event) => event.type === "usage"), { type: "usage", inputTokens: 5, outputTokens: 40 });
 });
 
 test("the ChatGPT plan's Responses stream reports its limits and must say it is complete", async () => {

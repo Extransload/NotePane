@@ -53,12 +53,13 @@ function installFakeBridge(options = {}) {
       { id: "local", label: "On this computer" },
     ],
     connections: [
-      { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin" },
-      { id: "anthropic", family: "claude", label: "API key", kind: "key", keyUrl: "https://platform.claude.com/settings/keys" },
-      { id: "gemini", family: "gemini", label: "API key", kind: "key", keyUrl: "https://aistudio.google.com/apikey", termsUrl: "https://ai.google.dev/gemini-api/terms" },
-      { id: "ollama", family: "local", label: "Ollama", kind: "local" },
-      { id: "lmstudio", family: "local", label: "LM Studio", kind: "local" },
+      { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+      { id: "anthropic", family: "claude", label: "API key", kind: "key", keyUrl: "https://platform.claude.com/settings/keys", efforts: ["off", "low", "medium", "high"], defaultEffort: "off" },
+      { id: "gemini", family: "gemini", label: "API key", kind: "key", keyUrl: "https://aistudio.google.com/apikey", termsUrl: "https://ai.google.dev/gemini-api/terms", efforts: ["low", "medium", "high"], defaultEffort: "low" },
+      { id: "ollama", family: "local", label: "Ollama", kind: "local", efforts: [], defaultEffort: null },
+      { id: "lmstudio", family: "local", label: "LM Studio", kind: "local", efforts: [], defaultEffort: null },
     ],
+    effort: { chatgpt: "medium", anthropic: "off", gemini: "low" },
     providers: {
       chatgpt: { ready: false, signedIn: false, account: null, loginPending: false, lastError: null },
       anthropic: { ready: false, hasKey: false },
@@ -127,6 +128,9 @@ function installFakeBridge(options = {}) {
         }
         if ("model" in patch) {
           status.model = patch.model;
+        }
+        if (patch.effort) {
+          status.effort[patch.effort.provider] = patch.effort.value;
         }
         broadcast();
         return { ok: true, value: snapshot() };
@@ -742,14 +746,14 @@ test("Mod+L opens the chat with this note; @ adds a folder, and the answer's cha
   await expect(input).toBeFocused();
   const context = chatPanel(page).getByRole("group", { name: "Notes sent with each message" });
   await expect(context).toContainText("Launch plan");
-  await expect(context).toContainText("1 note · about");
+  await expect(chatPanel(page)).toContainText("1 note · about");
 
   // @ lists folders and notes; Enter adds the folder as a chip and takes "@회" out of the field.
   await page.keyboard.type("@회");
   await expect(chatPanel(page).getByRole("listbox", { name: "Add to the chat" }).getByRole("option").first()).toContainText("회의");
   await page.keyboard.press("Enter");
   await expect(context).toContainText("회의");
-  await expect(context).toContainText("3 notes · about");
+  await expect(chatPanel(page)).toContainText("3 notes · about");
   await expect(input).toHaveValue("");
   expect(await asks(page)).toEqual([]);
 
@@ -837,4 +841,95 @@ test("the chat says when AI is off, and a follow-up sends the conversation so fa
   await page.evaluate(() => window.fakeAi.set("anthropic", {}));
   await expect(chatPanel(page).getByRole("alert")).toContainText("AI is off.");
   await expect(chatPanel(page).getByRole("textbox", { name: "Message AI" })).toBeDisabled();
+});
+
+test("asked about a folder it was not given, the chat searches and reads notes on its own before proposing", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: MEETINGS });
+  await answers(page, [
+    { chunks: ["회의 노트를 찾아볼게요.\n", "<tool name=\"list_notes\">{\"folder\": \"회의\"}</tool>"], usage: { inputTokens: 900, outputTokens: 20 } },
+    { chunks: ["<tool name=\"read_notes\">{\"notes\": [\"n2\"]}</tool>"], usage: { inputTokens: 1200, outputTokens: 15 } },
+    { chunks: ["20261214를 정리했어요.\n", "<rewrite note=\"n2\">\n# 20261214\n## 요약\n- 배포 일정\n</rewrite>\n<rewrite note=\"n3\">\n# 20261215\n</rewrite>"], usage: { inputTokens: 1500, outputTokens: 60 } },
+  ]);
+  await page.keyboard.press("Meta+l");
+  await expect(chatPanel(page).getByRole("button", { name: "Access: all notes" })).toBeVisible();
+  await page.keyboard.type("회의 폴더 정리해줘");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(3);
+  const [first, second, third] = await asks(page);
+  expect(first.system).toContain('<tool name="search_notes">');
+  // Each round sends the results of the one before.
+  expect(second.messages.at(-1).content).toContain("<tool-result name=\"list_notes\">");
+  expect(second.messages.at(-1).content).toContain("n2 | 20261214 | folder \"회의\"");
+  expect(third.messages.at(-1).content).toContain("배포 일정 논의");
+  // The password in 20261215 never left, though the model listed that note.
+  expect(JSON.stringify([first, second, third])).not.toContain("hunter22");
+
+  const answer = chatPanel(page).locator(".ai-chat-message.is-assistant").last();
+  await expect(answer).toContainText("20261214를 정리했어요.");
+  await expect(answer).toContainText("3,600 in · 95 out tokens");
+  await answer.getByRole("button", { name: /Looked through notes · 2 steps/ }).click();
+  await expect(answer.getByRole("list", { name: "Steps" })).toContainText("회의 노트를 찾아볼게요.");
+  await expect(answer.getByRole("list", { name: "Steps" })).toContainText("Listed notes in 회의");
+  await expect(answer.getByRole("list", { name: "Steps" })).toContainText("Read 1 note");
+  // Only the note it read in full may be rewritten.
+  await expect(answer.getByRole("checkbox")).toHaveCount(1);
+  await expect(answer.getByRole("checkbox", { name: "Rewrite 20261214" })).toBeVisible();
+
+  // Limited to the attached notes, it gets no tools.
+  await chatPanel(page).getByRole("button", { name: "Access: all notes" }).click();
+  await expect(chatPanel(page).getByRole("button", { name: "Access: attached notes only" })).toBeVisible();
+  await chatPanel(page).getByRole("textbox", { name: "Message AI" }).fill("또?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(4);
+  expect((await asks(page))[3].system).not.toContain("<tool name=");
+  expect((await page.evaluate(() => window.fakeAi.savedChat)).access).toBe("attached");
+});
+
+test("the head picks the model and its effort from the keyboard, and the left edge resizes the panel", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await page.evaluate(() => window.fakeAi.set("anthropic", { ready: true, hasKey: true }));
+  await page.keyboard.press("Meta+l");
+  const head = chatPanel(page).getByRole("button", { name: "Model: claude-sonnet-5, effort off" });
+  await expect(head).toBeVisible();
+  await head.click();
+  const menu = chatPanel(page).getByRole("dialog", { name: "Model and effort" });
+  await expect(menu.getByRole("textbox", { name: "Find a model" })).toBeFocused();
+  await expect(menu.getByRole("option", { name: /Claude Sonnet 5/ })).toBeVisible();
+  await menu.getByRole("radio", { name: "High" }).click();
+  expect(await calls(page)).toContainEqual(["configure", { effort: { provider: "anthropic", value: "high" } }]);
+  await expect(chatPanel(page).getByRole("button", { name: "Model: claude-sonnet-5, effort high" })).toBeVisible();
+  await menu.getByRole("textbox", { name: "Find a model" }).focus();
+  await page.keyboard.type("my-model");
+  await page.keyboard.press("Enter");
+  expect(await calls(page)).toContainEqual(["configure", { model: { provider: "anthropic", model: "my-model" } }]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  const panel = chatPanel(page);
+  const before = (await panel.boundingBox()).width;
+  const edge = panel.getByRole("separator", { name: "Resize AI chat" });
+  const box = await edge.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 100, box.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await panel.boundingBox()).width)).toBe(Math.round(before + 100 + box.width / 2));
+  expect(await page.evaluate(() => window.localStorage.getItem("notepane.aiChat.width"))).toBe(String(Math.round(before + 100 + box.width / 2)));
+  await edge.dblclick();
+  await expect.poll(async () => Math.round((await panel.boundingBox()).width)).toBe(380);
+});
+
+test("Settings › AI sets the picked connection's reasoning effort", async ({ page }) => {
+  await openAiPage(page);
+  await page.evaluate(() => {
+    window.fakeAi.set("chatgpt", { ready: true, signedIn: true, account: { email: "you@gmail.com", plan: "plus", workspace: null } });
+  });
+  await settings(page).getByRole("switch", { name: "Use AI" }).click();
+  const picker = settings(page).getByRole("combobox", { name: "Model" });
+  await picker.click();
+  await page.getByRole("listbox", { name: "Models" }).getByRole("option", { name: /GPT-5.6 mini/ }).click();
+  const row = settings(page).locator('[data-setting-id="ai-effort"]');
+  await expect(row).toContainText("Reasoning effort");
+  await row.getByRole("radio", { name: "High" }).click();
+  expect(await calls(page)).toContainEqual(["configure", { effort: { provider: "chatgpt", value: "high" } }]);
 });

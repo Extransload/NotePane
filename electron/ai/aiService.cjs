@@ -64,7 +64,26 @@ function normalizeConfig(value) {
   const chatgptUsage = source.chatgptUsage && Array.isArray(source.chatgptUsage.windows)
     ? { windows: source.chatgptUsage.windows, asOf: Number(source.chatgptUsage.asOf) || null }
     : null;
-  return { enabled: source.enabled === true, model, urls, chatgptUsage, tokens: normalizeTokens(source.tokens) };
+  // The reasoning effort picked per connection; one a connection does not offer is dropped.
+  const effort = {};
+  for (const [provider, value] of Object.entries(source.effort ?? {})) {
+    if (providerById(provider)?.efforts?.includes(value)) {
+      effort[provider] = value;
+    }
+  }
+  return {
+    enabled: source.enabled === true,
+    model,
+    urls,
+    effort,
+    chatgptUsage,
+    tokens: normalizeTokens(source.tokens),
+  };
+}
+
+// The effort each connection that offers one uses: the picked one, else its default.
+function effortOf(config, provider) {
+  return config.effort[provider] ?? providerById(provider)?.defaultEffort ?? null;
 }
 
 // How many months of token totals ai.json keeps: this one and the one before.
@@ -87,7 +106,7 @@ function normalizeTokens(value) {
 }
 
 // A conversation as this version keeps it: { messages: [{ role, content, … }], attached:
-// [{ kind: "note" | "folder", id }], includeCurrent }. What a message carries besides its role
+// [{ kind: "note" | "folder", id }], includeCurrent, access: "all" | "attached" }. What a message carries besides its role
 // and text (tokens, the notes it saw, what was applied) is the renderer's and kept as it is.
 function normalizeChat(value) {
   const source = value && typeof value === "object" ? value : {};
@@ -97,7 +116,12 @@ function normalizeChat(value) {
   const attached = (Array.isArray(source.attached) ? source.attached : [])
     .filter((entry) => (entry?.kind === "note" || entry?.kind === "folder") && typeof entry.id === "string")
     .map(({ kind, id }) => ({ kind, id }));
-  return { messages, attached, includeCurrent: source.includeCurrent !== false };
+  return {
+    messages,
+    attached,
+    includeCurrent: source.includeCurrent !== false,
+    access: source.access === "attached" ? "attached" : "all",
+  };
 }
 
 // "2026-12", in local time.
@@ -154,6 +178,9 @@ function createAiService({
       families: AI_FAMILIES,
       connections: AI_PROVIDERS,
       providers,
+      effort: Object.fromEntries(AI_PROVIDERS
+        .filter((entry) => entry.efforts.length > 0)
+        .map((entry) => [entry.id, effortOf(config, entry.id)])),
       tokens: config.tokens,
     };
   }
@@ -172,9 +199,13 @@ function createAiService({
     notify().catch((error) => console.error("[NotePane] AI status:", error));
   });
 
-  // { enabled?, model? ({ provider, model } or null), urls? ({ ollama: "http://…" }, "" for the default) }
+  // { enabled?, model? ({ provider, model } or null), urls? ({ ollama: "http://…" }, "" for the default),
+  // effort? ({ provider, value }; a value the provider does not offer is ignored) }
   async function configure(patch = {}) {
-    const next = { ...config, urls: { ...config.urls } };
+    const next = { ...config, urls: { ...config.urls }, effort: { ...config.effort } };
+    if (patch.effort && providerById(patch.effort.provider)?.efforts?.includes(patch.effort.value)) {
+      next.effort[patch.effort.provider] = patch.effort.value;
+    }
     if (typeof patch.enabled === "boolean") {
       next.enabled = patch.enabled;
     }
@@ -283,6 +314,7 @@ function createAiService({
       model,
       key: entry.kind === "key" ? key(provider) : null,
       baseUrl: entry.kind === "local" ? localUrl(provider) : null,
+      effort: effortOf(config, provider),
       chatgpt: entry.kind === "signin"
         ? { accessToken: await chatgpt.accessToken(), apiBase: chatgpt.apiBase() }
         : null,
@@ -318,7 +350,7 @@ function createAiService({
   // An empty conversation removes the file, so New chat leaves nothing of the last one behind.
   function saveChat(chat) {
     const next = normalizeChat(chat);
-    if (next.messages.length === 0 && next.attached.length === 0 && next.includeCurrent) {
+    if (next.messages.length === 0 && next.attached.length === 0 && next.includeCurrent && next.access === "all") {
       fs.rmSync(chatPath, { force: true });
     } else {
       writeFileAtomic(chatPath, JSON.stringify(next));

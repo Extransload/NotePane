@@ -204,7 +204,7 @@ test("each answer's tokens add up by model for the month, and status carries the
 test("the chat is kept on this device as it was saved, and an empty one leaves no file", async () => {
   const { directory, service, make } = setup();
   const chatFile = path.join(directory, "ai-chat.json");
-  assert.deepEqual(service.loadChat(), { messages: [], attached: [], includeCurrent: true });
+  assert.deepEqual(service.loadChat(), { messages: [], attached: [], includeCurrent: true, access: "all" });
   service.saveChat({
     messages: [
       { id: "1", role: "user", content: "Summarize", at: 1 },
@@ -220,6 +220,33 @@ test("the chat is kept on this device as it was saved, and an empty one leaves n
   assert.deepEqual(reloaded.attached, [{ kind: "folder", id: "f1" }]);
   assert.equal(reloaded.includeCurrent, false);
 
-  service.saveChat({ messages: [], attached: [], includeCurrent: true });
+  // Limiting the AI to the attached notes is a choice worth keeping even with nothing else.
+  service.saveChat({ messages: [], attached: [], includeCurrent: true, access: "attached" });
+  assert.equal(make().loadChat().access, "attached");
+  service.saveChat({ messages: [], attached: [], includeCurrent: true, access: "bogus" });
   assert.equal(fs.existsSync(chatFile), false);
+});
+
+test("a connection's reasoning effort is checked, kept across a restart, and sent with its answers", async () => {
+  const bodies = [];
+  const fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return sse({ type: "response.output_text.delta", delta: "ok" }, { type: "response.completed" });
+  };
+  const { service, make, directory } = setup({ fetch });
+  assert.deepEqual((await service.getStatus()).effort, { chatgpt: "medium", anthropic: "off", gemini: "low" });
+
+  await service.configure({ effort: { provider: "chatgpt", value: "high" } });
+  await service.configure({ effort: { provider: "chatgpt", value: "extreme" } });
+  await service.configure({ effort: { provider: "ollama", value: "low" } });
+  const reopened = make();
+  assert.deepEqual((await reopened.getStatus()).effort, { chatgpt: "high", anthropic: "off", gemini: "low" });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, "ai.json"), "utf8")).effort, { chatgpt: "high" });
+
+  await reopened.configure({ enabled: true, model: { provider: "chatgpt", model: "gpt-5.6" } });
+  await collect(reopened.ask({ system: "s", user: "u" }));
+  assert.deepEqual(bodies[0].reasoning, { effort: "high" });
+
+  fs.writeFileSync(path.join(directory, "ai.json"), JSON.stringify({ effort: { anthropic: "max", gemini: "high" } }));
+  assert.deepEqual((await make().getStatus()).effort, { chatgpt: "medium", anthropic: "off", gemini: "high" });
 });

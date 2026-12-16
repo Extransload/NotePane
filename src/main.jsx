@@ -3226,7 +3226,7 @@ function StickyEditor({
             notes={notes}
             folders={folders}
             currentNote={note}
-            modelName={aiStatus.model?.model ?? ""}
+            aiStatus={aiStatus}
             shortcut={getEnabledShortcut("aiChat")}
             onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
             onFocusEditor={() => editor.focus()}

@@ -33,6 +33,8 @@ export function useAiStatus() {
     available: Boolean(api),
     enabled: Boolean(api && status?.enabled),
     model: status?.model ?? null,
+    // The whole status (connections with their efforts, the effort picked for each), or null.
+    status,
   };
 }
 

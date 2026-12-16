@@ -201,6 +201,26 @@ html[data-backdrop] :is(.session-sidebar-topbar, .session-sidebar-footer) {
   background: transparent;
 }
 
+/* The AI chat panel is the sidebar's twin at the right edge, so it takes the sidebar's surface:
+   the same fill, opacity, blur and border Settings › Window sets. */
+html[data-backdrop] .ai-chat {
+  background: transparent;
+}
+
+html[data-backdrop] .ai-chat::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -1px;
+  content: "";
+  background: color-mix(
+    in srgb,
+    var(--look-sidebar-fill, var(--look-sidebar-theme-fill)) var(--look-sidebar-opacity, 100%),
+    transparent
+  );
+  backdrop-filter: var(--look-sidebar-filter, none);
+  pointer-events: none;
+}
+
 html[data-backdrop] .sticky-shell .sticky-header {
   background: transparent;
 }
@@ -242,7 +262,9 @@ html[data-backdrop] :is(
   .mantine-Menu-dropdown,
   .mantine-Popover-dropdown,
   .bn-table-handle-menu,
-  .color-panel
+  .color-panel,
+  .ai-chat-menu,
+  .ai-chat-mentions
 ) {
   background: color-mix(
     in srgb,
@@ -267,6 +289,10 @@ html[data-backdrop][data-look-sidebar-border] .session-sidebar {
   border-right-color: var(--look-sidebar-border);
 }
 
+html[data-backdrop][data-look-sidebar-border] .ai-chat {
+  border-left-color: var(--look-sidebar-border);
+}
+
 html[data-backdrop][data-look-header-border] .sticky-shell:not(.layout-sticky) .sticky-header {
   border-bottom-color: var(--look-header-border);
 }
@@ -279,7 +305,9 @@ html[data-backdrop][data-look-menus-border] :is(
   .mantine-Menu-dropdown,
   .mantine-Popover-dropdown,
   .bn-table-handle-menu,
-  .color-panel
+  .color-panel,
+  .ai-chat-menu,
+  .ai-chat-mentions
 ) {
   border-color: var(--look-menus-border) !important;
 }
@@ -464,6 +492,7 @@ html[data-tab-strength] .session-tab-row:not(.is-plain).active {
    window's own areas gets a soft halo of the window colour, so it stays legible over a bright or
    busy picture. The muted labels move halfway to the text colour. */
 html[data-look-readable] .session-sidebar,
+html[data-look-readable] .ai-chat,
 html[data-look-readable] .sticky-header,
 html[data-look-readable] .sticky-editor-surface {
   --sticky-muted-color: color-mix(in srgb, var(--sticky-text-color) 50%, var(--sticky-panel-muted));

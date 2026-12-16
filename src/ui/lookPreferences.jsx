@@ -203,7 +203,7 @@ export function AppearanceLookPage({
         <SettingRow
           id="appFontFamily"
           title="Font"
-          description="The sidebar, menus and Settings."
+          description="The sidebar, the AI chat, menus and Settings."
           className="app-font-family-setting"
         >
           <EditorFontFamilyControl
@@ -969,7 +969,7 @@ export function WindowLookPage({ look, onLookChange, onPickBackground }) {
           <SettingRow
             id="surfaceBorder"
             title="Border"
-            description="The line around the sidebar, title bar and menus."
+            description="The line around the sidebar, the AI chat, the title bar and menus."
             {...resetSurfaceStyle("border")}
           >
             <Segmented

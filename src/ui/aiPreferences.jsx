@@ -38,6 +38,7 @@ import {
   FloatingDropdownMenu,
 } from "./FloatingDropdownMenu.jsx";
 import {
+  Segmented,
   SettingRow,
   SettingsGroup,
   Switch,
@@ -378,6 +379,30 @@ function ModelPicker({ ai }) {
   );
 }
 
+// The picked model's connection's reasoning effort; hidden for connections that take none.
+function EffortRow({ ai }) {
+  const { status } = ai;
+  const provider = status.model?.provider;
+  const connection = status.connections.find((entry) => entry.id === provider);
+  if (!connection?.efforts?.length) {
+    return null;
+  }
+  return (
+    <SettingRow
+      id="ai-effort"
+      title="Reasoning effort"
+      description="How long the model thinks before it answers. Higher takes longer and uses more tokens."
+    >
+      <Segmented
+        label="Reasoning effort"
+        value={status.effort?.[provider] ?? connection.defaultEffort}
+        options={connection.efforts.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))}
+        onChange={(value) => void ai.actions.configure({ effort: { provider, value } })}
+      />
+    </SettingRow>
+  );
+}
+
 // The ChatGPT plan's limits, as its last answer reported them.
 function UsageRows({ ai }) {
   const entry = ai.usage.chatgpt;
@@ -517,6 +542,7 @@ export function AiPreferencesPage({ shortcut = "", chatShortcut = "" }) {
         <SettingRow id="aiModel" title="Model" description="Any model of a connection below that is ready." wide>
           <ModelPicker ai={ai} />
         </SettingRow>
+        <EffortRow ai={ai} />
         {ai.errors.page && <div className="ai-connection-error" role="alert">{ai.errors.page.message}</div>}
       </SettingsGroup>
       <HowToUse shortcut={shortcut} chatShortcut={chatShortcut} />

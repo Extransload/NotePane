@@ -105,3 +105,87 @@ test("the estimate counts Korean closer to a token a letter than English", async
   assert.equal(estimateTokens("회의록정리"), 4);
   assert.equal(estimateTokens(""), 0);
 });
+
+const toolNotes = [
+  { id: "a", folderId: null, updatedAt: Date.UTC(2026, 11, 1), title: "Launch plan", text: "Ship on Friday", markdown: "# Launch plan\nShip on Friday" },
+  { id: "m1", folderId: "f-meet", updatedAt: Date.UTC(2026, 11, 14), tags: ["weekly"], title: "20261214", text: "배포 일정 논의", markdown: "# 20261214\n배포 일정 논의" },
+  { id: "m2", folderId: "f-meet", updatedAt: Date.UTC(2026, 11, 15), title: "20261215", text: "계정 공유와 배포 확인", markdown: "# 20261215\n계정 공유와 배포 확인" },
+  { id: "gone", folderId: "f-meet", trashedAt: 1, title: "Old", text: "배포 old", markdown: "old" },
+];
+
+async function tool(call, book) {
+  const { runChatTool } = await load();
+  return runChatTool(call, {
+    notes: toolNotes,
+    folders,
+    book,
+    titleOf: (note) => note.title,
+    textOf: (note) => note.text,
+    markdownOf: async (note) => note.markdown,
+  });
+}
+
+test("tool calls are read from an answer, with arguments that are not an object read as {}", async () => {
+  const { parseToolCalls } = await load();
+  assert.deepEqual(parseToolCalls([
+    "회의 노트를 찾아볼게요.",
+    "<tool name=\"search_notes\">{\"query\": \"배포\"}</tool>",
+    "<tool name=\"READ_NOTES\">not json</tool>",
+  ].join("\n")), [
+    { name: "search_notes", args: { query: "배포" } },
+    { name: "read_notes", args: {} },
+  ]);
+  assert.deepEqual(parseToolCalls("No tools here."), []);
+});
+
+test("a note keeps its short id through the conversation, and new notes get the next free one", async () => {
+  const { createRefBook } = await load();
+  const book = createRefBook({ n1: "a", n4: "m1" });
+  assert.equal(book.refFor("m1"), "n4");
+  assert.equal(book.refFor("m2"), "n5");
+  assert.equal(book.noteFor("n1"), "a");
+  assert.deepEqual(book.refs, { n4: "m1", n5: "m2" });
+});
+
+test("list and search reach every note outside Trash, read sends full text, and unknown ids are said", async () => {
+  const { createRefBook } = await load();
+  const book = createRefBook({ n1: "a" });
+  const listed = await tool({ name: "list_notes", args: { folder: "회의" } }, book);
+  assert.equal(listed.step.label, "Listed notes in 회의");
+  assert.match(listed.result, /n2 \| 20261214 \| folder "회의" \| tags #weekly \| edited 2026-12-14 \| 8 chars/);
+  assert.doesNotMatch(listed.result, /Old/);
+  assert.deepEqual(listed.read, []);
+
+  const searched = await tool({ name: "search_notes", args: { query: "배포 확인" } }, book);
+  assert.equal(searched.step.detail, "1 note");
+  assert.match(searched.result, /n3 \| 20261215/);
+  assert.match(searched.result, /계정 공유와 배포 확인/);
+
+  const read = await tool({ name: "read_notes", args: { notes: ["n2", "n9"] } }, book);
+  assert.deepEqual(read.read, ["n2"]);
+  assert.match(read.result, /<note id="n2" title="20261214" folder="회의" edited="2026-12-14">\n# 20261214\n배포 일정 논의\n<\/note>/);
+  assert.match(read.result, /No note has the id n9/);
+
+  const missing = await tool({ name: "list_notes", args: { folder: "Nope" } }, book);
+  assert.match(missing.result, /No folder is called "Nope"/);
+  const unknown = await tool({ name: "delete_everything", args: {} }, book);
+  assert.match(unknown.result, /There is no tool called delete_everything/);
+});
+
+test("a rewrite of a note whose full text the model did not get is dropped; tool calls never show", async () => {
+  const { parseChatAnswer, chatChanges } = await load();
+  const answer = "<tool name=\"list_notes\">{}</tool>\nDone.\n<rewrite note=\"n2\">\n# A\n</rewrite>\n<rewrite note=\"n3\">\n# B\n</rewrite>\n<trash note=\"n3\"/>";
+  const parts = parseChatAnswer(answer, { n2: "m1", n3: "m2" }, ["n2"]);
+  assert.deepEqual(parts.filter((part) => part.type === "text").map((part) => part.text), ["Done."]);
+  assert.deepEqual(chatChanges(parts).map((change) => `${change.kind}:${change.noteId}`), ["rewrite:m1", "trash:m2"]);
+});
+
+test("with tools the request says how to call them; without, it says only the attached notes are seen", async () => {
+  const { buildChatRequest } = await load();
+  const withTools = buildChatRequest({ notes: [], folders: [], history: [{ role: "user", content: "hi" }], tools: true });
+  assert.match(withTools.system, /<tool name="search_notes">/);
+  assert.doesNotMatch(withTools.system, /You can see only the notes given below/);
+  const without = buildChatRequest({ notes: [], folders: [], history: [{ role: "user", content: "hi" }] });
+  assert.doesNotMatch(without.system, /<tool name=/);
+  assert.match(without.system, /You can see only the notes given below/);
+});

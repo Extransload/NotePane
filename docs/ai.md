@@ -28,13 +28,24 @@ The **Model** picker lists the models of every connection that is ready, grouped
 ("GPT · ChatGPT", "Claude · API key"). Typing filters the list. A model that is not listed can be
 used as typed, on any ready connection. The pick is one model on one connection.
 
+**Reasoning effort**, under the Model picker, sets how long the model thinks before it answers.
+It is kept per connection and shown only for a connection that offers it; every AI request (the
+⌘J AI box, Organize notes, AI chat) uses it.
+
+| Connection | Choices (default) | What is sent |
+|---|---|---|
+| ChatGPT | Low, **Medium**, High | Responses `reasoning: { effort }`. |
+| Claude · API key | **Off**, Low, Medium, High | Off sends no thinking. Otherwise `thinking: { type: "enabled", budget_tokens }` with 2048, 8192 or 24576 tokens, and `max_tokens` raised by the budget. Only the answer's text is shown; the thinking is not. |
+| Gemini · API key | **Low**, Medium, High | `reasoning_effort`, only to models that think (2.5 and later). |
+| Ollama, LM Studio | none | Nothing. |
+
 **Usage** shows the ChatGPT plan's limits, from the headers of its last answer.
 
 ## What is stored where
 
 | File | Holds |
 |---|---|
-| `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), `chatgptUsage` (the windows from the last ChatGPT answer), and `tokens` (this month's and last month's token totals by `provider/model`: `inputTokens`, `outputTokens`, `requests`). |
+| `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), `effort` (the reasoning effort picked per connection, `{ provider: value }`; a connection without an entry uses its default), `chatgptUsage` (the windows from the last ChatGPT answer), and `tokens` (this month's and last month's token totals by `provider/model`: `inputTokens`, `outputTokens`, `requests`). |
 | `userData/local/ai-chat.json` | The AI chat panel's conversation, its chips, and whether the open note is sent (see "AI chat"). |
 | `userData/local/ai-secrets.json` | The API keys (`key:anthropic`, `key:gemini`) and the ChatGPT sign-in (`chatgpt`). The file is written with mode 0600, and encrypted with Electron `safeStorage` on Windows. It is kept apart from sync's `secrets.json`, because a sync disconnect clears that file. |
 
@@ -172,16 +183,35 @@ it. The panel is `src/ui/AiChatPanel.jsx`. Its state is `src/hooks/useAiChat.js`
 `App` so a conversation goes on while the user switches notes. The request, the reading of the
 answer and the operations are `src/model/aiChat.js`.
 
-- **What is sent.** Chips at the top show what each message sends: the open note (removable), and
-  the notes and folders added with `@` in the field or the Add button. A folder stands for its
-  notes outside Trash. Each message sends those notes in full as Markdown, as they are at that
-  moment, under short ids (`n1`, `n2`, …) that stay the same for a note through the conversation,
-  plus the folder names and the last 20 messages. Sensitive text is held back as in the AI box.
-  The chip row gives a rough token estimate before sending; each answer shows the tokens the
-  provider reported and how many notes went with it.
+- **The panel.** The head holds the model button: it shows the picked model and its reasoning
+  effort, and opens a menu that lists every ready connection's models (typed to filter, arrows and
+  Enter to pick, a name not listed taken as typed) and the effort the connection offers. Both are
+  Settings › AI's settings, so the AI box follows them. The left edge drags to resize the panel
+  (300–720 px; double-click for 380, arrow keys when focused); the width and whether the panel is
+  open are remembered in the window's local storage. The panel takes the sidebar's surface from
+  Settings › Window (material, opacity, blur, border; `src/styles/look.css`), so a background
+  shows through it as through the sidebar.
+- **What is sent.** Chips in the field card show the notes each message sends in full: the open
+  note (removable), and the notes and folders added with `@` in the field or the @ button. A
+  folder stands for its notes outside Trash. They go as Markdown, as they are at that moment,
+  under short ids (`n1`, `n2`, …) that stay the same for a note through the conversation, with the
+  folder names and the last 20 messages. Sensitive text is held back as in the AI box, in tool
+  results too. The field gives a rough token estimate before sending; each answer shows the
+  tokens the provider reported over all its rounds and how many notes were attached.
+- **Looking through notes.** With access set to **All notes** (the default, the button under the
+  field), the model may call tools before it answers, as text blocks it writes and stops after:
+  `list_notes` (every note's id, title, folder, tags, last edit and length, or one folder's),
+  `search_notes` (notes with every word of a query, with a snippet) and `read_notes` (the full
+  text of notes by id, up to 20,000 characters a note and 60,000 a round). Notes in Trash are out
+  of reach. The results go back as the next message and the model is asked again, up to six
+  rounds; the last is asked without tools. Each round is a request of its own to the provider.
+  What it did shows above the answer as steps (open while it works, folded after). **Attached
+  only** offers no tools, and the model sees the chips' notes alone. The choice is kept with the
+  conversation.
 - **Changes.** The model may end an answer with blocks that rewrite a note (`<rewrite note>`),
   write a new note (`<new-note folder>`), move a note to a folder (`<move note folder>`), or move
-  it to Trash (`<trash note>`). A block that names a note the message did not send is dropped.
+  it to Trash (`<trash note>`). A block that names a note the answer never got an id for is
+  dropped, and so is a rewrite of a note whose full text it did not get (attached, or read whole).
   The blocks show as cards with a checkbox each; Compare shows a rewrite against the note line by
   line, and Preview shows a new note. **Apply** (Mod+Enter for the newest answer) makes the
   checked cards in one batch through `electron/noteBatch.cjs` (`rewrite` saves the note's content

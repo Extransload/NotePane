@@ -17,6 +17,9 @@ const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models?limit=1000";
 const ANTHROPIC_VERSION = "2023-06-01";
 // Anthropic requires a cap on the answer's length; a note-sized answer never comes near it.
 const ANTHROPIC_MAX_TOKENS = 8192;
+// Claude's thinking budget per effort; the answer's cap is raised by it, since thinking counts
+// against `max_tokens`.
+const ANTHROPIC_THINKING_BUDGETS = { low: 2048, medium: 8192, high: 24576 };
 // A provider that sends nothing for this long is taken as gone.
 const IDLE_TIMEOUT_MS = 120 * 1000;
 const LIST_TIMEOUT_MS = 20 * 1000;
@@ -24,7 +27,8 @@ const ERROR_BODY_LIMIT = 64 * 1024;
 const USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";
 
 // Grouped by model family, in the order Settings › AI shows them. `kind` decides the row:
-// a sign-in, an API key, or a local server at an address.
+// a sign-in, an API key, or a local server at an address. `efforts` are the reasoning efforts
+// Settings › AI offers for it, in order (none for local servers, which take no such field).
 const AI_FAMILIES = [
   { id: "gpt", label: "GPT · OpenAI" },
   { id: "claude", label: "Claude · Anthropic" },
@@ -33,13 +37,22 @@ const AI_FAMILIES = [
 ];
 
 const AI_PROVIDERS = [
-  { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin" },
+  {
+    id: "chatgpt",
+    family: "gpt",
+    label: "ChatGPT",
+    kind: "signin",
+    efforts: ["low", "medium", "high"],
+    defaultEffort: "medium",
+  },
   {
     id: "anthropic",
     family: "claude",
     label: "API key",
     kind: "key",
     keyUrl: "https://platform.claude.com/settings/keys",
+    efforts: ["off", "low", "medium", "high"],
+    defaultEffort: "off",
   },
   {
     id: "gemini",
@@ -49,9 +62,13 @@ const AI_PROVIDERS = [
     baseUrl: GEMINI_BASE,
     keyUrl: "https://aistudio.google.com/apikey",
     termsUrl: "https://ai.google.dev/gemini-api/terms",
+    // Left to themselves Gemini's thinking models think at length and stream nothing meanwhile;
+    // a note needs little of it.
+    efforts: ["low", "medium", "high"],
+    defaultEffort: "low",
   },
-  { id: "ollama", family: "local", label: "Ollama", kind: "local", baseUrl: OLLAMA_BASE },
-  { id: "lmstudio", family: "local", label: "LM Studio", kind: "local", baseUrl: LMSTUDIO_BASE },
+  { id: "ollama", family: "local", label: "Ollama", kind: "local", baseUrl: OLLAMA_BASE, efforts: [], defaultEffort: null },
+  { id: "lmstudio", family: "local", label: "LM Studio", kind: "local", baseUrl: LMSTUDIO_BASE, efforts: [], defaultEffort: null },
 ];
 
 const PROVIDER_IDS = AI_PROVIDERS.map((provider) => provider.id);
@@ -66,8 +83,7 @@ const NOT_CHAT = [
   "audio", "realtime", "image", "search", "computer-use", "sora", "aqa", "imagen", "veo",
 ];
 
-// Gemini models that take `reasoning_effort` (all since 2.5). Left to themselves they think at
-// length and stream nothing meanwhile; a note needs little of it.
+// Gemini models that take `reasoning_effort` (all since 2.5).
 function geminiThinks(model) {
   return !["gemini-1", "gemini-2.0"].some((old) => model.startsWith(old));
 }
@@ -388,8 +404,9 @@ function eventsOf(wire, data) {
     ].filter(Boolean);
   }
   if (wire === "anthropic") {
-    if (value.type === "content_block_delta") {
-      const piece = value.delta?.text;
+    // Thinking arrives as `thinking_delta` and `signature_delta`; only the answer's text is shown.
+    if (value.type === "content_block_delta" && value.delta?.type === "text_delta") {
+      const piece = value.delta.text;
       return typeof piece === "string" && piece ? [{ type: "text", text: piece }] : [];
     }
     if (value.type === "message_start" || value.type === "message_delta") {
@@ -408,7 +425,7 @@ function wholeAnswer(wire, body) {
     const text = wire === "chat"
       ? value?.choices?.[0]?.message?.content
       : wire === "anthropic"
-        ? value?.content?.[0]?.text
+        ? value?.content?.find?.((block) => block?.type === "text")?.text
         : null;
     return typeof text === "string" ? { text, usage: usageEvent(wire, value.usage) } : null;
   } catch {
@@ -421,23 +438,32 @@ function wholeAnswer(wire, body) {
 function requestBody({ wire, model, system, user, messages = null, effort }) {
   const turns = messages ?? [{ role: "user", content: user }];
   if (wire === "anthropic") {
-    return {
+    const budget = ANTHROPIC_THINKING_BUDGETS[effort] ?? null;
+    const body = {
       model,
-      max_tokens: ANTHROPIC_MAX_TOKENS,
+      max_tokens: ANTHROPIC_MAX_TOKENS + (budget ?? 0),
       stream: true,
       system,
       messages: turns,
     };
+    if (budget) {
+      body.thinking = { type: "enabled", budget_tokens: budget };
+    }
+    return body;
   }
   if (wire === "responses") {
     // The plan takes the Responses API only, streamed and not stored, without sampling fields.
-    return {
+    const body = {
       model,
       instructions: system,
       input: turns,
       store: false,
       stream: true,
     };
+    if (effort) {
+      body.reasoning = { effort };
+    }
+    return body;
   }
   const body = {
     model,
@@ -454,16 +480,18 @@ function requestBody({ wire, model, system, user, messages = null, effort }) {
 
 // Where and how to send one answer's request for an HTTP provider.
 // `chatgpt`: { accessToken, apiBase } from chatgpt.cjs, for the ChatGPT plan.
-function callFor({ provider, model, key, baseUrl, chatgpt }) {
+// `effort`: one of the provider's `efforts`; anything else means its default.
+function callFor({ provider, model, key, baseUrl, chatgpt, effort = null }) {
   const entry = providerById(provider);
+  const chosen = entry?.efforts?.includes(effort) ? effort : entry?.defaultEffort ?? null;
   if (provider === "chatgpt") {
-    return { wire: "responses", url: `${chatgpt.apiBase}/responses`, key: chatgpt.accessToken, model };
+    return { wire: "responses", url: `${chatgpt.apiBase}/responses`, key: chatgpt.accessToken, model, effort: chosen };
   }
   if (provider === "anthropic") {
     if (!key) {
       throw new AiError("ai_no_key", "No Claude API key is saved. Add one in Settings › AI.");
     }
-    return { wire: "anthropic", url: ANTHROPIC_URL, key, model };
+    return { wire: "anthropic", url: ANTHROPIC_URL, key, model, effort: chosen === "off" ? null : chosen };
   }
   if (!entry || (entry.kind !== "key" && entry.kind !== "local")) {
     throw new TypeError(`callFor does not call ${provider}`);
@@ -476,7 +504,7 @@ function callFor({ provider, model, key, baseUrl, chatgpt }) {
     url: `${baseUrl || entry.baseUrl}/chat/completions`,
     key: key || null,
     model,
-    effort: provider === "gemini" && geminiThinks(model) ? "low" : null,
+    effort: provider === "gemini" && geminiThinks(model) ? chosen : null,
   };
 }
 
@@ -616,6 +644,7 @@ module.exports = {
   callFor,
   createSseLines,
   errorMessage,
+  requestBody,
   listModels,
   providerById,
   providerError,
