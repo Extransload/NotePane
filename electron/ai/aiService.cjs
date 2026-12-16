@@ -24,6 +24,10 @@ const {
 } = require("./providers.cjs");
 
 const CONFIG_FILE = "ai.json";
+// The AI chat panel's conversation (src/hooks/useAiChat.js), on this device only.
+const CHAT_FILE = "ai-chat.json";
+// Messages a saved conversation keeps; older ones fall off the front.
+const CHAT_MESSAGE_LIMIT = 200;
 
 function keySecret(provider) {
   return `key:${provider}`;
@@ -82,6 +86,20 @@ function normalizeTokens(value) {
   )]));
 }
 
+// A conversation as this version keeps it: { messages: [{ role, content, … }], attached:
+// [{ kind: "note" | "folder", id }], includeCurrent }. What a message carries besides its role
+// and text (tokens, the notes it saw, what was applied) is the renderer's and kept as it is.
+function normalizeChat(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const messages = (Array.isArray(source.messages) ? source.messages : [])
+    .filter((message) => (message?.role === "user" || message?.role === "assistant") && typeof message.content === "string")
+    .slice(-CHAT_MESSAGE_LIMIT);
+  const attached = (Array.isArray(source.attached) ? source.attached : [])
+    .filter((entry) => (entry?.kind === "note" || entry?.kind === "folder") && typeof entry.id === "string")
+    .map(({ kind, id }) => ({ kind, id }));
+  return { messages, attached, includeCurrent: source.includeCurrent !== false };
+}
+
 // "2026-12", in local time.
 function monthOf(time) {
   const date = new Date(time);
@@ -97,6 +115,7 @@ function createAiService({
   now = () => Date.now(),
 }) {
   const configPath = path.join(directory, CONFIG_FILE);
+  const chatPath = path.join(directory, CHAT_FILE);
   let config = readConfig(configPath);
   const listeners = new Set();
 
@@ -248,8 +267,9 @@ function createAiService({
 
   // One answer from the picked model, as events: { type: "text", text } pieces to append, the
   // tokens it took ({ type: "usage", inputTokens, outputTokens }, when the provider says), then
-  // { type: "done" }. Failures are thrown as AiError.
-  async function* ask({ system, user, signal }) {
+  // { type: "done" }. `messages` is a conversation to answer instead of the one `user` turn.
+  // Failures are thrown as AiError.
+  async function* ask({ system, user, messages = null, signal }) {
     if (!config.enabled) {
       throw new AiError("ai_off", "AI is off. Turn it on in Settings › AI.");
     }
@@ -271,6 +291,7 @@ function createAiService({
       call,
       system,
       user,
+      messages,
       fetch,
       signal,
       limitsOf: entry.kind === "signin" ? headerWindows : null,
@@ -286,9 +307,30 @@ function createAiService({
     }
   }
 
+  function loadChat() {
+    try {
+      return normalizeChat(JSON.parse(fs.readFileSync(chatPath, "utf8")));
+    } catch {
+      return normalizeChat(null);
+    }
+  }
+
+  // An empty conversation removes the file, so New chat leaves nothing of the last one behind.
+  function saveChat(chat) {
+    const next = normalizeChat(chat);
+    if (next.messages.length === 0 && next.attached.length === 0 && next.includeCurrent) {
+      fs.rmSync(chatPath, { force: true });
+    } else {
+      writeFileAtomic(chatPath, JSON.stringify(next));
+    }
+    return next;
+  }
+
   return {
     ask,
     configure,
+    loadChat,
+    saveChat,
     getStatus,
     models,
     setKey,
@@ -308,4 +350,4 @@ function createAiService({
   };
 }
 
-module.exports = { createAiService, normalizeConfig };
+module.exports = { createAiService, normalizeChat, normalizeConfig };

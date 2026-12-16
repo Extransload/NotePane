@@ -438,9 +438,15 @@ function TokenRows({ status }) {
   );
 }
 
-// Where AI shows up once it is on (docs/ai.md, "Commands"), with the user's own shortcut.
-function HowToUse({ shortcut }) {
+// Where AI shows up once it is on (docs/ai.md, "Commands", "AI chat"), with the user's own shortcuts.
+function HowToUse({ shortcut, chatShortcut }) {
   const ways = [
+    {
+      id: "chat",
+      title: "Chat about your notes",
+      description: "Opens the AI chat beside the note. It reads this note and the notes or folders you add with @, and proposes changes as cards you apply or not.",
+      key: formatKeyboardShortcutLabel(chatShortcut),
+    },
     {
       id: "shortcut",
       title: "Ask AI in a note",
@@ -467,7 +473,7 @@ function HowToUse({ shortcut }) {
     },
   ];
   return (
-    <SettingsGroup label="How to use" note="Nothing goes into a note until you press Insert, and one undo takes it out again.">
+    <SettingsGroup label="How to use" note="Nothing goes into a note until you press Insert or Apply, and one undo takes it out again.">
       {ways.map((way) => (
         <div key={way.id} className="settings-row ai-how-row" data-setting-id={`ai-how-${way.id}`}>
           <div className="settings-row-text">
@@ -482,7 +488,8 @@ function HowToUse({ shortcut }) {
 }
 
 // `shortcut`: the AI box's shortcut, or "" when it is turned off in Keyboard settings.
-export function AiPreferencesPage({ shortcut = "" }) {
+// `chatShortcut`: the AI chat's, likewise.
+export function AiPreferencesPage({ shortcut = "", chatShortcut = "" }) {
   const ai = useAiSettings();
   if (!ai.available || !ai.status) {
     return null;
@@ -512,7 +519,7 @@ export function AiPreferencesPage({ shortcut = "" }) {
         </SettingRow>
         {ai.errors.page && <div className="ai-connection-error" role="alert">{ai.errors.page.message}</div>}
       </SettingsGroup>
-      <HowToUse shortcut={shortcut} />
+      <HowToUse shortcut={shortcut} chatShortcut={chatShortcut} />
       <UsageRows ai={ai} />
       <TokenRows status={status} />
       {status.families.map((family) => {

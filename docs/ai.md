@@ -35,9 +35,10 @@ used as typed, on any ready connection. The pick is one model on one connection.
 | File | Holds |
 |---|---|
 | `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), `chatgptUsage` (the windows from the last ChatGPT answer), and `tokens` (this month's and last month's token totals by `provider/model`: `inputTokens`, `outputTokens`, `requests`). |
+| `userData/local/ai-chat.json` | The AI chat panel's conversation, its chips, and whether the open note is sent (see "AI chat"). |
 | `userData/local/ai-secrets.json` | The API keys (`key:anthropic`, `key:gemini`) and the ChatGPT sign-in (`chatgpt`). The file is written with mode 0600, and encrypted with Electron `safeStorage` on Windows. It is kept apart from sync's `secrets.json`, because a sync disconnect clears that file. |
 
-Both files belong to this device. Sync never carries them.
+These files belong to this device. Sync never carries them.
 
 ## Code
 
@@ -161,3 +162,35 @@ sections, oldest first, unless the request says otherwise. The dialog is `src/ui
 Nothing is ever deleted for good by a suggestion. Emptying Trash stays in Settings › Trash. If
 the window's open note goes to Trash, the window moves on to the first note left, as it does when
 a tab is moved to Trash.
+
+## AI chat
+
+With AI on, **Mod+L** (Settings › Keyboard › AI chat), the palette's **AI: Chat about notes**, or a
+folder's right-click **Chat with AI about this folder** opens a panel at the right of the tabs
+window. Mod+L or Esc in the panel goes back to the note; Mod+L there, or its close button, closes
+it. The panel is `src/ui/AiChatPanel.jsx`. Its state is `src/hooks/useAiChat.js`, which lives in
+`App` so a conversation goes on while the user switches notes. The request, the reading of the
+answer and the operations are `src/model/aiChat.js`.
+
+- **What is sent.** Chips at the top show what each message sends: the open note (removable), and
+  the notes and folders added with `@` in the field or the Add button. A folder stands for its
+  notes outside Trash. Each message sends those notes in full as Markdown, as they are at that
+  moment, under short ids (`n1`, `n2`, …) that stay the same for a note through the conversation,
+  plus the folder names and the last 20 messages. Sensitive text is held back as in the AI box.
+  The chip row gives a rough token estimate before sending; each answer shows the tokens the
+  provider reported and how many notes went with it.
+- **Changes.** The model may end an answer with blocks that rewrite a note (`<rewrite note>`),
+  write a new note (`<new-note folder>`), move a note to a folder (`<move note folder>`), or move
+  it to Trash (`<trash note>`). A block that names a note the message did not send is dropped.
+  The blocks show as cards with a checkbox each; Compare shows a rewrite against the note line by
+  line, and Preview shows a new note. **Apply** (Mod+Enter for the newest answer) makes the
+  checked cards in one batch through `electron/noteBatch.cjs` (`rewrite` saves the note's content
+  as an editor save does, so an open editor takes it as a change), and **Undo all** applies the
+  undo the batch returned. A folder a card names that does not exist is made. Nothing changes
+  before Apply.
+- **Stored.** The conversation, the chips and whether the open note is sent are kept in
+  `userData/local/ai-chat.json` on this device only (the last 200 messages); sync never carries
+  it. **New chat** empties it and removes the file.
+
+The AI box (Mod+J) still reads only the open note; its typed request tells the model so, and to
+point to AI chat when asked about other notes.

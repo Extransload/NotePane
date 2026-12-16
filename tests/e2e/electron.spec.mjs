@@ -3802,3 +3802,35 @@ test("a batch of organize changes applies at once and its undo puts everything b
     await app.close();
   }
 });
+
+test("an AI chat rewrite of the open note shows in its editor, and its undo brings the old text back", async () => {
+  const app = await launchApp(createTemporaryDirectory("notepane-chat-"), null);
+  try {
+    const page = await app.firstWindow();
+    const editor = page.locator(".bn-editor");
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await page.keyboard.type("Old meeting text");
+    const openId = await page.evaluate(() => window.blocknoteSticky.getCurrentNoteId());
+    await expect.poll(async () => (await page.evaluate((id) => window.blocknoteSticky.getNote(id), openId)).blocksJSON).toContain("Old meeting text");
+
+    const blocksJSON = JSON.stringify([{ id: "chat-p", type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: [{ type: "text", text: "New meeting text", styles: {} }], children: [] }]);
+    const result = await page.evaluate((ops) => window.blocknoteSticky.applyNoteBatch(ops), [
+      { type: "rewrite", noteId: openId, blocksJSON, markdown: "New meeting text" },
+    ]);
+    await expect(editor).toContainText("New meeting text");
+    await expect(editor).not.toContainText("Old meeting text");
+
+    await page.evaluate((undo) => window.blocknoteSticky.applyNoteBatch(undo), result.undo);
+    await expect(editor).toContainText("Old meeting text");
+    await expect(editor).not.toContainText("New meeting text");
+
+    // Mod+L reaches the window (no menu takes it) and opens the chat, which says AI is off.
+    await editor.click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+l" : "Control+l");
+    const chat = page.getByRole("complementary", { name: "AI chat" });
+    await expect(chat.getByRole("alert")).toContainText("AI is off.");
+  } finally {
+    await app.close();
+  }
+});

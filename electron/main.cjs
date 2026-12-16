@@ -2577,9 +2577,15 @@ function installIpcHandlers() {
       }
     };
     try {
+      const messages = Array.isArray(payload?.messages)
+        ? payload.messages
+          .filter((message) => message?.role === "user" || message?.role === "assistant")
+          .map((message) => ({ role: message.role, content: String(message.content ?? "") }))
+        : null;
       for await (const item of aiService.ask({
         system: String(payload?.system ?? ""),
         user: String(payload?.user ?? ""),
+        messages: messages?.length ? messages : null,
         signal: controller.signal,
       })) {
         send({ event: item });
@@ -2594,6 +2600,9 @@ function installIpcHandlers() {
   ipcMain.handle("ai:cancel", (_event, requestId) => {
     aiRequests.get(String(requestId ?? ""))?.abort();
   });
+  // The AI chat panel's conversation, kept on this device (local/ai-chat.json).
+  ipcMain.handle("ai:chat-load", () => runAiAction(() => aiService.loadChat()));
+  ipcMain.handle("ai:chat-save", (_event, chat) => runAiAction(() => aiService.saveChat(chat)));
 
   ipcMain.handle("assets:store", (_event, payload) => {
     const bytes = payload?.bytes;

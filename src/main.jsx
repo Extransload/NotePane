@@ -284,6 +284,8 @@ import { useRemoteNoteContent } from "./hooks/useRemoteNoteContent.js";
 import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
 import { useAiCommands, useAiStatus } from "./hooks/useAiCommands.js";
+import { useAiChat, useAiChatShortcut } from "./hooks/useAiChat.js";
+import { AiChatPanel } from "./ui/AiChatPanel.jsx";
 import { AiCommandBox } from "./ui/AiCommandBox.jsx";
 import { OrganizeNotesDialog } from "./ui/OrganizeNotesDialog.jsx";
 import { changedTopLevelIds } from "./editor/remoteBlocks.js";
@@ -412,6 +414,7 @@ function App({ bindTestThemeSetter }) {
   });
   const syncArrivals = useSyncArrivals({ available: sync.available, notes, noteId: note?.id ?? null });
   const aiStatus = useAiStatus();
+  const aiChat = useAiChat({ notes, folders, currentNoteId: note?.id ?? null, aiStatus });
   const sessionUndoStickyToast = useMemo(
     () =>
       sessionUndoToast && {
@@ -696,6 +699,7 @@ function App({ bindTestThemeSetter }) {
         syncGlyph={syncGlyph}
         syncArrivals={syncArrivals}
         aiStatus={aiStatus}
+        aiChat={aiChat}
       />
       </EditorErrorBoundary>
       <StickyToast toast={sessionUndoStickyToast} timer={sessionUndoToastTimer} />
@@ -761,6 +765,7 @@ function StickyEditor({
   syncGlyph,
   syncArrivals,
   aiStatus,
+  aiChat,
 }) {
   const parsedStoredBlocks = useMemo(
     () => parseBlocksJSON(note.blocksJSON),
@@ -904,6 +909,12 @@ function StickyEditor({
   }, [appFontFamily, appFontOptions, normalizedEditorPreferences.appZoom]);
   const activeTheme = useAppliedTheme(normalizeAppTheme(appTheme).themeId);
   const normalizedLayoutMode = normalizeLayoutMode(layoutMode);
+  useAiChatShortcut({
+    chat: aiChat,
+    enabled: normalizedLayoutMode === "tabs",
+    matchesEnabledKeyboardShortcut,
+    editor,
+  });
   // The tabs sidebar groups sessions by folder; its visible order numbers the
   // tabs and drives Cmd+1..9 and the next/previous tab commands. The sticky
   // layout has no sidebar and keeps the plain session order.
@@ -2462,6 +2473,7 @@ function StickyEditor({
     aiEnabled: aiStatus.enabled,
     runAiCommand: aiCommands.runNow,
     openAiBox: aiCommands.open,
+    openAiChat: aiChat.open,
     focusEditor,
     isPinned,
     moveCurrentSessionNote,
@@ -3208,6 +3220,18 @@ function StickyEditor({
             onCloseMenu={() => closeOverlay("mediaMenu")}
           />
         </section>
+        {normalizedLayoutMode === "tabs" && aiChat.isOpen && (
+          <AiChatPanel
+            chat={aiChat}
+            notes={notes}
+            folders={folders}
+            currentNote={note}
+            modelName={aiStatus.model?.model ?? ""}
+            shortcut={getEnabledShortcut("aiChat")}
+            onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
+            onFocusEditor={() => editor.focus()}
+          />
+        )}
         {/* The tabs layout has the header (or sidebar) pill; a sticky window has no pill, so its
             note's sync state shows in the corner instead. */}
         {sync.available && normalizedLayoutMode === "sticky" && (
@@ -3303,6 +3327,13 @@ function StickyEditor({
               void onToggleFolderCollapsed(folder.id);
             }}
             onOrganize={aiStatus.enabled ? () => openOrganizeNotes(folder.id) : null}
+            onChat={aiStatus.enabled
+              ? () => {
+                  closeOverlay("folderMenu");
+                  aiChat.attach({ kind: "folder", id: folder.id });
+                  aiChat.open();
+                }
+              : null}
             onDelete={() => {
               closeOverlay("folderMenu");
               void onDeleteFolder(folder.id);

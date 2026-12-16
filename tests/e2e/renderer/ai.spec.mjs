@@ -166,8 +166,8 @@ function installFakeBridge(options = {}) {
         return { ok: true };
       },
       chatgptLogout: async () => ({ ok: true }),
-      ask: async ({ requestId, system, user }, onEvent) => {
-        calls.push(["ask", { system, user }]);
+      ask: async ({ requestId, system, user, messages }, onEvent) => {
+        calls.push(["ask", messages ? { system, messages } : { system, user }]);
         const plan = window.fakeAi.answers.shift() ?? { chunks: ["OK"] };
         if (plan.error) {
           return { ok: false, error: plan.error };
@@ -203,6 +203,12 @@ function installFakeBridge(options = {}) {
         calls.push(["cancel"]);
         cancelled.add(requestId);
         window.fakeAi.release?.();
+      },
+      // The chat as main keeps it: `options.chat` is the one saved before.
+      chatLoad: async () => ({ ok: true, value: options.chat ?? { messages: [], attached: [], includeCurrent: true } }),
+      chatSave: async (chat) => {
+        window.fakeAi.savedChat = chat;
+        return { ok: true, value: chat };
       },
     },
   };
@@ -713,4 +719,122 @@ test("notes the model wants combined are sent in full, and the combined note can
   const applied = (await calls(page)).find(([name]) => name === "applyNoteBatch")[1];
   expect(applied.map((op) => op.type)).toEqual(["createNote", "trash", "trash"]);
   expect(JSON.parse(applied[0].blocksJSON)[0].type).toBe("heading");
+});
+
+// ---------------------------------------------------------------------------
+// AI chat (src/ui/AiChatPanel.jsx, docs/ai.md "AI chat").
+
+const chatPanel = (page) => page.getByRole("complementary", { name: "AI chat" });
+const MEETINGS = {
+  folders: [{ id: "f-meet", name: "회의", collapsed: false }],
+  notes: [
+    { id: "m1", title: "20261214", folderId: "f-meet", blocksJSON: paragraphJSON("배포 일정 논의") },
+    { id: "m2", title: "20261215", folderId: "f-meet", blocksJSON: paragraphJSON("비밀번호: hunter22 공유") },
+  ],
+};
+
+test("Mod+L opens the chat with this note; @ adds a folder, and the answer's changes apply as one batch and undo", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: MEETINGS });
+  await answers(page, [{ supplied: true, usage: { inputTokens: 2400, outputTokens: 180 } }]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await expect(input).toBeFocused();
+  const context = chatPanel(page).getByRole("group", { name: "Notes sent with each message" });
+  await expect(context).toContainText("Launch plan");
+  await expect(context).toContainText("1 note · about");
+
+  // @ lists folders and notes; Enter adds the folder as a chip and takes "@회" out of the field.
+  await page.keyboard.type("@회");
+  await expect(chatPanel(page).getByRole("listbox", { name: "Add to the chat" }).getByRole("option").first()).toContainText("회의");
+  await page.keyboard.press("Enter");
+  await expect(context).toContainText("회의");
+  await expect(context).toContainText("3 notes · about");
+  await expect(input).toHaveValue("");
+  expect(await asks(page)).toEqual([]);
+
+  await page.keyboard.type("회의 노트를 템플릿으로 바꿔줘");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const [request] = await asks(page);
+  expect(request.messages).toEqual([{ role: "user", content: "회의 노트를 템플릿으로 바꿔줘" }]);
+  expect(request.system).toContain('<note id="n1" title="Launch plan"');
+  expect(request.system).toContain('<note id="n2" title="20261214" folder="회의"');
+  expect(request.system).toContain("배포 일정 논의");
+  // The password is held back and named in the panel.
+  expect(request.system).not.toContain("hunter22");
+  await expect(chatPanel(page).getByRole("note")).toContainText("Not sent to the model: 1 password.");
+
+  await page.evaluate((chunks) => window.fakeAi.supply(chunks), [[
+    "두 회의를 템플릿으로 바꿨어요.\n",
+    "<rewrite note=\"n2\">\n# 20261214\n## 요약\n- 배포 일정 논의\n</rewrite>\n",
+    "<rewrite note=\"n3\">\n# 20261215\n## 요약\n- 비밀번호: [[hidden-1]] 공유\n</rewrite>",
+  ]]);
+  const cards = chatPanel(page).getByRole("group", { name: "Proposed changes" });
+  await expect(cards.getByRole("checkbox")).toHaveCount(2);
+  await expect(chatPanel(page)).toContainText("2,400 in · 180 out tokens");
+  await expect(chatPanel(page)).toContainText("3 notes sent");
+  await cards.getByRole("button", { name: "Compare" }).first().click();
+  await expect(cards.getByLabel("Changes")).toContainText("## 요약");
+
+  await cards.getByRole("checkbox", { name: "Rewrite 20261214" }).uncheck();
+  await cards.getByRole("button", { name: "Apply 1 change" }).click();
+  await expect(cards).toContainText("Applied 1 change.");
+  const applied = (await calls(page)).find(([name]) => name === "applyNoteBatch")[1];
+  expect(applied).toHaveLength(1);
+  expect(applied[0]).toMatchObject({ type: "rewrite", noteId: "m2" });
+  // The held-back password is put back before it goes into the note.
+  expect(applied[0].markdown).toContain("비밀번호: hunter22 공유");
+
+  await cards.getByRole("button", { name: "Undo all" }).click();
+  await expect(cards).toContainText("Undone. The notes are as they were.");
+  const batches = (await calls(page)).filter(([name]) => name === "applyNoteBatch").map(([, ops]) => ops);
+  expect(batches[1]).toEqual([{ type: "undo-of", count: 1 }]);
+  // The conversation is saved on this device.
+  const saved = await page.evaluate(() => window.fakeAi.savedChat);
+  expect(saved.attached).toEqual([{ kind: "folder", id: "f-meet" }]);
+  expect(saved.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+
+  // Esc goes back to the note; Mod+L from the panel closes it.
+  await input.focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ProseMirror")).toBeFocused();
+  await page.keyboard.press("Meta+l");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Meta+l");
+  await expect(chatPanel(page)).toHaveCount(0);
+});
+
+test("the chat says when AI is off, and a follow-up sends the conversation so far", async ({ page }) => {
+  await openNote(page, {
+    enabled: true,
+    chat: {
+      messages: [
+        { id: "u1", role: "user", content: "요약해줘", at: 1 },
+        { id: "a1", role: "assistant", content: "회의 두 번.", at: 2, refs: { n1: "todo" }, usage: { inputTokens: 900, outputTokens: 20 } },
+      ],
+      attached: [],
+      includeCurrent: true,
+    },
+  });
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("chat about");
+  await page.getByRole("option", { name: /AI: Chat about notes/ }).click();
+  await expect(chatPanel(page)).toContainText("회의 두 번.");
+  await chatPanel(page).getByRole("textbox", { name: "Message AI" }).fill("더 짧게");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  expect((await asks(page))[0].messages).toEqual([
+    { role: "user", content: "요약해줘" },
+    { role: "assistant", content: "회의 두 번." },
+    { role: "user", content: "더 짧게" },
+  ]);
+  await expect(chatPanel(page)).toContainText("OK");
+
+  await chatPanel(page).getByRole("button", { name: "New chat" }).click();
+  await expect(chatPanel(page)).not.toContainText("회의 두 번.");
+  await page.evaluate(() => window.fakeAi.status.enabled = false);
+  await page.evaluate(() => window.fakeAi.set("anthropic", {}));
+  await expect(chatPanel(page).getByRole("alert")).toContainText("AI is off.");
+  await expect(chatPanel(page).getByRole("textbox", { name: "Message AI" })).toBeDisabled();
 });

@@ -16,6 +16,7 @@ import {
   FolderPlus,
   FolderX,
   Link,
+  MessagesSquare,
   PanelTopOpen,
   PencilLine,
   Replace,
@@ -357,7 +358,8 @@ export function SessionTabContextMenu({
  * The right-click menu of a folder header in the tabs sidebar. Deleting a folder
  * moves its notes out to the ungrouped tabs, so it needs no confirmation.
  */
-// `onOrganize` (null while AI is off) opens Organize notes on this folder's notes.
+// `onOrganize` (null while AI is off) opens Organize notes on this folder's notes; `onChat`
+// (likewise) adds the folder to the AI chat and opens it.
 export function FolderContextMenu({
   x,
   y,
@@ -366,6 +368,7 @@ export function FolderContextMenu({
   onRename,
   onToggleCollapsed,
   onOrganize = null,
+  onChat = null,
   onDelete,
 }) {
   return (
@@ -389,6 +392,11 @@ export function FolderContextMenu({
       >
         {folder.collapsed ? "Expand" : "Collapse"}
       </MenuItem>
+      {onChat && (
+        <MenuItem icon={<MessagesSquare {...MENU_ICON_PROPS} />} onSelect={onChat}>
+          Chat with AI about this folder
+        </MenuItem>
+      )}
       {onOrganize && (
         <MenuItem icon={<Sparkles {...MENU_ICON_PROPS} />} onSelect={onOrganize}>
           Organize with AI…

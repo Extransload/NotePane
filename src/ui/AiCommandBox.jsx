@@ -114,7 +114,7 @@ function useBoxPosition(editor, anchorId, boxRef) {
 
 // A light reading of the answer's Markdown while it streams: checklist items, bullets, headings
 // and paragraphs, enough to see what will go in.
-function AnswerPreview({ text, streaming }) {
+export function AnswerPreview({ text, streaming }) {
   const lines = text.split("\n");
   return (
     <div className="ai-box-answer" aria-live="polite">

@@ -416,14 +416,17 @@ function wholeAnswer(wire, body) {
   }
 }
 
-function requestBody({ wire, model, system, user, effort }) {
+// `messages`: a conversation, [{ role: "user" | "assistant", content }] ending with the user's
+// turn (AI chat); without it, `user` is the one turn.
+function requestBody({ wire, model, system, user, messages = null, effort }) {
+  const turns = messages ?? [{ role: "user", content: user }];
   if (wire === "anthropic") {
     return {
       model,
       max_tokens: ANTHROPIC_MAX_TOKENS,
       stream: true,
       system,
-      messages: [{ role: "user", content: user }],
+      messages: turns,
     };
   }
   if (wire === "responses") {
@@ -431,7 +434,7 @@ function requestBody({ wire, model, system, user, effort }) {
     return {
       model,
       instructions: system,
-      input: [{ role: "user", content: user }],
+      input: turns,
       store: false,
       stream: true,
     };
@@ -441,7 +444,7 @@ function requestBody({ wire, model, system, user, effort }) {
     stream: true,
     // Asks for the token counts at the end of the stream; a server that does not know it skips it.
     stream_options: { include_usage: true },
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    messages: [{ role: "system", content: system }, ...turns],
   };
   if (effort) {
     body.reasoning_effort = effort;
@@ -489,13 +492,14 @@ function readWithIdleTimeout(reader, idleMs) {
   return Promise.race([reader.read(), timeout]).finally(() => clearTimeout(timer));
 }
 
-// The answer to `system` and `user` as events: { type: "text", text } pieces, then
+// The answer to `system` and `user` (or `messages`) as events: { type: "text", text } pieces, then
 // { type: "limits", windows } when `limitsOf(headers)` finds any (ChatGPT), and { type: "done" }.
 // A refusal or a failure on the way is thrown as AiError; `signal` stops it (ai_cancelled).
 async function* streamAnswer({
   call,
   system,
   user,
+  messages = null,
   fetch,
   signal,
   limitsOf = null,
@@ -516,7 +520,7 @@ async function* streamAnswer({
     response = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify(requestBody({ wire, model, system, user, effort })),
+      body: JSON.stringify(requestBody({ wire, model, system, user, messages, effort })),
       signal,
     });
   } catch (error) {

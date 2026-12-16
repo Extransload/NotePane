@@ -14,6 +14,7 @@ export function usePaletteCommands({
   aiEnabled,
   runAiCommand,
   openAiBox,
+  openAiChat,
   openOrganizeNotes,
   createFolderAndRename,
   duplicateSessionNote,
@@ -117,6 +118,7 @@ export function usePaletteCommands({
       add("ai-continue", "AI: Continue writing", () => runAiCommand("continue"), { keywords: "write more next autocomplete" });
       add("ai-todos", "AI: Pull out to-dos", () => runAiCommand("todos"), { keywords: "tasks action items checklist todo" });
       if (isTabsLayout) {
+        add("ai-chat", "AI: Chat about notes", openAiChat, { keywords: "conversation assistant panel ask folder several notes", shortcut: "aiChat" });
         add("ai-organize", "AI: Organize notes", () => openOrganizeNotes(), { keywords: "folders tags tidy clean up trash merge sort" });
       }
     }
@@ -175,6 +177,7 @@ export function usePaletteCommands({
     aiEnabled,
     runAiCommand,
     openAiBox,
+    openAiChat,
     openOrganizeNotes,
     createFolderAndRename,
     duplicateSessionNote,

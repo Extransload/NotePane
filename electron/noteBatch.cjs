@@ -1,7 +1,7 @@
 // A batch of note and folder changes applied at once, and the batch that undoes it (docs/ai.md,
-// "Organize notes"). Organize notes sends the changes the user kept; Undo sends back what this
-// returned. Each operation goes through the same store call its own IPC uses, so a batch writes,
-// syncs and orders notes exactly as those single changes do.
+// "Organize notes", "AI chat"). Organize notes and AI chat send the changes the user kept; Undo
+// sends back what this returned. Each operation goes through the same store call its own IPC
+// uses, so a batch writes, syncs and orders notes exactly as those single changes do.
 //
 // Operations, in order:
 //   { type: "createFolder", ref, name }      a later op names the new folder by `ref`
@@ -10,6 +10,8 @@
 //   { type: "trash", noteId }
 //   { type: "restore", noteId }
 //   { type: "createNote", blocksJSON, folderId }
+//   { type: "rewrite", noteId, blocksJSON, markdown }  the note's content, as an editor's save
+//                                            would write it; an open editor takes it as a change
 //   { type: "deleteFolder", folderId }       only as the undo of a createFolder
 //   { type: "purgeCreated", noteId }         only as the undo of a createNote: the note this
 //                                            batch made goes for good, never a note of the user's
@@ -73,6 +75,16 @@ function applyNoteBatch(store, ops, { bounds = null, onTrashed = () => {}, onPur
           restored.push(op.noteId);
           undo.unshift({ type: "trash", noteId: op.noteId });
         }
+        break;
+      }
+      case "rewrite": {
+        const note = store.getNote(op.noteId);
+        if (!note) {
+          break;
+        }
+        const before = { blocksJSON: note.blocksJSON, markdown: note.markdown ?? "" };
+        store.saveEditorContent({ noteId: op.noteId, blocksJSON: op.blocksJSON, markdown: op.markdown ?? "" });
+        undo.unshift({ type: "rewrite", noteId: op.noteId, ...before });
         break;
       }
       case "createNote": {

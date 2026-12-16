@@ -245,3 +245,25 @@ test("each wire's token counts come out once, after the text, with Anthropic's c
   const silent = recordingFetch(() => streamed(["data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n"]));
   assert.deepEqual(usageOf(await collect(streamAnswer({ call: callFor({ provider: "lmstudio", model: "q" }), system: "s", user: "u", fetch: silent.fetch }))), []);
 });
+
+test("a conversation goes as its turns in each wire's own shape, after the instructions", async () => {
+  const messages = [
+    { role: "user", content: "Summarize n1" },
+    { role: "assistant", content: "Two meetings." },
+    { role: "user", content: "Shorter" },
+  ];
+  const done = () => streamed(["data: [DONE]\n\n"]);
+  const chat = recordingFetch(done);
+  await collect(streamAnswer({ call: callFor({ provider: "ollama", model: "llama3", baseUrl: "http://localhost:11434/v1" }), system: "rules", messages, fetch: chat.fetch }));
+  assert.deepEqual(chat.calls[0].body.messages, [{ role: "system", content: "rules" }, ...messages]);
+
+  const anthropic = recordingFetch(() => streamed(["data: {\"type\":\"message_stop\"}\n\n"]));
+  await collect(streamAnswer({ call: callFor({ provider: "anthropic", model: "claude-sonnet-5", key: "sk-ant" }), system: "rules", messages, fetch: anthropic.fetch }));
+  assert.equal(anthropic.calls[0].body.system, "rules");
+  assert.deepEqual(anthropic.calls[0].body.messages, messages);
+
+  const responses = recordingFetch(() => streamed(["data: {\"type\":\"response.completed\",\"response\":{}}\n\n"]));
+  await collect(streamAnswer({ call: callFor({ provider: "chatgpt", model: "gpt-6.2", chatgpt: { accessToken: "t", apiBase: "https://chatgpt.example/codex" } }), system: "rules", messages, fetch: responses.fetch }));
+  assert.equal(responses.calls[0].body.instructions, "rules");
+  assert.deepEqual(responses.calls[0].body.input, messages);
+});

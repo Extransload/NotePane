@@ -94,3 +94,27 @@ test("operations on notes that are gone are skipped, and a move that changes not
   assert.deepEqual(result.undo, []);
   assert.deepEqual(result.restored, []);
 });
+
+test("a rewrite replaces a note's content, and its undo puts the content back as it was", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "notepane-batch-"));
+  directories.push(directory);
+  const store = new StickyStore(directory);
+  const bounds = { width: 900, height: 700 };
+  const note = store.createNote(bounds);
+  store.saveEditorContent({ noteId: note.id, blocksJSON: paragraphs("Old text"), markdown: "Old text" });
+  const before = { ...store.getNote(note.id) };
+
+  const result = applyNoteBatch(store, [
+    { type: "rewrite", noteId: note.id, blocksJSON: paragraphs("New text"), markdown: "New text" },
+    { type: "rewrite", noteId: "gone", blocksJSON: paragraphs("x"), markdown: "x" },
+  ], { bounds });
+  const reopened = new StickyStore(directory);
+  assert.match(reopened.getNote(note.id).blocksJSON, /New text/);
+  assert.equal(reopened.getNote(note.id).markdown, "New text");
+  assert.notEqual(reopened.getNote(note.id).bodyHash, before.bodyHash);
+  assert.equal(result.undo.length, 1);
+
+  applyNoteBatch(reopened, result.undo, { bounds });
+  assert.equal(reopened.getNote(note.id).blocksJSON, before.blocksJSON);
+  assert.equal(reopened.getNote(note.id).markdown, "Old text");
+});

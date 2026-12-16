@@ -828,6 +828,9 @@ export function PreferencesWindow({
             shortcut={isKeyboardShortcutEnabled(normalizedEditorPreferences.keyboardShortcutEnabled, "aiCommands")
               ? normalizeKeyboardShortcuts(keyboardShortcuts).aiCommands
               : ""}
+            chatShortcut={isKeyboardShortcutEnabled(normalizedEditorPreferences.keyboardShortcutEnabled, "aiChat")
+              ? normalizeKeyboardShortcuts(keyboardShortcuts).aiChat
+              : ""}
           />
         ) : null;
       case "shortcuts":

@@ -285,6 +285,7 @@ export const PREFERENCE_SHORTCUT_COMMANDS = [
   { id: "searchNotes", label: "Search notes" },
   { id: "findInNote", label: "Find in note" },
   { id: "aiCommands", label: "AI commands", keywords: "ai summarize polish continue todo" },
+  { id: "aiChat", label: "AI chat", keywords: "ai chat conversation assistant panel notes" },
   { id: "focusEditor", label: "Focus editor" },
   { id: "exportPdf", label: "Export PDF" },
   { id: "selectTabByNumber", label: "Open tab by number", fixedShortcut: true },

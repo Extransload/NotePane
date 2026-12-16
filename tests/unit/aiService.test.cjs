@@ -200,3 +200,26 @@ test("each answer's tokens add up by model for the month, and status carries the
   // Kept in ai.json, so a restart still has them.
   assert.deepEqual((await make().getStatus()).tokens, expected);
 });
+
+test("the chat is kept on this device as it was saved, and an empty one leaves no file", async () => {
+  const { directory, service, make } = setup();
+  const chatFile = path.join(directory, "ai-chat.json");
+  assert.deepEqual(service.loadChat(), { messages: [], attached: [], includeCurrent: true });
+  service.saveChat({
+    messages: [
+      { id: "1", role: "user", content: "Summarize", at: 1 },
+      { id: "2", role: "assistant", content: "Done", usage: { inputTokens: 10, outputTokens: 2 }, refs: { n1: "note-a" } },
+      { id: "3", role: "system", content: "dropped" },
+    ],
+    attached: [{ kind: "folder", id: "f1" }, { kind: "tag", id: "x" }],
+    includeCurrent: false,
+  });
+  const reloaded = make().loadChat();
+  assert.deepEqual(reloaded.messages.map((message) => message.id), ["1", "2"]);
+  assert.deepEqual(reloaded.messages[1].refs, { n1: "note-a" });
+  assert.deepEqual(reloaded.attached, [{ kind: "folder", id: "f1" }]);
+  assert.equal(reloaded.includeCurrent, false);
+
+  service.saveChat({ messages: [], attached: [], includeCurrent: true });
+  assert.equal(fs.existsSync(chatFile), false);
+});

@@ -176,8 +176,9 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
     chatgptLogout: () => ipcRenderer.invoke("ai:chatgpt-logout"),
     // One answer: `onEvent` gets each { type: "text" | "done", text } as it comes; the
     // promise ends with { ok } or { ok: false, error } once main says the answer ended, after
-    // every piece. `cancel(requestId)` stops it.
-    ask: ({ requestId, system, user }, onEvent) => new Promise((resolve, reject) => {
+    // every piece. `messages` ([{ role, content }]) asks with a conversation instead of `user`.
+    // `cancel(requestId)` stops it.
+    ask: ({ requestId, system, user, messages }, onEvent) => new Promise((resolve, reject) => {
       const listener = (_event, message) => {
         if (message?.requestId !== requestId) {
           return;
@@ -190,12 +191,14 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
         }
       };
       ipcRenderer.on("ai:event", listener);
-      ipcRenderer.invoke("ai:ask", { requestId, system, user }).catch((error) => {
+      ipcRenderer.invoke("ai:ask", { requestId, system, user, messages }).catch((error) => {
         ipcRenderer.removeListener("ai:event", listener);
         reject(error);
       });
     }),
     cancel: (requestId) => ipcRenderer.invoke("ai:cancel", requestId),
+    chatLoad: () => ipcRenderer.invoke("ai:chat-load"),
+    chatSave: (chat) => ipcRenderer.invoke("ai:chat-save", chat),
     onStatus: (callback) => {
       const listener = (_event, status) => callback(status);
       ipcRenderer.on("ai:status", listener);
