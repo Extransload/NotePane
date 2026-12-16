@@ -2,6 +2,10 @@ import {
   ArrowUp,
   AtSign,
   BookOpen,
+  CornerDownLeft,
+  History,
+  Pencil,
+  SquareSlash,
   Check,
   ChevronDown,
   Copy,
@@ -29,10 +33,21 @@ import { electronApi } from "../constants.js";
 import { preventFocusLoss } from "../editor/images.js";
 import { noteToMarkdown } from "../editor/noteConversion.js";
 import { CHAT_WIDTH } from "../hooks/useAiChat.js";
-import { connectionName, formatTokens, pickerGroups } from "../model/ai.js";
-import { chatChanges, markdownTitle, parseChatAnswer } from "../model/aiChat.js";
+import { connectionName, describeWindow, formatTokens, pickerGroups, tokenMonths } from "../model/ai.js";
+import {
+  CHAT_COMMANDS,
+  chatChanges,
+  chatTitle,
+  chatTranscript,
+  chatUsage,
+  expandPromptCommand,
+  markdownTitle,
+  matchChatCommands,
+  parseChatAnswer,
+  parseChatCommand,
+} from "../model/aiChat.js";
 import { getShortcutLabel } from "../model/keyboardShortcuts.js";
-import { getNoteDisplayTitle } from "../model/notes.js";
+import { formatRelativeEditTime, getNoteDisplayTitle } from "../model/notes.js";
 import { alignVersions, foldSameRows } from "../model/versionDiff.js";
 
 // The AI chat panel (docs/ai.md, "AI chat"), at the right of the tabs window: the conversation,
@@ -99,6 +114,28 @@ function Inline({ text }) {
   return parts;
 }
 
+// A code block in an answer, with a button that copies it.
+function CodeBlock({ code }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="ai-chat-md-code-wrap">
+      <pre className="ai-chat-md-code"><code>{code}</code></pre>
+      <button
+        type="button"
+        className="ai-chat-md-code-copy"
+        aria-label="Copy code"
+        onMouseDown={preventFocusLoss}
+        onClick={() => {
+          void navigator.clipboard?.writeText(code);
+          setCopied(true);
+        }}
+      >
+        {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
 
@@ -116,7 +153,7 @@ function ChatMarkdown({ text, streaming = false }) {
         code.push(lines[index]);
         index += 1;
       }
-      blocks.push(<pre key={key} className="ai-chat-md-code"><code>{code.join("\n")}</code></pre>);
+      blocks.push(<CodeBlock key={key} code={code.join("\n")} />);
       continue;
     }
     if (line.includes("|") && TABLE_RULE.test(lines[index + 1] ?? "")) {
@@ -202,10 +239,10 @@ function ChatMarkdown({ text, streaming = false }) {
 
 const effortLabel = (value) => value[0].toUpperCase() + value.slice(1);
 
-function ModelMenu({ status, onClose, onOpenSettings }) {
+function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
   const api = electronApi?.ai ?? null;
   const [models, setModels] = useState({});
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [index, setIndex] = useState(0);
   const menuRef = useRef(null);
   const inputRef = useRef(null);
@@ -586,7 +623,159 @@ function ChangeCards({ message, changes, notesById, chat, applyKey }) {
   );
 }
 
-function AssistantMessage({ message, notesById, chat, applyKey, isLast }) {
+// ---------------------------------------------------------------------------
+// The panel's own cards, from the slash commands that run here: the commands, the tokens used, what
+// the next message sends, and short notices. They are shown, never sent and never kept.
+
+function InfoCard({ message }) {
+  const { kind, data } = message;
+  if (kind === "help") {
+    return (
+      <div className="ai-chat-info" role="note" aria-label="Commands">
+        <div className="ai-chat-info-title"><SquareSlash size={13} aria-hidden="true" />Commands</div>
+        <div className="ai-chat-info-grid">
+          {CHAT_COMMANDS.map((command) => (
+            <Fragment key={command.name}>
+              <code>{`/${command.name}${command.args ? ` ${command.args}` : ""}`}</code>
+              <span>{command.description}</span>
+            </Fragment>
+          ))}
+        </div>
+        <div className="ai-chat-info-title">Keys</div>
+        <div className="ai-chat-info-grid">
+          {data.keys.map(([key, what]) => (
+            <Fragment key={key}><kbd className="ai-box-key">{key}</kbd><span>{what}</span></Fragment>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (kind === "usage") {
+    return (
+      <div className="ai-chat-info" role="note" aria-label="Usage">
+        <div className="ai-chat-info-title">This chat</div>
+        <div className="ai-chat-info-row">
+          <span>{data.chat.answers === 1 ? "1 answer" : `${data.chat.answers} answers`}</span>
+          <span>{formatTokens(data.chat) || "No tokens yet"}</span>
+        </div>
+        {data.month && (
+          <>
+            <div className="ai-chat-info-title">{data.month.label}</div>
+            {data.month.rows.map((row) => (
+              <div key={`${row.provider}/${row.model}`} className="ai-chat-info-row">
+                <span>{row.model}</span>
+                <span>{`${formatTokens(row)} · ${row.requests === 1 ? "1 request" : `${row.requests} requests`}`}</span>
+              </div>
+            ))}
+            <div className="ai-chat-info-row is-total"><span>Total</span><span>{formatTokens(data.month.total)}</span></div>
+          </>
+        )}
+        {data.plan?.length > 0 && (
+          <>
+            <div className="ai-chat-info-title">ChatGPT plan</div>
+            {data.plan.map((line) => (
+              <div key={line.text} className="ai-chat-info-meter" data-tone={line.tone}>
+                <span>{line.text}</span>
+                <span className="ai-chat-info-bar"><span style={{ width: `${line.used}%` }} /></span>
+              </div>
+            ))}
+          </>
+        )}
+      </div>
+    );
+  }
+  if (kind === "context") {
+    return (
+      <div className="ai-chat-info" role="note" aria-label="Context">
+        <div className="ai-chat-info-title">The next message sends</div>
+        <div className="ai-chat-info-row"><span>Model</span><span>{data.model}</span></div>
+        <div className="ai-chat-info-row"><span>Access</span><span>{data.access}</span></div>
+        <div className="ai-chat-info-row"><span>Attached notes</span><span>{data.notes.length > 0 ? data.notes.join(", ") : "None"}</span></div>
+        <div className="ai-chat-info-row"><span>Earlier messages</span><span>{data.turns}</span></div>
+        <div className="ai-chat-info-row is-total"><span>About</span><span>{`${data.estimate.toLocaleString("en-US")} tokens before any tool`}</span></div>
+      </div>
+    );
+  }
+  return <div className="ai-chat-info is-notice" role="status">{data.text}</div>;
+}
+
+// The chat history: earlier chats, newest first, typed to filter; Enter opens one.
+function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const menuRef = useRef(null);
+  const inputRef = useRef(null);
+  useEffect(() => {
+    inputRef.current?.focus();
+    const handlePointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target) && !event.target.closest?.(".ai-chat-history-button")) {
+        onClose();
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [onClose]);
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = chats.filter((chat) => !needle || chatTitle(chat.messages).toLocaleLowerCase().includes(needle));
+  return (
+    <div ref={menuRef} className="ai-chat-menu" role="dialog" aria-label="Chat history">
+      <input
+        ref={inputRef}
+        className="ai-chat-menu-search"
+        aria-label="Find a chat"
+        placeholder="Find a chat…"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setIndex(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose();
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setIndex((value) => (shown.length ? (value + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length : 0));
+          } else if (event.key === "Enter" && shown[index]) {
+            event.preventDefault();
+            onOpen(shown[index].id);
+          }
+        }}
+      />
+      <div className="ai-chat-menu-list" role="listbox" aria-label="Earlier chats">
+        {shown.length === 0 && <div className="ai-chat-menu-empty">{chats.length === 0 ? "No earlier chats yet." : "No chat matches."}</div>}
+        {shown.map((chat, chatIndex) => (
+          <div key={chat.id} className="ai-chat-history-row">
+            <button
+              type="button"
+              role="option"
+              aria-selected={chatIndex === index ? "true" : "false"}
+              className="ai-chat-menu-option"
+              onMouseDown={preventFocusLoss}
+              onMouseEnter={() => setIndex(chatIndex)}
+              onClick={() => onOpen(chat.id)}
+            >
+              <span className="ai-chat-menu-option-name">{chatTitle(chat.messages)}</span>
+              <span className="ai-chat-history-when">{formatRelativeEditTime(chat.updatedAt)}</span>
+            </button>
+            <button
+              type="button"
+              className="ai-chat-history-delete"
+              aria-label={`Delete ${chatTitle(chat.messages)}`}
+              onMouseDown={preventFocusLoss}
+              onClick={() => onDelete(chat.id)}
+            >
+              <Trash2 size={12} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert }) {
   const parts = useMemo(
     () => parseChatAnswer(message.content, message.refs ?? {}, message.readable ?? null),
     [message.content, message.readable, message.refs],
@@ -597,6 +786,9 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast }) {
   return (
     <div className="ai-chat-message is-assistant">
       {message.steps?.length > 0 && <ToolSteps steps={message.steps} />}
+      {message.summary && (
+        <div className="ai-chat-summary-head">{`Summary of ${message.summary.count} earlier messages`}</div>
+      )}
       {words && <ChatMarkdown text={words} />}
       {changes.length > 0 && (
         <ChangeCards message={message} changes={changes} notesById={notesById} chat={chat} applyKey={applyKey} />
@@ -618,6 +810,18 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast }) {
             >
               {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
               {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          {words && onInsert && (
+            <button
+              type="button"
+              className="ai-chat-meta-button"
+              title="Put this answer into the note at the cursor"
+              onMouseDown={preventFocusLoss}
+              onClick={() => onInsert(words)}
+            >
+              <CornerDownLeft size={11} aria-hidden="true" />
+              Insert
             </button>
           )}
           {isLast && (
@@ -702,7 +906,17 @@ function ResizeHandle({ width, setWidth }) {
   );
 }
 
-export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, shortcut, onOpenSettings, onFocusEditor }) {
+const HELP_KEYS = [
+  ["⏎", "Send"],
+  ["⇧⏎", "New line"],
+  ["/", "Commands"],
+  ["@", "Attach a note or folder"],
+  ["↑ ↓", "Earlier messages in an empty field"],
+  ["⌘⏎", "Apply the newest answer's changes"],
+  ["esc", "Back to the note, or stop an answer"],
+];
+
+export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, shortcut, onOpenSettings, onFocusEditor, onInsert }) {
   const { draft: text, setDraft: setText } = chat;
   const status = aiStatus?.status ?? null;
   const modelName = status?.model?.model ?? "";
@@ -711,6 +925,11 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
     ? status.effort?.[pickedConnection.id] ?? pickedConnection.defaultEffort
     : null;
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [commandIndex, setCommandIndex] = useState(0);
+  // Where ↑ is in the person's earlier messages, or null while the field is their own.
+  const [recall, setRecall] = useState(null);
   const [caret, setCaret] = useState(text.length);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionClosed, setMentionClosed] = useState(false);
@@ -720,8 +939,20 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
   const notesById = useMemo(() => new Map(liveNotes.map((note) => [note.id, note])), [liveNotes]);
   const mention = mentionClosed ? null : mentionAt(text, caret);
   const options = useMentionOptions(mention ? mention.query : null, { notes: liveNotes, folders, attached: chat.attached });
+  const commands = mentionClosed ? [] : matchChatCommands(text);
   const applyKey = getShortcutLabel("Mod+Enter");
   const running = Boolean(chat.pending);
+  const sentByPerson = chat.messages.filter((message) => message.role === "user").map((message) => message.display ?? message.content);
+
+  useEffect(() => {
+    setCommandIndex(0);
+  }, [text]);
+
+  // The option the arrows reach stays in view in a list longer than its box.
+  const commandListRef = useRef(null);
+  useEffect(() => {
+    commandListRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [commandIndex]);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -767,11 +998,146 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
     }
   };
 
-  const submit = () => {
-    if (chat.send(text)) {
-      setText("");
-      setCaret(0);
+  const clearField = () => {
+    setText("");
+    setCaret(0);
+    setRecall(null);
+  };
+
+  const notice = (value) => chat.addInfo("notice", { text: value });
+
+  // A slash command: the ones that run here act on the panel and add a card at most; the others
+  // send the request written for them, shown as typed.
+  const runCommand = async ({ command, args }) => {
+    clearField();
+    if (command.kind === "prompt") {
+      if (!args && command.args?.startsWith("<")) {
+        notice(`Write ${command.args.slice(1, -1)} after /${command.name}.`);
+        return;
+      }
+      chat.send(expandPromptCommand(command, args, { openTitle: currentNote ? getNoteDisplayTitle(currentNote) : "" }), { display: `/${command.name}${args ? ` ${args}` : ""}` });
+      return;
     }
+    switch (command.name) {
+      case "help":
+        chat.addInfo("help", { keys: HELP_KEYS });
+        break;
+      case "new":
+        chat.newChat();
+        break;
+      case "history":
+        setIsHistoryOpen(true);
+        break;
+      case "usage": {
+        const months = tokenMonths(status?.tokens);
+        let plan = [];
+        if (status?.providers?.chatgpt?.ready && electronApi?.ai?.usage) {
+          const result = await electronApi.ai.usage("chatgpt");
+          plan = (result?.ok ? result.value?.windows ?? [] : []).map((window) => describeWindow(window));
+        }
+        chat.addInfo("usage", { chat: chatUsage(chat.messages), month: months[0] ?? null, plan });
+        break;
+      }
+      case "context":
+        chat.addInfo("context", {
+          model: modelName ? `${modelName}${pickedEffort ? ` · effort ${pickedEffort}` : ""}` : "None picked",
+          access: chat.access === "all" ? "All notes (it may search and read)" : "Attached notes only",
+          notes: chat.sendingNotes.map((note) => getNoteDisplayTitle(note)),
+          turns: Math.min(20, chat.messages.filter((message) => message.role !== "info").length),
+          estimate: chat.estimate,
+        });
+        break;
+      case "model":
+        setModelQuery(args);
+        setIsModelMenuOpen(true);
+        break;
+      case "effort": {
+        const efforts = pickedConnection?.efforts ?? [];
+        if (!args) {
+          setModelQuery("");
+          setIsModelMenuOpen(true);
+        } else if (efforts.length === 0) {
+          notice(`${modelName || "This model"} has no effort to set.`);
+        } else if (!efforts.includes(args.toLowerCase())) {
+          notice(`Effort can be ${efforts.join(", ")}.`);
+        } else {
+          void electronApi?.ai?.configure({ effort: { provider: pickedConnection.id, value: args.toLowerCase() } });
+          notice(`Reasoning effort set to ${args.toLowerCase()}.`);
+        }
+        break;
+      }
+      case "access": {
+        const next = /^attach/i.test(args) ? "attached" : /^all/i.test(args) ? "all" : chat.access === "all" ? "attached" : "all";
+        chat.setAccess(next);
+        notice(next === "all" ? "It may now search and read all notes outside Trash." : "It now reads only the attached notes.");
+        break;
+      }
+      case "add": {
+        const needle = args.toLocaleLowerCase();
+        const folder = needle && folders.find((entry) => entry.name.toLocaleLowerCase() === needle || entry.name.toLocaleLowerCase().includes(needle));
+        const note = needle && !folder && liveNotes.find((entry) => getNoteDisplayTitle(entry).toLocaleLowerCase().includes(needle));
+        if (folder) {
+          chat.attach({ kind: "folder", id: folder.id });
+          notice(`Attached the folder ${folder.name}.`);
+        } else if (note) {
+          chat.attach({ kind: "note", id: note.id });
+          notice(`Attached ${getNoteDisplayTitle(note)}.`);
+        } else {
+          notice(args ? `No note or folder matches “${args}”.` : "Write a note's or folder's name after /add, or type @.");
+        }
+        break;
+      }
+      case "retry":
+        chat.retry();
+        break;
+      case "compact":
+        void chat.compact();
+        break;
+      case "insert": {
+        const answer = lastAssistant ? parseChatAnswer(lastAssistant.content, {}).filter((part) => part.type === "text").map((part) => part.text).join("\n\n") : "";
+        if (answer && onInsert) {
+          onInsert(answer);
+          notice("Put the last answer into the note.");
+        } else {
+          notice("There is no answer to insert yet.");
+        }
+        break;
+      }
+      case "save":
+        void chat.saveAsNote();
+        break;
+      case "copy":
+        void navigator.clipboard?.writeText(chatTranscript(chat.messages, { title: `AI chat · ${chatTitle(chat.messages)}` }));
+        notice("Copied this chat as Markdown.");
+        break;
+      case "settings":
+        onOpenSettings?.();
+        break;
+      default:
+        break;
+    }
+  };
+
+  const submit = () => {
+    const parsed = parseChatCommand(text);
+    if (parsed) {
+      void runCommand(parsed);
+      return;
+    }
+    if (chat.send(text)) {
+      clearField();
+    }
+  };
+
+  // Picks a command from the list: one that needs something after it waits for it, the rest run.
+  const chooseCommand = (command, { run = true } = {}) => {
+    if (!run || command.args?.startsWith("<")) {
+      const next = `/${command.name} `;
+      setText(next);
+      placeCaret(next.length);
+      return;
+    }
+    void runCommand({ command, args: "" });
   };
 
   const onKeyDown = (event) => {
@@ -779,6 +1145,41 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
       return;
     }
     const mod = event.metaKey || event.ctrlKey;
+    if (commands.length > 0) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setCommandIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + commands.length) % commands.length);
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        chooseCommand(commands[commandIndex], { run: event.key === "Enter" });
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setMentionClosed(true);
+        return;
+      }
+    }
+    // ↑ in an empty field (or one ↑ filled) brings back the person's earlier messages.
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && (text === "" || recall !== null) && sentByPerson.length > 0) {
+      const from = recall ?? sentByPerson.length;
+      const next = event.key === "ArrowUp" ? Math.max(0, from - 1) : from + 1;
+      if (event.key === "ArrowDown" && recall === null) {
+        return;
+      }
+      event.preventDefault();
+      if (next >= sentByPerson.length) {
+        clearField();
+      } else {
+        setRecall(next);
+        setText(sentByPerson[next]);
+        placeCaret(sentByPerson[next].length);
+      }
+      return;
+    }
     if (options.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -850,6 +1251,17 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         <span className="ai-chat-head-spacer" />
         <button
           type="button"
+          className="ai-chat-icon-button ai-chat-history-button has-tooltip"
+          aria-label="Chat history"
+          aria-expanded={isHistoryOpen}
+          data-tooltip="Chat history"
+          onMouseDown={preventFocusLoss}
+          onClick={() => setIsHistoryOpen((value) => !value)}
+        >
+          <History size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
           className="ai-chat-icon-button has-tooltip"
           aria-label="New chat"
           data-tooltip="New chat"
@@ -877,10 +1289,29 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         </button>
       </div>
 
+      {isHistoryOpen && (
+        <HistoryMenu
+          chats={chat.pastChats}
+          onOpen={(id) => {
+            chat.openChat(id);
+            setIsHistoryOpen(false);
+            inputRef.current?.focus();
+          }}
+          onDelete={chat.deleteChat}
+          onClose={() => {
+            setIsHistoryOpen(false);
+            inputRef.current?.focus();
+          }}
+        />
+      )}
       {isModelMenuOpen && status && (
         <ModelMenu
           status={status}
-          onClose={() => setIsModelMenuOpen(false)}
+          initialQuery={modelQuery}
+          onClose={() => {
+            setIsModelMenuOpen(false);
+            inputRef.current?.focus();
+          }}
           onOpenSettings={onOpenSettings
             ? () => {
                 setIsModelMenuOpen(false);
@@ -927,7 +1358,28 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
           </div>
         )}
         {chat.messages.map((message) => (message.role === "user" ? (
-          <div key={message.id} className="ai-chat-message is-user">{message.content}</div>
+          <div key={message.id} className="ai-chat-message is-user">
+            {message.display ?? message.content}
+            <button
+              type="button"
+              className="ai-chat-edit has-tooltip"
+              aria-label="Edit and send again"
+              data-tooltip="Edit and send again (the answers after it go)"
+              disabled={running}
+              onMouseDown={preventFocusLoss}
+              onClick={() => {
+                const back = chat.rewind(message.id);
+                if (back !== null) {
+                  setText(back);
+                  placeCaret(back.length);
+                }
+              }}
+            >
+              <Pencil size={11} aria-hidden="true" />
+            </button>
+          </div>
+        ) : message.role === "info" ? (
+          <InfoCard key={message.id} message={message} />
         ) : (
           <AssistantMessage
             key={message.id}
@@ -936,6 +1388,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             chat={chat}
             applyKey={message === lastAssistant ? applyKey : null}
             isLast={message === lastMessage && !running}
+            onInsert={onInsert}
           />
         )))}
         {chat.pending && (
@@ -981,6 +1434,26 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
       </div>
 
       <div className="ai-chat-composer">
+        {commands.length > 0 && (
+          <div ref={commandListRef} className="ai-chat-mentions" role="listbox" aria-label="Commands">
+            {commands.map((command, index) => (
+              <button
+                key={command.name}
+                type="button"
+                role="option"
+                aria-selected={index === commandIndex ? "true" : "false"}
+                className="ai-box-option ai-chat-command"
+                onMouseDown={preventFocusLoss}
+                onMouseEnter={() => setCommandIndex(index)}
+                onClick={() => chooseCommand(command)}
+              >
+                <span className="ai-chat-command-name">{`/${command.name}`}</span>
+                {command.args && <span className="ai-chat-command-args">{command.args}</span>}
+                <span className="ai-box-option-scope">{command.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {options.length > 0 && (
           <div className="ai-chat-mentions" role="listbox" aria-label="Add to the chat">
             {options.map((option, index) => (
@@ -1046,7 +1519,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             ref={inputRef}
             className="ai-chat-input"
             aria-label="Message AI"
-            placeholder={chat.enabled ? "Ask about your notes…" : "Turn on AI in Settings › AI"}
+            placeholder={chat.enabled ? "Ask about your notes · / for commands" : "Turn on AI in Settings › AI"}
             rows={1}
             value={text}
             disabled={!chat.enabled}
@@ -1054,6 +1527,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
               setText(event.target.value);
               setCaret(event.target.selectionStart);
               setMentionClosed(false);
+              setRecall(null);
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
@@ -1109,6 +1583,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         <div className="ai-chat-keys">
           <span><kbd className="ai-box-key">⏎</kbd> send</span>
           <span><kbd className="ai-box-key">⇧⏎</kbd> new line</span>
+          <span><kbd className="ai-box-key">/</kbd> commands</span>
           <span><kbd className="ai-box-key">esc</kbd> back to the note</span>
         </div>
       </div>

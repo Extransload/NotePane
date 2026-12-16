@@ -201,30 +201,59 @@ test("each answer's tokens add up by model for the month, and status carries the
   assert.deepEqual((await make().getStatus()).tokens, expected);
 });
 
-test("the chat is kept on this device as it was saved, and an empty one leaves no file", async () => {
+test("the chat history is kept on this device as it was saved, and an empty one leaves no file", async () => {
   const { directory, service, make } = setup();
   const chatFile = path.join(directory, "ai-chat.json");
-  assert.deepEqual(service.loadChat(), { messages: [], attached: [], includeCurrent: true, access: "all" });
+  const empty = { id: "chat-1", updatedAt: 0, messages: [], attached: [], includeCurrent: true, access: "all" };
+  assert.deepEqual(service.loadChat(), { chats: [empty], currentId: "chat-1" });
   service.saveChat({
-    messages: [
-      { id: "1", role: "user", content: "Summarize", at: 1 },
-      { id: "2", role: "assistant", content: "Done", usage: { inputTokens: 10, outputTokens: 2 }, refs: { n1: "note-a" } },
-      { id: "3", role: "system", content: "dropped" },
+    currentId: "b",
+    chats: [
+      {
+        id: "b",
+        updatedAt: 5,
+        messages: [
+          { id: "1", role: "user", content: "Summarize", at: 1 },
+          { id: "2", role: "assistant", content: "Done", usage: { inputTokens: 10, outputTokens: 2 }, refs: { n1: "note-a" } },
+          { id: "3", role: "info", content: "", kind: "usage" },
+        ],
+        attached: [{ kind: "folder", id: "f1" }, { kind: "tag", id: "x" }],
+        includeCurrent: false,
+      },
+      { id: "a", updatedAt: 3, messages: [{ id: "x", role: "user", content: "Older chat" }] },
+      { id: "empty", updatedAt: 4, messages: [] },
     ],
-    attached: [{ kind: "folder", id: "f1" }, { kind: "tag", id: "x" }],
-    includeCurrent: false,
   });
   const reloaded = make().loadChat();
-  assert.deepEqual(reloaded.messages.map((message) => message.id), ["1", "2"]);
-  assert.deepEqual(reloaded.messages[1].refs, { n1: "note-a" });
-  assert.deepEqual(reloaded.attached, [{ kind: "folder", id: "f1" }]);
-  assert.equal(reloaded.includeCurrent, false);
+  assert.equal(reloaded.currentId, "b");
+  // The open chat first, then past chats with something in them.
+  assert.deepEqual(reloaded.chats.map((chat) => chat.id), ["b", "a"]);
+  const [open] = reloaded.chats;
+  assert.deepEqual(open.messages.map((message) => message.id), ["1", "2"]);
+  assert.deepEqual(open.messages[1].refs, { n1: "note-a" });
+  assert.deepEqual(open.attached, [{ kind: "folder", id: "f1" }]);
+  assert.equal(open.includeCurrent, false);
 
   // Limiting the AI to the attached notes is a choice worth keeping even with nothing else.
-  service.saveChat({ messages: [], attached: [], includeCurrent: true, access: "attached" });
-  assert.equal(make().loadChat().access, "attached");
-  service.saveChat({ messages: [], attached: [], includeCurrent: true, access: "bogus" });
+  service.saveChat({ chats: [{ id: "c", messages: [], access: "attached" }], currentId: "c" });
+  assert.equal(make().loadChat().chats[0].access, "attached");
+  service.saveChat({ chats: [{ id: "c", messages: [], access: "bogus" }], currentId: "c" });
   assert.equal(fs.existsSync(chatFile), false);
+});
+
+test("a chat file from 0.10 becomes the only chat of the history", async () => {
+  const { directory, make } = setup();
+  fs.writeFileSync(path.join(directory, "ai-chat.json"), JSON.stringify({
+    messages: [{ id: "1", role: "user", content: "Old" }],
+    attached: [],
+    includeCurrent: true,
+    access: "attached",
+  }));
+  const loaded = make().loadChat();
+  assert.equal(loaded.chats.length, 1);
+  assert.equal(loaded.chats[0].messages[0].content, "Old");
+  assert.equal(loaded.chats[0].access, "attached");
+  assert.equal(loaded.currentId, loaded.chats[0].id);
 });
 
 test("a connection's reasoning effort is checked, kept across a restart, and sent with its answers", async () => {

@@ -28,6 +28,8 @@ const CONFIG_FILE = "ai.json";
 const CHAT_FILE = "ai-chat.json";
 // Messages a saved conversation keeps; older ones fall off the front.
 const CHAT_MESSAGE_LIMIT = 200;
+// Conversations the chat history keeps, the newest first; older ones fall off the end.
+const CHAT_LIMIT = 30;
 
 function keySecret(provider) {
   return `key:${provider}`;
@@ -105,10 +107,11 @@ function normalizeTokens(value) {
   )]));
 }
 
-// A conversation as this version keeps it: { messages: [{ role, content, … }], attached:
-// [{ kind: "note" | "folder", id }], includeCurrent, access: "all" | "attached" }. What a message carries besides its role
-// and text (tokens, the notes it saw, what was applied) is the renderer's and kept as it is.
-function normalizeChat(value) {
+// One conversation as this version keeps it: { id, updatedAt, messages: [{ role, content, … }],
+// attached: [{ kind: "note" | "folder", id }], includeCurrent, access: "all" | "attached" }. What
+// a message carries besides its role and text (tokens, the notes it saw, what was applied) is the
+// renderer's and kept as it is; the panel's own notes (role "info") are not kept.
+function normalizeConversation(value, index = 0) {
   const source = value && typeof value === "object" ? value : {};
   const messages = (Array.isArray(source.messages) ? source.messages : [])
     .filter((message) => (message?.role === "user" || message?.role === "assistant") && typeof message.content === "string")
@@ -117,11 +120,33 @@ function normalizeChat(value) {
     .filter((entry) => (entry?.kind === "note" || entry?.kind === "folder") && typeof entry.id === "string")
     .map(({ kind, id }) => ({ kind, id }));
   return {
+    id: typeof source.id === "string" && source.id ? source.id : `chat-${index + 1}`,
+    updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : 0,
     messages,
     attached,
     includeCurrent: source.includeCurrent !== false,
     access: source.access === "attached" ? "attached" : "all",
   };
+}
+
+// The chat history: { chats: [conversation], currentId }, the open one first. A file from 0.9 and
+// 0.10 held one conversation at its top level; it becomes the only chat.
+function normalizeChat(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const list = Array.isArray(source.chats) ? source.chats : [source];
+  const seen = new Set();
+  const chats = list.map(normalizeConversation).filter((chat) => {
+    if (seen.has(chat.id)) {
+      return false;
+    }
+    seen.add(chat.id);
+    return true;
+  });
+  const currentId = chats.some((chat) => chat.id === source.currentId) ? source.currentId : chats[0].id;
+  const current = chats.find((chat) => chat.id === currentId);
+  // Past chats with nothing in them are not worth a row in the history.
+  const past = chats.filter((chat) => chat.id !== currentId && chat.messages.length > 0).slice(0, CHAT_LIMIT - 1);
+  return { chats: [current, ...past], currentId };
 }
 
 // "2026-12", in local time.
@@ -347,10 +372,12 @@ function createAiService({
     }
   }
 
-  // An empty conversation removes the file, so New chat leaves nothing of the last one behind.
+  // With every chat deleted from the history and the open one empty, the file goes.
   function saveChat(chat) {
     const next = normalizeChat(chat);
-    if (next.messages.length === 0 && next.attached.length === 0 && next.includeCurrent && next.access === "all") {
+    const [current] = next.chats;
+    if (next.chats.length === 1 && current.messages.length === 0 && current.attached.length === 0 &&
+      current.includeCurrent && current.access === "all") {
       fs.rmSync(chatPath, { force: true });
     } else {
       writeFileAtomic(chatPath, JSON.stringify(next));

@@ -209,7 +209,10 @@ function installFakeBridge(options = {}) {
         window.fakeAi.release?.();
       },
       // The chat as main keeps it: `options.chat` is the one saved before.
-      chatLoad: async () => ({ ok: true, value: options.chat ?? { messages: [], attached: [], includeCurrent: true } }),
+      chatLoad: async () => ({
+        ok: true,
+        value: options.chat ?? { chats: [{ id: "chat-1", messages: [], attached: [], includeCurrent: true, access: "all" }], currentId: "chat-1" },
+      }),
       chatSave: async (chat) => {
         window.fakeAi.savedChat = chat;
         return { ok: true, value: chat };
@@ -795,7 +798,7 @@ test("Mod+L opens the chat with this note; @ adds a folder, and the answer's cha
   const batches = (await calls(page)).filter(([name]) => name === "applyNoteBatch").map(([, ops]) => ops);
   expect(batches[1]).toEqual([{ type: "undo-of", count: 1 }]);
   // The conversation is saved on this device.
-  const saved = await page.evaluate(() => window.fakeAi.savedChat);
+  const saved = (await page.evaluate(() => window.fakeAi.savedChat)).chats[0];
   expect(saved.attached).toEqual([{ kind: "folder", id: "f-meet" }]);
   expect(saved.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
 
@@ -813,12 +816,17 @@ test("the chat says when AI is off, and a follow-up sends the conversation so fa
   await openNote(page, {
     enabled: true,
     chat: {
-      messages: [
-        { id: "u1", role: "user", content: "요약해줘", at: 1 },
-        { id: "a1", role: "assistant", content: "회의 두 번.", at: 2, refs: { n1: "todo" }, usage: { inputTokens: 900, outputTokens: 20 } },
-      ],
-      attached: [],
-      includeCurrent: true,
+      currentId: "c1",
+      chats: [{
+        id: "c1",
+        messages: [
+          { id: "u1", role: "user", content: "요약해줘", at: 1 },
+          { id: "a1", role: "assistant", content: "회의 두 번.", at: 2, refs: { n1: "todo" }, usage: { inputTokens: 900, outputTokens: 20 } },
+        ],
+        attached: [],
+        includeCurrent: true,
+        access: "all",
+      }],
     },
   });
   await page.keyboard.press("Meta+p");
@@ -882,7 +890,7 @@ test("asked about a folder it was not given, the chat searches and reads notes o
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await asks(page)).length).toBe(4);
   expect((await asks(page))[3].system).not.toContain("<tool name=");
-  expect((await page.evaluate(() => window.fakeAi.savedChat)).access).toBe("attached");
+  expect((await page.evaluate(() => window.fakeAi.savedChat)).chats[0].access).toBe("attached");
 });
 
 test("the head picks the model and its effort from the keyboard, and the left edge resizes the panel", async ({ page }) => {
@@ -932,4 +940,108 @@ test("Settings › AI sets the picked connection's reasoning effort", async ({ p
   await expect(row).toContainText("Reasoning effort");
   await row.getByRole("radio", { name: "High" }).click();
   expect(await calls(page)).toContainEqual(["configure", { effort: { provider: "chatgpt", value: "high" } }]);
+});
+
+test("slash commands run from the keyboard: the list, /usage, /effort, a prompt command, /compact and /save", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: MEETINGS, tokens: { [new Date().toISOString().slice(0, 7)]: { "anthropic/claude-sonnet-5": { inputTokens: 5000, outputTokens: 300, requests: 4 } } } });
+  await answers(page, [{ chunks: ["회의 두 개를 요약했어요."], usage: { inputTokens: 1200, outputTokens: 40 } }]);
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  const list = chatPanel(page).getByRole("listbox", { name: "Commands" });
+
+  await page.keyboard.type("/");
+  await expect(list.getByRole("option").first()).toContainText("/help");
+  await page.keyboard.type("su");
+  await expect(list.getByRole("option")).toHaveText([/\/summarize/]);
+  await page.keyboard.press("Tab");
+  await expect(input).toHaveValue("/summarize ");
+  await page.keyboard.type("회의");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  expect((await asks(page))[0].messages.at(-1).content).toContain("Summarize these: 회의");
+  // The bubble shows the command as typed.
+  await expect(chatPanel(page).locator(".ai-chat-message.is-user")).toHaveText("/summarize 회의");
+  await expect(chatPanel(page)).toContainText("회의 두 개를 요약했어요.");
+
+  await input.fill("/usage");
+  await page.keyboard.press("Enter");
+  const usage = chatPanel(page).getByRole("note", { name: "Usage" });
+  await expect(usage).toContainText("1 answer");
+  await expect(usage).toContainText("1,200 in · 40 out tokens");
+  await expect(usage).toContainText("claude-sonnet-5");
+  await expect(usage).toContainText("5,000 in · 300 out tokens · 4 requests");
+
+  await input.fill("/effort high");
+  await page.keyboard.press("Enter");
+  expect(await calls(page)).toContainEqual(["configure", { effort: { provider: "anthropic", value: "high" } }]);
+  await expect(chatPanel(page).getByRole("status").filter({ hasText: "Reasoning effort set to high." })).toBeVisible();
+  await input.fill("/effort turbo");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("Effort can be off, low, medium, high.");
+  // Commands that run here send nothing.
+  expect((await asks(page)).length).toBe(1);
+
+  await input.fill("/help");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page).getByRole("note", { name: "Commands" })).toContainText("/compact");
+
+  // ↑ in the empty field brings back what was sent.
+  await page.keyboard.press("ArrowUp");
+  await expect(input).toHaveValue("/summarize 회의");
+  await page.keyboard.press("ArrowDown");
+  await expect(input).toHaveValue("");
+
+  await answers(page, [{ chunks: ["- 회의 두 개 요약을 요청함"], usage: { inputTokens: 300, outputTokens: 12 } }]);
+  await input.fill("/compact");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(2);
+  expect((await asks(page))[1].user).toContain("**You:** /summarize 회의");
+  await expect(chatPanel(page)).toContainText("Summary of 2 earlier messages");
+  await expect(chatPanel(page).locator(".ai-chat-message.is-user")).toHaveCount(0);
+
+  await input.fill("/save");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("Saved as a new note");
+  const saved = (await calls(page)).filter(([name]) => name === "applyNoteBatch").at(-1)[1];
+  expect(saved[0].type).toBe("createNote");
+  expect(saved[0].blocksJSON).toContain("회의 두 개 요약을 요청함");
+});
+
+test("chats go to the history and come back; a sent message can be edited and sent again; Insert puts an answer in the note", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [{ chunks: ["첫 답"] }, { chunks: ["둘째 답"] }, { chunks: ["- 노트에 넣을 줄"] }]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await page.keyboard.type("첫 질문");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("첫 답");
+
+  // Edit and send again: the answer after it goes, the text comes back to the field.
+  await chatPanel(page).locator(".ai-chat-message.is-user").hover();
+  await chatPanel(page).getByRole("button", { name: "Edit and send again" }).click();
+  await expect(input).toHaveValue("첫 질문");
+  await expect(chatPanel(page)).not.toContainText("첫 답");
+  await input.fill("고친 질문");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("둘째 답");
+  expect((await asks(page))[1].messages).toEqual([{ role: "user", content: "고친 질문" }]);
+
+  await input.fill("/new");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).not.toContainText("둘째 답");
+  await chatPanel(page).getByRole("button", { name: "Chat history" }).click();
+  const history = chatPanel(page).getByRole("dialog", { name: "Chat history" });
+  await expect(history.getByRole("option")).toHaveText([/고친 질문/]);
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("둘째 답");
+  expect((await page.evaluate(() => window.fakeAi.savedChat)).chats.length).toBe(1);
+
+  await input.fill("넣을 거");
+  await page.keyboard.press("Enter");
+  const answer = chatPanel(page).locator(".ai-chat-message.is-assistant").last();
+  await expect(answer).toContainText("노트에 넣을 줄");
+  await answer.getByRole("button", { name: "Insert" }).click();
+  await expect(page.locator(".bn-editor")).toContainText("노트에 넣을 줄");
+  await expect.poll(() => contentTypes(page)).toContain("bulletListItem:노트에 넣을 줄");
 });

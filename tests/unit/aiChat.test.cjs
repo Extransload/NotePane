@@ -189,3 +189,53 @@ test("with tools the request says how to call them; without, it says only the at
   assert.doesNotMatch(without.system, /<tool name=/);
   assert.match(without.system, /You can see only the notes given below/);
 });
+
+test("slash commands: the list narrows as the word is typed, and a known command reads with its words", async () => {
+  const { matchChatCommands, parseChatCommand } = await load();
+  assert.deepEqual(matchChatCommands("/us").map((command) => command.name), ["usage"]);
+  assert.deepEqual(matchChatCommands("/cl").map((command) => command.name), ["new"]);
+  assert.ok(matchChatCommands("/").length > 15);
+  assert.deepEqual(matchChatCommands("/effort high"), []);
+  assert.deepEqual(matchChatCommands("hello /us"), []);
+  const parsed = parseChatCommand("/effort  high ");
+  assert.equal(parsed.command.name, "effort");
+  assert.equal(parsed.args, "high");
+  assert.equal(parseChatCommand("/clear").command.name, "new");
+  assert.equal(parseChatCommand("/nope"), null);
+  assert.equal(parseChatCommand("not a command"), null);
+});
+
+test("prompt commands write their request; /template follows the open note", async () => {
+  const { expandPromptCommand, parseChatCommand } = await load();
+  const template = parseChatCommand("/template 회의").command;
+  const request = expandPromptCommand(template, "회의", { openTitle: "공통 템플릿" });
+  assert.match(request, /the notes in 회의/);
+  assert.match(request, /format of the open note "공통 템플릿"/);
+  assert.match(request, /Do not rewrite the open note itself/);
+  assert.match(expandPromptCommand(parseChatCommand("/translate").command, ""), /into English/);
+  assert.equal(expandPromptCommand(parseChatCommand("/ask").command, "언제 배포해?").split("\n")[0], "언제 배포해?");
+});
+
+test("a chat reads as Markdown, with its title, tokens, and blocks as one line each", async () => {
+  const { chatTranscript, chatTitle, chatUsage, buildCompactRequest } = await load();
+  const messages = [
+    { role: "user", content: "Rewrite the meeting notes", display: "/template 회의" },
+    { role: "assistant", content: "Here it is.\n<rewrite note=\"n2\">\n# 20261214\n</rewrite>\n<new-note>\n# 모음\n</new-note>\n<trash note=\"n3\"/>", usage: { inputTokens: 100, outputTokens: 20 } },
+    { role: "info", kind: "usage", content: "" },
+    { role: "assistant", content: "More.", usage: { inputTokens: 50, outputTokens: 5 } },
+  ];
+  assert.equal(chatTitle(messages), "/template 회의");
+  assert.equal(chatTitle([]), "New chat");
+  assert.deepEqual(chatUsage(messages), { inputTokens: 150, outputTokens: 25, answers: 2 });
+  const transcript = chatTranscript(messages, { title: "Chat" });
+  assert.equal(transcript, [
+    "# Chat",
+    "",
+    "**You:** /template 회의",
+    "",
+    "**AI:** Here it is.\n_(proposed a rewrite of n2)_\n_(proposed a new note: 모음)_\n_(proposed moving n3 to Trash)_",
+    "",
+    "**AI:** More.",
+  ].join("\n"));
+  assert.match(buildCompactRequest(messages).system, /keep their ids such as n3 exactly/);
+});

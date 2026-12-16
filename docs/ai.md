@@ -46,7 +46,7 @@ It is kept per connection and shown only for a connection that offers it; every 
 | File | Holds |
 |---|---|
 | `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), `effort` (the reasoning effort picked per connection, `{ provider: value }`; a connection without an entry uses its default), `chatgptUsage` (the windows from the last ChatGPT answer), and `tokens` (this month's and last month's token totals by `provider/model`: `inputTokens`, `outputTokens`, `requests`). |
-| `userData/local/ai-chat.json` | The AI chat panel's conversation, its chips, and whether the open note is sent (see "AI chat"). |
+| `userData/local/ai-chat.json` | The AI chat's history: the open chat and up to 29 earlier ones, each with its messages, chips, whether the open note is sent and its access (see "AI chat"). |
 | `userData/local/ai-secrets.json` | The API keys (`key:anthropic`, `key:gemini`) and the ChatGPT sign-in (`chatgpt`). The file is written with mode 0600, and encrypted with Electron `safeStorage` on Windows. It is kept apart from sync's `secrets.json`, because a sync disconnect clears that file. |
 
 These files belong to this device. Sync never carries them.
@@ -218,9 +218,26 @@ answer and the operations are `src/model/aiChat.js`.
   as an editor save does, so an open editor takes it as a change), and **Undo all** applies the
   undo the batch returned. A folder a card names that does not exist is made. Nothing changes
   before Apply.
-- **Stored.** The conversation, the chips and whether the open note is sent are kept in
-  `userData/local/ai-chat.json` on this device only (the last 200 messages); sync never carries
-  it. **New chat** empties it and removes the file.
+- **Slash commands.** A message that starts with `/` is a command; typing `/` lists them, the
+  list narrows as the word is typed, ↑↓ and Enter run one (Tab, or a command that needs words
+  after it, fills it in). The commands are `CHAT_COMMANDS` in `src/model/aiChat.js`. Some run in
+  the panel and send nothing: `/help`, `/new` (`/clear`), `/history`, `/usage` (`/cost`: this
+  chat's tokens, this month's by model, and the ChatGPT plan's limits), `/context` (what the next
+  message sends), `/model`, `/effort`, `/access`, `/add`, `/retry`, `/compact` (the model sums up
+  the chat and the summary stands in for its messages), `/insert`, `/save` (the chat as a new
+  note), `/copy` (`/export`, as Markdown) and `/settings`. Their output is a card in the
+  conversation that is never sent and never kept. The others send a request written for them,
+  shown in the bubble as typed: `/summarize`, `/todos`, `/find`, `/ask`, `/organize`, `/template`
+  (rewrite notes in the open note's format), `/merge`, `/translate` and `/polish`.
+- **More in the conversation.** A sent message's pencil takes the conversation back to before it
+  and puts it in the field to edit and send again (changes already applied stay). An answer's
+  **Insert** puts its words into the note under the block the cursor was last in, in one undo
+  step. ↑ and ↓ in an empty field bring back earlier messages. Code blocks have a copy button.
+- **Stored.** The chat history is kept in `userData/local/ai-chat.json` on this device only: the
+  open chat and up to 29 earlier ones (empty ones are not kept), each with its last 200 messages,
+  chips and access; sync never carries it. **New chat** moves the open chat into the history, the
+  history button (or `/history`) opens an earlier one, and its trash button deletes it. With the
+  history empty and the open chat empty, the file is removed.
 
 The AI box (Mod+J) still reads only the open note; its typed request tells the model so, and to
 point to AI chat when asked about other notes.

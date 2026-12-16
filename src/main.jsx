@@ -285,6 +285,7 @@ import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
 import { useAiCommands, useAiStatus } from "./hooks/useAiCommands.js";
 import { useAiChat, useAiChatShortcut } from "./hooks/useAiChat.js";
+import { insertAnswerAtCursor } from "./editor/aiTarget.js";
 import { AiChatPanel } from "./ui/AiChatPanel.jsx";
 import { AiCommandBox } from "./ui/AiCommandBox.jsx";
 import { OrganizeNotesDialog } from "./ui/OrganizeNotesDialog.jsx";
@@ -3230,6 +3231,7 @@ function StickyEditor({
             shortcut={getEnabledShortcut("aiChat")}
             onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
             onFocusEditor={() => editor.focus()}
+            onInsert={(markdown) => insertAnswerAtCursor(editor, markdown)}
           />
         )}
         {/* The tabs layout has the header (or sidebar) pill; a sticky window has no pill, so its

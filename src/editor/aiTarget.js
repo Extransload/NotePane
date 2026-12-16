@@ -4,6 +4,7 @@
 // device's edit arriving meanwhile does not move the answer.
 
 import { getSelectedBlocks } from "./blockSelection.js";
+import { highlightRemoteBlocks } from "./remoteHighlight.js";
 import { isEmptyTodoAnswer, normalizeTodoAnswer } from "../model/aiCommands.js";
 
 function isEmptyParagraph(block) {
@@ -123,6 +124,15 @@ export function isAiTargetIntact(editor, target) {
 function answerBlocks(editor, commandId, answer) {
   const markdown = commandId === "todos" ? normalizeTodoAnswer(answer) : answer;
   return editor.tryParseMarkdownToBlocks(markdown);
+}
+
+// AI chat's Insert: an answer's Markdown goes under the block the cursor was last in, in one undo
+// step, lit for a moment. Returns how many blocks went in.
+export function insertAnswerAtCursor(editor, markdown) {
+  const anchorId = editor.getTextCursorPosition()?.block?.id ?? editor.document.at(-1)?.id;
+  const ids = applyAiAnswer(editor, { placement: "after", anchorId }, "ask", markdown);
+  highlightRemoteBlocks(editor, ids, { reveal: true });
+  return ids.length;
 }
 
 // Puts the accepted answer into the note in one undo step and returns the ids of the blocks it

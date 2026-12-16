@@ -476,3 +476,145 @@ export function chatChangesToOps(changes, { notes, folders, toBlocksJSON }) {
   const ordered = [...ops.filter((op) => op.type !== "trash"), ...ops.filter((op) => op.type === "trash")];
   return [...folderOps, ...ordered];
 }
+
+// ---------------------------------------------------------------------------
+// Slash commands: typed as the first word of a message. "local" ones run in the panel and send
+// nothing; "prompt" ones send a request written for them, with what follows the command.
+
+export const CHAT_COMMANDS = [
+  { name: "help", kind: "local", description: "Commands and keys" },
+  { name: "new", aliases: ["clear"], kind: "local", description: "Start a new chat; this one goes to the history" },
+  { name: "history", kind: "local", description: "Open an earlier chat" },
+  { name: "usage", aliases: ["cost"], kind: "local", description: "Tokens in this chat and this month, and your plan's limits" },
+  { name: "context", kind: "local", description: "What the next message sends" },
+  { name: "model", args: "[name]", kind: "local", description: "Pick the model" },
+  { name: "effort", args: "[level]", kind: "local", description: "How long the model thinks before answering" },
+  { name: "access", args: "all | attached", kind: "local", description: "Let it read every note, or only the attached ones" },
+  { name: "add", args: "<note or folder>", kind: "local", description: "Attach a note or folder" },
+  { name: "retry", kind: "local", description: "Ask the last message again" },
+  { name: "compact", kind: "local", description: "Sum up this chat so far, so later messages send less" },
+  { name: "insert", kind: "local", description: "Put the last answer into the note at the cursor" },
+  { name: "save", kind: "local", description: "Save this chat as a new note" },
+  { name: "copy", aliases: ["export"], kind: "local", description: "Copy this chat as Markdown" },
+  { name: "settings", kind: "local", description: "Open Settings › AI" },
+  { name: "summarize", args: "[what]", kind: "prompt", description: "Summarize the attached notes, or what you name" },
+  { name: "todos", args: "[where]", kind: "prompt", description: "Gather the open to-dos across notes" },
+  { name: "find", args: "<what>", kind: "prompt", description: "Find the notes about something" },
+  { name: "ask", args: "<question>", kind: "prompt", description: "Answer from your notes, saying which notes it used" },
+  { name: "organize", args: "[folder]", kind: "prompt", description: "Propose folders, moves and notes to combine" },
+  { name: "template", args: "[folder]", kind: "prompt", description: "Rewrite notes in the open note's format" },
+  { name: "merge", args: "<notes or folder>", kind: "prompt", description: "Combine notes into one new note" },
+  { name: "translate", args: "<language>", kind: "prompt", description: "Translate the attached notes" },
+  { name: "polish", args: "[note]", kind: "prompt", description: "Fix spelling and flow, keeping the meaning" },
+];
+
+function commandByName(name) {
+  const lower = name.toLowerCase();
+  return CHAT_COMMANDS.find((command) => command.name === lower || command.aliases?.includes(lower)) ?? null;
+}
+
+/**
+ * The commands a field that starts with "/" offers while the first word is typed: names (and
+ * aliases) starting with it first, then names containing it. [] once a space follows the word.
+ */
+export function matchChatCommands(text) {
+  const match = String(text ?? "").match(/^\/(\S*)$/);
+  if (!match) {
+    return [];
+  }
+  const word = match[1].toLowerCase();
+  const starts = CHAT_COMMANDS.filter((command) => [command.name, ...(command.aliases ?? [])].some((name) => name.startsWith(word)));
+  // One letter matches too much inside names; only the starts count then.
+  const contains = word.length < 2 ? [] : CHAT_COMMANDS.filter((command) => !starts.includes(command) && command.name.includes(word));
+  return [...starts, ...contains];
+}
+
+// "/effort high" as { command, args: "high" }, or null when the field does not start with a
+// known command.
+export function parseChatCommand(text) {
+  const match = String(text ?? "").trim().match(/^\/(\S+)(?:\s+([\s\S]*))?$/);
+  const command = match ? commandByName(match[1]) : null;
+  return command ? { command, args: (match[2] ?? "").trim() } : null;
+}
+
+const LANGUAGE_RULE = "Write in the language of the notes unless I say otherwise.";
+
+/**
+ * The request a prompt command sends. `openTitle`: the open note's title, which /template takes
+ * as the format to follow.
+ */
+export function expandPromptCommand(command, args, { openTitle = "" } = {}) {
+  const about = args ? ` about: ${args}` : "";
+  switch (command.name) {
+    case "summarize":
+      return `Summarize ${args ? `these: ${args}` : "the attached notes"}. Start with the main points, then decisions and open questions. ${LANGUAGE_RULE}`;
+    case "todos":
+      return `Gather every open to-do ${args ? `in ${args}` : "across my notes"}: unchecked checkboxes and tasks written in the text. Group them by note, with who and when where the notes say so, as a checklist. ${LANGUAGE_RULE}`;
+    case "find":
+      return `Find the notes${about || " I mean"}. List each with its title, folder and one line on why it matches, best match first. Do not change anything. ${LANGUAGE_RULE}`;
+    case "ask":
+      return `${args}\n\nAnswer from my notes, and name the notes you used. If they do not say, tell me so.`;
+    case "organize":
+      return `Look at ${args ? `the notes in ${args}` : "my notes"} and propose a tidier arrangement: folders to make or use, notes to move, notes to combine (as one new note, with the old ones moved to Trash) and empty or duplicate notes to move to Trash. Explain briefly, then give the change blocks. ${LANGUAGE_RULE}`;
+    case "template":
+      return `Rewrite ${args ? `the notes in ${args}` : "the notes I attached or mean"} so each follows the format of the open note${openTitle ? ` "${openTitle}"` : ""}: the same headings and order. Keep every fact, task, name, date and number; leave a heading empty when a note has nothing for it. Do not rewrite the open note itself. Give one rewrite block per note.`;
+    case "merge":
+      return `Combine ${args || "the attached notes"} into one new note. Keep every fact, task, link and number; remove only what repeats; keep separate entries (meetings, days) as sections, oldest first. Move the old notes to Trash in the same answer. ${LANGUAGE_RULE}`;
+    case "translate":
+      return `Translate the attached notes into ${args || "English"}, keeping their structure, names, numbers and links. Give one rewrite block per note.`;
+    case "polish":
+      return `Fix spelling, grammar and flow in ${args || "the attached notes"} without changing the meaning, the structure or any fact. Give one rewrite block per note and say in a line what you changed.`;
+    default:
+      return args;
+  }
+}
+
+// What a chat is called in the history: its first message, cut short.
+export function chatTitle(messages) {
+  const first = messages.find((message) => message.role === "user");
+  const text = String(first?.display ?? first?.content ?? "").replace(/\s+/g, " ").trim();
+  return text ? (text.length > 60 ? `${text.slice(0, 59)}…` : text) : "New chat";
+}
+
+// The tokens of every answer in a chat: { inputTokens, outputTokens, answers }.
+export function chatUsage(messages) {
+  return messages.filter((message) => message.role === "assistant").reduce((sum, message) => ({
+    inputTokens: sum.inputTokens + (message.usage?.inputTokens ?? 0),
+    outputTokens: sum.outputTokens + (message.usage?.outputTokens ?? 0),
+    answers: sum.answers + 1,
+  }), { inputTokens: 0, outputTokens: 0, answers: 0 });
+}
+
+// The chat as Markdown, for /copy and /save: change blocks read as a line each.
+export function chatTranscript(messages, { title = "AI chat" } = {}) {
+  const lines = [`# ${title}`, ""];
+  for (const message of messages) {
+    if (message.role === "user") {
+      lines.push(`**You:** ${message.display ?? message.content}`, "");
+    } else if (message.role === "assistant") {
+      const text = message.content
+        .replace(TOOL_CALL, "")
+        .replace(/<rewrite\b[^>]*note="([^"]*)"[^>]*>[\s\S]*?<\/rewrite\s*>/gi, "_(proposed a rewrite of $1)_")
+        .replace(/<new-note\b[^>]*>([\s\S]*?)<\/new-note\s*>/gi, (_, body) => `_(proposed a new note: ${markdownTitle(body) || "untitled"})_`)
+        .replace(/<move\b[^>]*note="([^"]*)"[^>]*folder="([^"]*)"[^>]*\/?>/gi, "_(proposed moving $1 to $2)_")
+        .replace(/<trash\b[^>]*note="([^"]*)"[^>]*\/?>/gi, "_(proposed moving $1 to Trash)_")
+        .trim();
+      lines.push(`**AI:** ${text}`, "");
+    }
+  }
+  return lines.join("\n").trim();
+}
+
+/**
+ * The request /compact sends: the conversation as a transcript, to be summed up so it can stand
+ * in for the messages it replaces. Note ids stay as written, since later blocks name them.
+ */
+export function buildCompactRequest(messages) {
+  const system = [
+    "You sum up a conversation between a person and the AI chat of NotePane, a note-taking app, so it can go on from your summary instead of the messages.",
+    "Keep: what the person wants, decisions, facts and numbers found in their notes, which notes were looked at (keep their ids such as n3 exactly), changes proposed or applied, and open questions.",
+    "Write it as short Markdown bullets in the language of the conversation, at most 250 words. Answer with the summary only.",
+    HIDDEN_RULE,
+  ].join("\n");
+  return { system, user: chatTranscript(messages, { title: "Conversation" }) };
+}

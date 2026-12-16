@@ -3,9 +3,12 @@ import { electronApi } from "../constants.js";
 import { markdownToBlocksJSON, noteToMarkdown } from "../editor/noteConversion.js";
 import {
   buildChatRequest,
+  buildCompactRequest,
   CHAT_TOOL_ROUNDS,
   chatChanges,
   chatChangesToOps,
+  chatTitle,
+  chatTranscript,
   createRefBook,
   describeChatNote,
   estimateTokens,
@@ -56,6 +59,20 @@ function conversationRefs(messages) {
   return refs;
 }
 
+// The messages a request carries: the person's and the answers, never the panel's own cards. A
+// conversation /compact summed up starts with the summary, an answer; providers want the first
+// message to be the person's, so one says to go on from it.
+function conversationTurns(messages) {
+  const turns = messages.filter((message) => message.role === "user" || message.role === "assistant");
+  return turns[0]?.role === "assistant"
+    ? [{ id: "start", role: "user", content: "Let us go on from this summary of our conversation." }, ...turns]
+    : turns;
+}
+
+function emptyChat() {
+  return { id: `chat-${newId()}`, messages: [] };
+}
+
 function addUsage(total, usage) {
   if (!usage) {
     return total;
@@ -94,8 +111,10 @@ export function useAiChatShortcut({ chat, enabled, matchesEnabledKeyboardShortcu
 
 /**
  * The AI chat panel (docs/ai.md, "AI chat"): a conversation about the notes the person attaches,
- * kept on this device (local/ai-chat.json) until New chat. Lives in `App`, so it goes on while
- * the person switches notes.
+ * kept on this device (local/ai-chat.json) with the earlier chats (`pastChats`, newest first) until
+ * they are deleted from the history. Lives in `App`, so it goes on while the person switches notes.
+ * Slash commands that run in the panel add cards (role "info", `kind` and `data`) that are shown
+ * but never sent or kept.
  *
  * Each message sends the open note (while `includeCurrent`) and the notes and folders in
  * `attached`, in full and as they are now, with the last messages of the conversation; sensitive
@@ -113,6 +132,8 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   const [width, setWidthState] = useState(() => clampWidth(readStored(WIDTH_KEY, CHAT_WIDTH.default)));
   const [draft, setDraft] = useState("");
   const [focusRequest, setFocusRequest] = useState(0);
+  const [chatId, setChatId] = useState(() => emptyChat().id);
+  const [pastChats, setPastChats] = useState([]);
   const [messages, setMessages] = useState([]);
   const [attached, setAttached] = useState([]);
   const [includeCurrent, setIncludeCurrent] = useState(true);
@@ -126,7 +147,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // The answer Stop was pressed for: between rounds no request is running to cancel.
   const stoppedRef = useRef(null);
   const stateRef = useRef(null);
-  stateRef.current = { messages, attached, includeCurrent, access, notes, folders, currentNoteId };
+  stateRef.current = { chatId, pastChats, messages, attached, includeCurrent, access, notes, folders, currentNoteId };
 
   useEffect(() => {
     if (!api?.chatLoad) {
@@ -136,10 +157,13 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     let active = true;
     void api.chatLoad().then((result) => {
       if (active && result?.ok) {
-        setMessages(result.value.messages);
-        setAttached(result.value.attached);
-        setIncludeCurrent(result.value.includeCurrent);
-        setAccess(result.value.access === "attached" ? "attached" : "all");
+        const [current, ...past] = result.value.chats;
+        setChatId(current.id);
+        setPastChats(past);
+        setMessages(current.messages);
+        setAttached(current.attached);
+        setIncludeCurrent(current.includeCurrent);
+        setAccess(current.access === "attached" ? "attached" : "all");
       }
       if (active) {
         setLoaded(true);
@@ -150,12 +174,14 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     };
   }, [api]);
 
-  // Saved after each change once the saved conversation is in, so loading it does not write it.
+  // Saved after each change once the saved chats are in, so loading them does not write them.
   useEffect(() => {
     if (loaded && api?.chatSave) {
-      void api.chatSave({ messages, attached, includeCurrent, access });
+      const kept = messages.filter((message) => message.role !== "info");
+      const current = { id: chatId, updatedAt: kept.at(-1)?.at ?? 0, messages: kept, attached, includeCurrent, access };
+      void api.chatSave({ chats: [current, ...pastChats], currentId: chatId });
     }
-  }, [access, api, attached, includeCurrent, loaded, messages]);
+  }, [access, api, attached, chatId, includeCurrent, loaded, messages, pastChats]);
 
   const cancel = useCallback(() => {
     const requestId = requestRef.current;
@@ -172,7 +198,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   );
   const estimate = useMemo(() => {
     const noteTokens = sendingNotes.reduce((sum, note) => sum + estimateTokens(noteToPlainText(note)), 0);
-    const historyTokens = messages.slice(-20).reduce((sum, message) => sum + estimateTokens(message.content), 0);
+    const historyTokens = conversationTurns(messages).slice(-20).reduce((sum, message) => sum + estimateTokens(message.content), 0);
     return RULES_TOKENS + noteTokens + historyTokens;
   }, [messages, sendingNotes]);
 
@@ -196,7 +222,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     })));
     // Notes whose full text went: a rewrite may name only these.
     const readable = new Set(described.map((note) => note.ref));
-    const history = conversation.map((message) => ({
+    const history = conversationTurns(conversation).map((message) => ({
       role: message.role,
       content: redactSensitive(message.content, redaction),
     }));
@@ -295,12 +321,14 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     }
   }, [api]);
 
-  const send = useCallback((text) => {
+  // `display`: what the field showed when that is not what is sent (a prompt command's request).
+  const send = useCallback((text, { display = null } = {}) => {
     const content = String(text ?? "").trim();
     if (!content || !api || requestRef.current) {
       return false;
     }
-    const conversation = [...stateRef.current.messages, { id: newId(), role: "user", content, at: Date.now() }];
+    const message = { id: newId(), role: "user", content, at: Date.now(), ...(display ? { display } : {}) };
+    const conversation = [...stateRef.current.messages, message];
     setMessages(conversation);
     void ask(conversation);
     return true;
@@ -329,12 +357,124 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     }
   }, [api]);
 
+  // The open chat as the history keeps it, or null when it has nothing worth keeping.
+  const currentChat = useCallback(() => {
+    const state = stateRef.current;
+    const kept = state.messages.filter((message) => message.role !== "info");
+    return kept.length > 0
+      ? { id: state.chatId, updatedAt: kept.at(-1)?.at ?? Date.now(), messages: kept, attached: state.attached, includeCurrent: state.includeCurrent, access: state.access }
+      : null;
+  }, []);
+
+  // The open chat goes to the history and an empty one opens, with the same notes attached.
   const newChat = useCallback(() => {
     cancel();
     setPending(null);
     setError(null);
+    const current = currentChat();
+    if (current) {
+      setPastChats((past) => [current, ...past.filter((chat) => chat.id !== current.id)]);
+    }
+    setChatId(emptyChat().id);
     setMessages([]);
-  }, [cancel]);
+  }, [cancel, currentChat]);
+
+  const openChat = useCallback((id) => {
+    const chosen = stateRef.current.pastChats.find((chat) => chat.id === id);
+    if (!chosen) {
+      return;
+    }
+    cancel();
+    setPending(null);
+    setError(null);
+    const current = currentChat();
+    setPastChats((past) => [...(current ? [current] : []), ...past.filter((chat) => chat.id !== id)]);
+    setChatId(chosen.id);
+    setMessages(chosen.messages);
+    setAttached(chosen.attached ?? []);
+    setIncludeCurrent(chosen.includeCurrent !== false);
+    setAccess(chosen.access === "attached" ? "attached" : "all");
+  }, [cancel, currentChat]);
+
+  const deleteChat = useCallback((id) => {
+    setPastChats((past) => past.filter((chat) => chat.id !== id));
+  }, []);
+
+  // A card of the panel's own, shown in the conversation and never sent.
+  const addInfo = useCallback((kind, data = {}) => {
+    setMessages((current) => [...current, { id: newId(), role: "info", kind, data, content: "", at: Date.now() }]);
+  }, []);
+
+  // Takes the conversation back to before one of the person's messages, which comes back to the
+  // field to edit and send again. Changes already applied stay.
+  const rewind = useCallback((messageId) => {
+    if (requestRef.current) {
+      return null;
+    }
+    const current = stateRef.current.messages;
+    const index = current.findIndex((message) => message.id === messageId);
+    if (index === -1) {
+      return null;
+    }
+    setError(null);
+    setMessages(current.slice(0, index));
+    return current[index].display ?? current[index].content;
+  }, []);
+
+  // /compact: the conversation is summed up by the model and the summary stands in for it.
+  const compact = useCallback(async () => {
+    const turns = stateRef.current.messages.filter((message) => message.role === "user" || message.role === "assistant");
+    if (!api || requestRef.current || turns.length < 2) {
+      addInfo("notice", { text: "There is not enough in this chat to sum up yet." });
+      return;
+    }
+    const redaction = createRedaction();
+    const { system, user } = buildCompactRequest(turns);
+    const requestId = `chat-${newId()}`;
+    requestRef.current = requestId;
+    setPending({ text: "", steps: [{ name: "note", label: "Summing up this chat…", detail: "" }], noteCount: 0, hidden: "" });
+    let raw = "";
+    let usage = null;
+    const result = await api.ask({ requestId, system: redactSensitive(system, redaction), user: redactSensitive(user, redaction) }, (event) => {
+      if (event.type === "text") {
+        raw += event.text;
+      } else if (event.type === "usage") {
+        usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+      }
+    });
+    if (requestRef.current !== requestId) {
+      return;
+    }
+    requestRef.current = null;
+    setPending(null);
+    if (!result?.ok || !raw.trim()) {
+      setError(result?.error ?? { code: "ai_failed", message: "The AI could not sum up this chat." });
+      return;
+    }
+    setMessages([
+      {
+        id: newId(),
+        role: "assistant",
+        content: restoreHidden(raw.trim(), redaction),
+        at: Date.now(),
+        usage,
+        refs: conversationRefs(turns),
+        summary: { count: turns.length },
+      },
+    ]);
+  }, [addInfo, api]);
+
+  // /save: the conversation as a new note.
+  const saveAsNote = useCallback(async () => {
+    const turns = stateRef.current.messages.filter((message) => message.role === "user" || message.role === "assistant");
+    if (turns.length === 0 || !electronApi?.applyNoteBatch) {
+      addInfo("notice", { text: "There is nothing in this chat to save yet." });
+      return;
+    }
+    const title = `AI chat · ${chatTitle(turns)}`;
+    await electronApi.applyNoteBatch([{ type: "createNote", blocksJSON: markdownToBlocksJSON(chatTranscript(turns, { title })), folderId: null }]);
+    addInfo("notice", { text: `Saved as a new note, “${title}”.` });
+  }, [addInfo]);
 
   const attach = useCallback((entry) => {
     setAttached((current) => (current.some((item) => item.kind === entry.kind && item.id === entry.id)
@@ -406,6 +546,14 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     setWidth,
     draft,
     setDraft,
+    chatId,
+    pastChats,
+    openChat,
+    deleteChat,
+    addInfo,
+    rewind,
+    compact,
+    saveAsNote,
     messages,
     attached,
     includeCurrent,
