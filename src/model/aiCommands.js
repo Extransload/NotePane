@@ -2,7 +2,11 @@
 // answer is cleaned before it goes into the note. Apart from React and the editor so it can be
 // tested.
 
+import { HIDDEN_RULE } from "./aiRedact.js";
+
 export const AI_COMMAND_IDS = ["summarize", "polish", "continue", "todos"];
+// A request the user types into the AI box, over the selection or the whole note.
+export const AI_ASK = "ask";
 
 // The note's text the model sees at most. Beyond it the start (for Continue, the end) is kept.
 export const AI_TEXT_LIMIT = 24000;
@@ -11,6 +15,7 @@ const SHARED_RULES = [
   "You work inside NotePane, a note-taking app.",
   "Write in the same language as the note. Keep names, numbers, links and code exactly as written.",
   "Answer with the result only: no preface, no explanation, no closing remark, no code fence around the whole answer.",
+  HIDDEN_RULE,
 ];
 
 const COMMANDS = {
@@ -47,6 +52,17 @@ const COMMANDS = {
     ],
     user: (text) => `Pull out the to-dos:\n\n${text}`,
   },
+  ask: {
+    system: [
+      "You work inside NotePane, a note-taking app.",
+      "Do what the person asks with the text they give you. When they ask for a change to the text, answer with the changed text; otherwise answer with what they asked for.",
+      "Unless they ask for another language, write in the language of the text. Keep names, numbers, links and code exactly as written.",
+      "Use Markdown (lists, tables, headings, checkboxes) where it helps.",
+      "Answer with the result only: no preface, no explanation, no closing remark, no code fence around the whole answer.",
+      HIDDEN_RULE,
+    ],
+    user: (text, request) => `Request: ${request}\n\nText:\n${text}`,
+  },
 };
 
 // Keeps `limit` characters of the text: the start, or the end (`fromEnd`) for Continue, which
@@ -59,17 +75,21 @@ export function clipText(text, limit = AI_TEXT_LIMIT, { fromEnd = false } = {}) 
 }
 
 // { system, user } for one command over `text`. `inline`: the text is part of one line (a few
-// words selected inside a paragraph), so a rewrite of it must stay one plain line.
-export function buildAiPrompt(commandId, text, { inline = false } = {}) {
+// words selected inside a paragraph), so a rewrite of it must stay one plain line. `request`:
+// what the user typed, for `ask`.
+export function buildAiPrompt(commandId, text, { inline = false, request = "" } = {}) {
   const command = COMMANDS[commandId];
   if (!command) {
     throw new TypeError(`Unknown AI command ${commandId}`);
   }
   const clipped = clipText(text, AI_TEXT_LIMIT, { fromEnd: commandId === "continue" });
-  const rules = inline && commandId === "polish"
-    ? [...command.system, "The text is part of a single line: answer with plain text on one line, without Markdown."]
-    : command.system;
-  return { system: rules.join("\n"), user: command.user(clipped) };
+  let rules = command.system;
+  if (inline && commandId === "polish") {
+    rules = [...rules, "The text is part of a single line: answer with plain text on one line, without Markdown."];
+  } else if (inline && commandId === AI_ASK) {
+    rules = [...rules, "The text is part of a single line: when you rewrite it, answer with plain text on one line."];
+  }
+  return { system: rules.join("\n"), user: command.user(clipped, request.trim()) };
 }
 
 // The answer as it goes into the note: without a fence the model put around all of it anyway,

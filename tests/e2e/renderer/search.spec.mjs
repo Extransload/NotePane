@@ -401,14 +401,15 @@ test("sizes the search palette to its results and labels their matches and edit 
   await input.fill("probe once");
   await expect(option.locator(".search-result-count")).toHaveText("1 match");
 
-  // As tall as the field and the one result, not the palette's maximum height.
+  // As tall as its scopes, field, one result and key hints, not the palette's maximum height.
   const heights = await page.evaluate(() => {
     const box = document.querySelector(".search-palette");
     const parts = [...box.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
     return { box: box.getBoundingClientRect().height, parts };
   });
-  expect(Math.abs(heights.box - heights.parts)).toBeLessThanOrEqual(2);
-  expect(heights.box).toBeLessThan(160);
+  // The box adds its 1px border on each side; rows of fractional height round a little more.
+  expect(Math.abs(heights.box - heights.parts)).toBeLessThanOrEqual(2.5);
+  expect(heights.box).toBeLessThan(240);
 });
 
 test("scrolls a long search result list and keeps the keyboard selection in view", async ({ page }) => {
@@ -562,7 +563,7 @@ test("runs commands from the search palette", async ({ page }) => {
   await expect(paletteDialog.getByRole("option", { name: /^New note/ })).toBeVisible();
   await expect(paletteDialog.getByRole("option", { name: /^Find in note/ }).locator("kbd")).not.toBeEmpty();
 
-  // Words match commands and notes alike; the commands come first.
+  // In the Commands scope, words match commands only.
   await input.fill("theme nord");
   const options = paletteDialog.getByRole("option");
   await expect(options.first()).toHaveText(/Theme: Nord/);
@@ -578,9 +579,11 @@ test("runs commands from the search palette", async ({ page }) => {
   await expect(page.getByLabel("Folder name")).toBeFocused();
 });
 
-test("Tab stays inside the search palette, and Escape closes it from a filter chip", async ({ page }) => {
+test("the keyboard moves between the palette's scopes, picks a folder's notes, and Escape steps back", async ({ page }) => {
+  await typeParagraphs(page, ["A note to file away"]);
   const paletteDialog = page.getByRole("dialog", { name: "Search notes" });
   const input = paletteDialog.getByRole("textbox", { name: "Search notes" });
+  const scope = () => paletteDialog.getByRole("tab", { selected: true });
   await page.keyboard.press(modifierShortcut("P"));
   await input.fill(">new folder");
   await input.press("Enter");
@@ -589,18 +592,32 @@ test("Tab stays inside the search palette, and Escape closes it from a filter ch
 
   await page.keyboard.press(modifierShortcut("P"));
   await expect(input).toBeFocused();
-  const allFolders = paletteDialog.getByRole("button", { name: "All folders" });
-  const workChip = paletteDialog.getByRole("button", { name: "Work" });
+  await expect(scope()).toHaveText("Notes");
+  // With nothing typed, the open note comes first.
+  await expect(paletteDialog.locator(".search-palette-group").first()).toHaveText("Open");
+  // Tab and the side arrows switch scopes; the query field keeps the focus.
   await page.keyboard.press("Tab");
-  await expect(allFolders).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(workChip).toBeFocused();
-  // Past the last chip, Tab comes back to the query field, and Shift+Tab goes round the other way.
-  await page.keyboard.press("Tab");
+  await expect(scope()).toHaveText("Commands");
   await expect(input).toBeFocused();
+  await expect(paletteDialog.locator(".search-palette-group").first()).toHaveText("Recent");
+  await page.keyboard.press("ArrowRight");
+  await expect(scope()).toHaveText("Folders");
   await page.keyboard.press("Shift+Tab");
-  await expect(workChip).toBeFocused();
+  await expect(scope()).toHaveText("Commands");
+  // Backspace on an empty query goes back to the notes.
+  await page.keyboard.press("Backspace");
+  await expect(scope()).toHaveText("Notes");
+  // Left from the first scope comes round to the last (there are no tags yet).
+  await page.keyboard.press("ArrowLeft");
+  await expect(scope()).toHaveText("Folders");
+  await expect(paletteDialog.getByRole("option", { name: /Work/ })).toContainText("0 notes");
+  await page.keyboard.press("Enter");
+  await expect(scope()).toHaveText("Notes");
+  await expect(input).toHaveValue("folder:Work ");
 
+  // Escape clears what is typed first, then closes.
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
   await page.keyboard.press("Escape");
   await expect(paletteDialog).toHaveCount(0);
 });

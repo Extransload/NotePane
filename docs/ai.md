@@ -34,7 +34,7 @@ used as typed, on any ready connection. The pick is one model on one connection.
 
 | File | Holds |
 |---|---|
-| `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), and `chatgptUsage` (the windows from the last ChatGPT answer). |
+| `userData/local/ai.json` | `enabled`, `model` (`{ provider, model }`), `urls` (a local server's address when it is not the default), `chatgptUsage` (the windows from the last ChatGPT answer), and `tokens` (this month's and last month's token totals by `provider/model`: `inputTokens`, `outputTokens`, `requests`). |
 | `userData/local/ai-secrets.json` | The API keys (`key:anthropic`, `key:gemini`) and the ChatGPT sign-in (`chatgpt`). The file is written with mode 0600, and encrypted with Electron `safeStorage` on Windows. It is kept apart from sync's `secrets.json`, because a sync disconnect clears that file. |
 
 Both files belong to this device. Sync never carries them.
@@ -50,10 +50,36 @@ Both files belong to this device. Sync never carries them.
 | IPC `ai:*` and the `ai:status` / `ai:event` messages | `electron/main.cjs`, `electron/preload.cjs` |
 | The page, its hook, and its words | `src/ui/aiPreferences.jsx`, `src/hooks/useAiSettings.js`, `src/model/ai.js`, `src/styles/ai.css` |
 
-An answer streams as events. `{ type: "text", text }` is a piece to append, and `{ type: "done" }`
-ends it. A failure is an `AiError` with one of these codes: `ai_network`, `ai_provider_error`,
+An answer streams as events. `{ type: "text", text }` is a piece to append,
+`{ type: "usage", inputTokens, outputTokens }` is the tokens it took (once, before the end, when
+the provider reports them), and `{ type: "done" }` ends it. A failure is an `AiError` with one of these codes: `ai_network`, `ai_provider_error`,
 `ai_rate_limited`, `ai_usage_limit`, `ai_signed_out`, `ai_no_key`, `ai_off`, `ai_no_model`,
 `ai_cancelled`. `ai:cancel` stops an answer that is on its way.
+
+## Sensitive information
+
+Before any text leaves the computer, `src/model/aiRedact.js` replaces sensitive values with
+markers (`[[hidden-1]]`, …): values labeled as passwords (`password:`, `비밀번호:`, `pw=` …),
+API keys and tokens (`sk-…`, GitHub, Slack, AWS, Google and Stripe keys, JWTs, `Bearer …`, and
+values labeled `api key:`, `token:`, `secret:`), private key blocks, Korean resident registration
+numbers, card numbers that pass the Luhn check, and labeled bank account numbers. A label stays and
+only its value is hidden. Names, e-mail addresses and phone numbers are not held back. Every prompt
+tells the model to keep the markers where they belong and not to guess them. The originals stay in
+memory on this computer; the AI box and Organize notes' combine step put them back into the answer
+before it is shown or goes into a note. The box says what it held back ("Not sent to the model:
+1 password"), and Organize notes says so before sending and with its suggestions. The same value
+gets the same marker in every text of one request or one Organize run.
+
+## Tokens
+
+Each provider's own count is read from its stream: the Responses API's `response.completed`
+usage, Anthropic's `message_start` and `message_delta` usage (cached input counted as input), and,
+for chat completions (Gemini, Ollama, LM Studio), the last chunk's `usage`, asked for with
+`stream_options.include_usage`. A provider that reports nothing leaves the count out. The AI box
+shows an answer's count next to Discard ("1,204 in · 312 out tokens", or "Tokens not reported"),
+Organize notes shows the sum of its requests, and Settings › AI › **Tokens used** shows this month's
+and last month's totals by model. The totals are counted on this device; the provider's own page
+is the bill.
 
 Over IPC, every piece and then the end (`{ end: { ok } }` or `{ end: { ok: false, error } }`)
 arrive as `ai:event` messages tagged with the request ID. The end does not ride on the
@@ -69,7 +95,12 @@ With AI on, the commands are found in four places:
 | `Mod+J` in a note | opens the AI box under the line the cursor is on, with the four commands and, in the tabs layout, **Organize notes…** last |
 | **Ask AI** at the top of a selection's formatting toolbar | opens the same box, reading the selection |
 | the slash menu's AI group (`/ai`) | **Ask AI** opens the box; **Continue writing**, **Summarize note** and **Pull out to-dos** run at once |
-| the command palette | "AI: Summarize" and so on, and "AI: Organize notes" |
+| the command palette | "AI: Ask…", "AI: Summarize" and so on, and "AI: Organize notes" |
+
+The box's menu starts with a request field. With something typed, Enter asks it (`ask`) over the
+selection, or the whole note; with the field empty, the digits and Enter pick a command. The
+answer to a request goes after what it read with **Insert**, or in place of the selection with
+**Replace**.
 
 With AI off (or no model picked), `Mod+J` opens the box with only that message and a **Settings › AI**
 button, and the palette has "AI: Set up…". Settings › AI lists these places under **How to use**,
@@ -97,8 +128,13 @@ writing in the wrong place. The note's text is cut to 24,000 characters (for Con
 
 ## Organize notes
 
-With AI on, the command palette's **AI: Organize notes** (tabs layout) opens a dialog that goes
-through four steps. The dialog is `src/ui/OrganizeNotesDialog.jsx` and its steps are
+With AI on, the command palette's **AI: Organize notes** (tabs layout), the AI box's last entry, or
+a folder's right-click **Organize with AI…** opens a dialog that goes through four steps. It works
+on every note and Trash, or on one folder's notes (Trash left out), picked at the top; the folder's
+menu starts it there. An optional request in the user's words goes to the model with the notes and
+comes before the default limits (for example, combining a folder's dated meeting notes into one).
+The combine step gets it too, with each note's last edit date, and keeps separate entries as
+sections, oldest first, unless the request says otherwise. The dialog is `src/ui/OrganizeNotesDialog.jsx` and its steps are
 `src/hooks/useOrganizeNotes.js`. The prompts, the reading of the plan and the operations are
 `src/model/aiOrganize.js`. The batch is applied in main by `electron/noteBatch.cjs` over IPC
 `notes:apply-batch`.

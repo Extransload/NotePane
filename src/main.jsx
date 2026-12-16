@@ -949,7 +949,7 @@ function StickyEditor({
     isColorPanelOpen,
     isExportDialogOpen,
     isMarkdownImportOpen,
-    isOrganizeNotesOpen,
+    organizeNotes,
     mediaMenu,
     mediaPreviewBlockId,
     isPreferencesWindowOpen,
@@ -963,7 +963,7 @@ function StickyEditor({
     sessionColorPanelNoteId,
     sessionTabMenu,
   } = useOverlayState();
-  const [preferencesInitialPage, setPreferencesInitialPage] = useState("theme");
+  const [preferencesInitialPage, setPreferencesInitialPage] = useState(() => normalizePreferencePageId());
   const [isDefaultTemplateSuggestionVisible, setIsDefaultTemplateSuggestionVisible] =
     useState(
       () =>
@@ -1571,7 +1571,8 @@ function StickyEditor({
   // A sticky window is too small for Preferences; it opens from the tabs window only.
   const canOpenPreferences = normalizedLayoutMode !== "sticky";
 
-  const openPreferencesPage = useCallback((pageId = "theme") => {
+  // Without a page, Settings opens on the first page of its sidebar.
+  const openPreferencesPage = useCallback((pageId) => {
     if (!canOpenPreferences) {
       return;
     }
@@ -1580,7 +1581,7 @@ function StickyEditor({
   }, [canOpenPreferences, openOverlay]);
 
   const openPreferences = useCallback(() => {
-    openPreferencesPage("theme");
+    openPreferencesPage();
   }, [openPreferencesPage]);
 
   // The sync pill opens Settings > Sync, or the confirmation itself while deletions from another
@@ -2448,7 +2449,10 @@ function StickyEditor({
     openOverlay,
   });
 
-  const openOrganizeNotes = useCallback(() => openOverlay("organizeNotes"), [openOverlay]);
+  const openOrganizeNotes = useCallback(
+    (folderId = null) => openOverlay("organizeNotes", { folderId }),
+    [openOverlay],
+  );
   const aiSlashMenu = useMemo(() => (aiStatus.enabled
     ? { open: aiCommands.open, runNow: aiCommands.runNow, shortcut: getEnabledShortcut("aiCommands") }
     : null), [aiCommands.open, aiCommands.runNow, aiStatus.enabled, getEnabledShortcut]);
@@ -2457,6 +2461,14 @@ function StickyEditor({
     aiAvailable: aiStatus.available,
     aiEnabled: aiStatus.enabled,
     runAiCommand: aiCommands.runNow,
+    openAiBox: aiCommands.open,
+    focusEditor,
+    isPinned,
+    moveCurrentSessionNote,
+    onToggleFolderCollapsed,
+    openSessionColorPanel,
+    selectRelativeSessionNote,
+    togglePin,
     openOrganizeNotes,
     adjustAppZoom,
     createFolderAndRename,
@@ -3290,6 +3302,7 @@ function StickyEditor({
               closeOverlay("folderMenu");
               void onToggleFolderCollapsed(folder.id);
             }}
+            onOrganize={aiStatus.enabled ? () => openOrganizeNotes(folder.id) : null}
             onDelete={() => {
               closeOverlay("folderMenu");
               void onDeleteFolder(folder.id);
@@ -3477,14 +3490,26 @@ function StickyEditor({
         {(palette) => (
           <SearchPalette
             query={palette.query}
+            scope={palette.scope}
             results={palette.results}
             commands={paletteCommands}
             activeTheme={activeTheme}
             folders={palette.folders}
             tags={palette.tags}
+            notes={palette.notes}
+            currentNoteId={note.id}
+            canOpenAsSticky={normalizedLayoutMode === "tabs"}
             formatShortcut={(commandId) => formatKeyboardShortcutLabel(getEnabledShortcut(commandId))}
             onQueryChange={palette.setQuery}
-            onChoose={(result) => void palette.chooseResult(result)}
+            onScopeChange={palette.setScope}
+            onChoose={(result, { sticky = false } = {}) => {
+              if (sticky) {
+                palette.closePalette();
+                void openSessionAsSticky(result.note);
+                return;
+              }
+              void palette.chooseResult(result);
+            }}
             onRunCommand={(command) => {
               palette.closePalette();
               command.run();
@@ -3504,12 +3529,13 @@ function StickyEditor({
           />
         )}
       </Presence>
-      <Presence when={isOrganizeNotesOpen}>
-        {() => (
+      <Presence when={organizeNotes}>
+        {(organizeRequest) => (
           <OrganizeNotesDialog
             notes={notes}
             trashedNotes={trashedNotes}
             folders={folders}
+            initialFolderId={organizeRequest.folderId}
             modelName={aiStatus.model?.model ?? ""}
             onOpenSettings={canOpenPreferences
               ? () => {

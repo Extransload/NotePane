@@ -4,6 +4,7 @@ import {
   FolderPlus,
   FolderInput,
   Layers,
+  Lock,
   RotateCcw,
   Settings2,
   Sparkles,
@@ -22,6 +23,9 @@ import {
 import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
+import {
+  formatTokens,
+} from "../model/ai.js";
 import {
   useOrganizeNotes,
 } from "../hooks/useOrganizeNotes.js";
@@ -116,9 +120,11 @@ function FooterButton({ primary = false, Icon, children, ...props }) {
   );
 }
 
-export function OrganizeNotesDialog({ notes, trashedNotes, folders, modelName, onOpenSettings, onClose }) {
+// `initialFolderId`: opened from a folder's menu, it starts on that folder's notes.
+export function OrganizeNotesDialog({ notes, trashedNotes, folders, initialFolderId = null, modelName, onOpenSettings, onClose }) {
   const { rootProps } = usePresenceContext();
-  const organize = useOrganizeNotes({ notes, trashedNotes, folders });
+  const organize = useOrganizeNotes({ notes, trashedNotes, folders, initialFolderId });
+  const tokens = formatTokens(organize.usage);
   const { phase, input, suggestions, checked, merged } = organize;
   const working = phase === "reading" || phase === "merging" || phase === "applying";
   const seconds = useElapsedSeconds(phase === "reading" || phase === "merging");
@@ -159,16 +165,42 @@ export function OrganizeNotesDialog({ notes, trashedNotes, folders, modelName, o
         <div className="export-dialog-body organize-body">
           {phase === "intro" && (
             <>
+              <label className="organize-field">
+                <span>Notes</span>
+                <select
+                  className="organize-scope"
+                  value={organize.folderId ?? ""}
+                  onChange={(event) => organize.setFolderId(event.target.value || null)}
+                >
+                  <option value="">All notes and Trash</option>
+                  {folders.map((folder) => <option key={folder.id} value={folder.id}>{`Folder: ${folder.name}`}</option>)}
+                </select>
+              </label>
+              <label className="organize-field">
+                <span>Ask for something <em>(optional)</em></span>
+                <textarea
+                  className="organize-request"
+                  rows={2}
+                  placeholder="Combine these meeting notes into one, oldest first"
+                  value={organize.request}
+                  onChange={(event) => organize.setRequest(event.target.value)}
+                />
+              </label>
               <div className="organize-stats" aria-label="Your notes">
                 <span><b>{input.noteCount}</b> notes</span>
-                <span><b>{input.trashCount}</b> in Trash</span>
-                <span><b>{folders.length}</b> {folders.length === 1 ? "folder" : "folders"}</span>
+                {!organize.folderId && <span><b>{input.trashCount}</b> in Trash</span>}
+                {!organize.folderId && <span><b>{folders.length}</b> {folders.length === 1 ? "folder" : "folders"}</span>}
               </div>
               <ul className="organize-facts">
                 <li>
                   {`The title, folder, tags, last edit and first ${280} characters of each note go to your model (about ${input.text.length.toLocaleString("en-US")} characters).`}
                 </li>
                 <li>Notes it wants to combine are then sent in full.</li>
+                <li>
+                  {organize.hidden
+                    ? `Passwords, keys and ID or card numbers are held back and stay on this computer: ${organize.hidden} found so far.`
+                    : "Passwords, keys and ID or card numbers are held back and stay on this computer."}
+                </li>
                 <li>Nothing changes until you apply. Undo puts it all back. Nothing is deleted for good.</li>
               </ul>
             </>
@@ -233,6 +265,17 @@ export function OrganizeNotesDialog({ notes, trashedNotes, folders, modelName, o
           )}
           {phase === "error" && (
             <div className="organize-error" role="alert">{organize.error?.message || "The AI could not answer."}</div>
+          )}
+          {phase !== "intro" && !working && organize.hidden && (
+            <div className="organize-hidden" role="note">
+              <Lock size={13} aria-hidden="true" />
+              {`Not sent to the model: ${organize.hidden}. They stay on this computer.`}
+            </div>
+          )}
+          {phase !== "intro" && !working && (tokens || phase === "review") && (
+            <div className="organize-tokens" title="Tokens sent to and received from the model, for every request">
+              {tokens || "Tokens not reported"}
+            </div>
           )}
         </div>
 

@@ -27,9 +27,11 @@ import {
   accountLine,
   connectionName,
   describeWindow,
+  formatTokens,
   isConnectionReady,
   modelLabel,
   pickerGroups,
+  tokenMonths,
 } from "../model/ai.js";
 import {
   DropdownMenuOption,
@@ -407,13 +409,42 @@ function UsageRows({ ai }) {
   );
 }
 
+// The tokens AI requests from this computer took, by month and model, as providers reported them.
+function TokenRows({ status }) {
+  const months = tokenMonths(status.tokens);
+  if (months.length === 0) {
+    return null;
+  }
+  const plural = (count) => `${count.toLocaleString("en-US")} ${count === 1 ? "request" : "requests"}`;
+  return (
+    <SettingsGroup label="Tokens used" note="Counted on this computer from what each provider reports. Your provider's own page is the bill.">
+      {months.map((entry) => (
+        <div key={entry.month} className="settings-row ai-tokens-row" data-setting-id={`ai-tokens-${entry.month}`}>
+          <div className="settings-row-text">
+            <div className="settings-row-title">
+              <span>{entry.label}</span>
+            </div>
+            {entry.rows.map((row) => (
+              <div key={`${row.provider}/${row.model}`} className="settings-row-description ai-tokens-model">
+                <span>{`${row.model} · ${connectionName(status, row.provider)}`}</span>
+                <span>{`${formatTokens(row)} · ${plural(row.requests)}`}</span>
+              </div>
+            ))}
+          </div>
+          <div className="settings-row-control ai-tokens-total">{formatTokens(entry.total)}</div>
+        </div>
+      ))}
+    </SettingsGroup>
+  );
+}
+
 // Where AI shows up once it is on (docs/ai.md, "Commands"), with the user's own shortcut.
 function HowToUse({ shortcut }) {
   const ways = [
     {
       id: "shortcut",
       title: "Ask AI in a note",
-      description: "Opens the AI box at the cursor: summarize, polish, continue writing or pull out to-dos.",
+      description: "Opens the AI box at the cursor: type what you want done, or pick summarize, polish, continue writing or pull out to-dos.",
       key: formatKeyboardShortcutLabel(shortcut),
     },
     {
@@ -431,7 +462,7 @@ function HowToUse({ shortcut }) {
     {
       id: "organize",
       title: "Organize notes",
-      description: "Folders, tags, notes to combine and Trash moves for all your notes: last in the AI box, or AI: Organize notes in the command palette.",
+      description: "Folders, tags, notes to combine and Trash moves, for all your notes or one folder (right-click it), with a request of your own if you like. Last in the AI box, or AI: Organize notes in the command palette.",
       key: null,
     },
   ];
@@ -483,6 +514,7 @@ export function AiPreferencesPage({ shortcut = "" }) {
       </SettingsGroup>
       <HowToUse shortcut={shortcut} />
       <UsageRows ai={ai} />
+      <TokenRows status={status} />
       {status.families.map((family) => {
         const connections = status.connections.filter((connection) => connection.family === family.id);
         return (

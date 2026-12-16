@@ -215,3 +215,33 @@ test("retry waits read as whole seconds", () => {
   assert.equal(secondsOf("1m"), 60);
   assert.equal(secondsOf("soon"), null);
 });
+
+test("each wire's token counts come out once, after the text, with Anthropic's cached input counted", async () => {
+  const usageOf = (events) => events.filter((event) => event.type === "usage");
+  const chat = recordingFetch(() => streamed([
+    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n",
+    "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":8}}\n\ndata: [DONE]\n\n",
+  ]));
+  const chatEvents = await collect(streamAnswer({ call: callFor({ provider: "ollama", model: "llama3" }), system: "s", user: "u", fetch: chat.fetch }));
+  assert.deepEqual(chat.calls[0].body.stream_options, { include_usage: true });
+  assert.deepEqual(chatEvents.slice(-2), [{ type: "usage", inputTokens: 120, outputTokens: 8 }, { type: "done" }]);
+
+  const anthropic = recordingFetch(() => streamed([
+    "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":1000,\"output_tokens\":1}}}\n\n",
+    "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+    "data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":57}}\n\n",
+  ]));
+  const anthropicEvents = await collect(streamAnswer({ call: callFor({ provider: "anthropic", model: "claude-sonnet-5", key: "k" }), system: "s", user: "u", fetch: anthropic.fetch }));
+  assert.deepEqual(usageOf(anthropicEvents), [{ type: "usage", inputTokens: 1040, outputTokens: 57 }]);
+
+  const plan = recordingFetch(() => streamed([
+    "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Done\"}\n\n",
+    "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":900,\"output_tokens\":33}}}\n\n",
+  ]));
+  const call = callFor({ provider: "chatgpt", model: "gpt-5.6", chatgpt: { accessToken: "t", apiBase: "https://api.example/v1" } });
+  assert.deepEqual(usageOf(await collect(streamAnswer({ call, system: "s", user: "u", fetch: plan.fetch }))), [{ type: "usage", inputTokens: 900, outputTokens: 33 }]);
+
+  // A server that reports nothing gives no count rather than zeros.
+  const silent = recordingFetch(() => streamed(["data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n"]));
+  assert.deepEqual(usageOf(await collect(streamAnswer({ call: callFor({ provider: "lmstudio", model: "q" }), system: "s", user: "u", fetch: silent.fetch }))), []);
+});

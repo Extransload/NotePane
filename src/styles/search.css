@@ -118,6 +118,38 @@ html[data-palette-position="center"] .search-palette-backdrop {
   font: 500 var(--palette-text-size)/1.35 var(--notepane-ui-font);
 }
 
+/* The scopes over the query (Tern's): Tab, or the side arrows while nothing is typed, move between
+   them. They are not Tab stops themselves; the query field keeps the focus. */
+.search-palette-scopes {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 8px 10px 0;
+}
+
+.search-palette-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sticky-panel-muted);
+  font: 600 calc(var(--palette-text-size) - 1px)/1 var(--notepane-ui-font);
+  cursor: pointer;
+}
+
+.search-palette-scope:hover {
+  color: var(--sticky-panel-text);
+}
+
+.search-palette-scope[aria-selected="true"] {
+  background: color-mix(in srgb, var(--sticky-text-color) 9%, transparent);
+  color: var(--sticky-panel-text);
+}
+
 .search-palette-input {
   flex: 0 0 auto;
   height: calc(var(--palette-text-size) * 3.4);
@@ -247,6 +279,58 @@ html[data-palette-position="center"] .search-palette-backdrop {
 .search-command-shortcut {
   color: var(--sticky-panel-muted);
   font: 500 calc(var(--palette-text-size) - 2px)/1 var(--notepane-ui-font);
+}
+
+/* A command's group beside it in a typed search, a folder's or tag's note count. */
+.search-command-group {
+  color: var(--sticky-panel-muted);
+  font-size: calc(var(--palette-text-size) - 2px);
+  white-space: nowrap;
+}
+
+.search-command:has(.search-command-group):has(.search-command-shortcut) {
+  grid-template-columns: 13px minmax(0, 1fr) auto auto;
+}
+
+/* A group's name over its first row. */
+.search-palette-group {
+  padding: 0.8em 0.77em 0.3em;
+  color: var(--sticky-panel-muted);
+  font-size: calc(var(--palette-text-size) - 2px);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.search-palette-group:first-child {
+  padding-top: 0.3em;
+}
+
+/* What the keys do, for the row in hand. */
+.search-palette-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 8px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 36%, transparent);
+  color: var(--sticky-panel-muted);
+  font-size: calc(var(--palette-text-size) - 2px);
+}
+
+.search-palette-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.search-palette-hint kbd {
+  min-width: 16px;
+  padding: 1px 4px;
+  border: 1px solid var(--sticky-border-color);
+  border-radius: 4px;
+  background: var(--sticky-control-bg);
+  font: 600 calc(var(--palette-text-size) - 3px)/1.3 var(--notepane-ui-font);
+  text-align: center;
 }
 
 .search-result-dot {

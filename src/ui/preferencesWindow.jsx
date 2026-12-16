@@ -116,7 +116,8 @@ export const PREFERENCE_PAGES = PREFERENCE_PAGE_GROUPS.flatMap(({ label, pages }
   pages.map((page) => ({ ...page, group: label })),
 );
 
-const DEFAULT_PREFERENCE_PAGE_ID = "theme";
+// Settings opens on the first page in the sidebar unless a caller asks for a particular one.
+const DEFAULT_PREFERENCE_PAGE_ID = PREFERENCE_PAGES[0].id;
 
 // Pages that were merged into others keep opening where their settings went: About became
 // General, Fonts joined Editor, Background (and Surfaces before it) became Window, and Tabs
@@ -277,6 +278,84 @@ const SEARCH_HIT_ROW_SELECTOR = [
   ".settings-group",
 ].join(", ");
 
+// Rows the keyboard ring steps through: every page's setting rows, Keyboard's shortcut rows too.
+const KEY_ROW_SELECTOR = ".settings-row, .preference-setting-row, .shortcut-row";
+const TABBABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "[tabindex]",
+  "[contenteditable='true']",
+].join(", ");
+// Text-like inputs keep every key; buttons, checkboxes and the like do not.
+const NON_TEXT_INPUT_TYPES = new Set(["button", "checkbox", "color", "file", "image", "radio", "reset", "submit"]);
+
+// A control that uses arrows, letters, Space or Return itself: the keyboard model leaves its keys
+// alone. Radios step their own group and ranges their own value with arrows.
+function isKeyOwningControl(target) {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (target.closest("[contenteditable='true'], textarea, select, [role='radio'], [role='slider']")) {
+    return true;
+  }
+  return target instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(target.type);
+}
+
+function isVisible(element) {
+  return element.getClientRects().length > 0;
+}
+
+function getKeyRows(container) {
+  return container ? [...container.querySelectorAll(KEY_ROW_SELECTOR)].filter(isVisible) : [];
+}
+
+function getTabStops(container) {
+  return [...container.querySelectorAll(TABBABLE_SELECTOR)].filter(
+    (element) => element.tabIndex >= 0 && !element.closest("[inert]") && isVisible(element),
+  );
+}
+
+// Return or Space on a ringed row works its main control: a switch flips, a choice steps to the
+// next option, a menu opens, a field takes focus and a lone button is pressed.
+function activateKeyRow(row) {
+  const control = row.querySelector(":scope > .settings-row-control") ?? row;
+  const switchButton = control.querySelector("[role='switch']:not([disabled])");
+  if (switchButton) {
+    switchButton.click();
+    return;
+  }
+  const radios = [...control.querySelectorAll("[role='radio']:not([disabled])")];
+  if (radios.length > 0) {
+    const checkedIndex = radios.findIndex((radio) => radio.getAttribute("aria-checked") === "true");
+    radios[(checkedIndex + 1) % radios.length].click();
+    return;
+  }
+  const field = control.querySelector("select:not([disabled]), textarea:not([disabled]), input:not([disabled])");
+  const popupButton = control.querySelector("[aria-haspopup]:not([disabled]), [aria-expanded]:not([disabled])");
+  if (popupButton) {
+    popupButton.click();
+    return;
+  }
+  if (field) {
+    field.focus();
+    if (field instanceof HTMLSelectElement) {
+      field.showPicker?.();
+    }
+    return;
+  }
+  const buttons = [...control.querySelectorAll("button:not([disabled])")].filter(
+    (button) => !button.classList.contains("settings-row-reset") && isVisible(button),
+  );
+  if (buttons.length === 1) {
+    buttons[0].click();
+    return;
+  }
+  buttons[0]?.focus();
+}
+
 function findSettingElement(container, entry) {
   const element =
     container.querySelector(`[data-setting-id="${entry.id}"]`) ??
@@ -323,6 +402,9 @@ export function PreferencesWindow({
   const [isPeeking, setIsPeeking] = useState(false);
   const searchInputRef = useRef(null);
   const pageBodyRef = useRef(null);
+  const windowRef = useRef(null);
+  // The row the keyboard ring is on, marked with data-key-focused; null after pointer use.
+  const keyRowRef = useRef(null);
   // The row search last highlighted and the timer that clears it; kept outside the effect that
   // sets it, which re-runs as soon as it consumes the pending entry.
   const searchHighlightRef = useRef(null);
@@ -415,10 +497,20 @@ export function PreferencesWindow({
   const searchResults = useMemo(() => searchSettings(searchQuery), [searchQuery]);
   const activeResult = searchResults[Math.min(activeResultIndex, searchResults.length - 1)];
 
+  const setKeyRow = useCallback((row) => {
+    keyRowRef.current?.removeAttribute("data-key-focused");
+    keyRowRef.current = row;
+    if (row) {
+      row.setAttribute("data-key-focused", "");
+      row.scrollIntoView({ block: "nearest" });
+    }
+  }, []);
+
   const openPage = useCallback((pageId) => {
+    setKeyRow(null);
     setSearchQuery("");
     setActivePage(pageId);
-  }, []);
+  }, [setKeyRow]);
 
   const openSearchResult = useCallback((entry) => {
     if (!entry) {
@@ -463,19 +555,46 @@ export function PreferencesWindow({
   }, [clearSearchHighlight, isSearching, pendingSearchHit]);
 
   // Window capture runs ahead of the app's own Escape and Find handlers on document
-  // (src/main.jsx, src/hooks/useKeyboardCommands.js), so these two keys stay with Settings: Escape
-  // in a filled search field clears it rather than closing the window, and Command-F searches
-  // settings rather than the note behind.
+  // (src/main.jsx, src/hooks/useKeyboardCommands.js), so Settings keeps the keyboard while open,
+  // as Tern's Settings does: Up and Down move a ring across the page's rows, Left and Right change
+  // page, Return or Space works the ringed row, typing searches, Tab stays in the window and
+  // Escape steps back (a field to its row, then a filled search, then the window, which the app's
+  // Escape handler closes). Command-F searches settings rather than the note behind. Keys inside
+  // fields, shortcut recorders, open menus and confirmations stay with them.
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.isComposing || isShortcutRecorderTarget(event.target)) {
+      const sheet = windowRef.current;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !sheet ||
+        isShortcutRecorderTarget(event.target) ||
+        document.querySelector(
+          ".trash-confirm-backdrop:not([data-state='closing']), .notepane-dropdown-menu:not([data-state='closing']), [role='menu']",
+        )
+      ) {
         return;
       }
       const searchInput = searchInputRef.current;
+      const target = event.target instanceof Element ? event.target : null;
+      const isInSheet = Boolean(target && sheet.contains(target));
+      // Focus left in the note behind does not count: the window is modal.
+      const isInField = isInSheet && isKeyOwningControl(target);
+      const hasModifier = event.altKey || event.ctrlKey || event.metaKey;
+      const claim = () => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+
       if (event.key === "Escape") {
-        if (searchInput && event.target === searchInput && searchInput.value !== "") {
-          event.preventDefault();
-          event.stopPropagation();
+        if (isInSheet && target !== searchInput && target.closest(KEY_ROW_SELECTOR)) {
+          claim();
+          setKeyRow(target.closest(KEY_ROW_SELECTOR));
+          sheet.focus();
+          return;
+        }
+        if (searchInput && searchInput.value !== "") {
+          claim();
           setSearchQuery("");
         }
         return;
@@ -484,20 +603,89 @@ export function PreferencesWindow({
         hasPlatformModifier(event) &&
         !event.altKey &&
         !event.shiftKey &&
-        event.key.toLowerCase() === "f" &&
-        !document.querySelector(".trash-confirm-backdrop:not([data-state='closing'])")
+        event.key.toLowerCase() === "f"
       ) {
-        event.preventDefault();
-        event.stopPropagation();
+        claim();
         searchInput?.focus();
         searchInput?.select();
+        return;
+      }
+      if (event.key === "Tab" && !hasModifier) {
+        const stops = getTabStops(sheet);
+        if (stops.length === 0) {
+          return;
+        }
+        const index = isInSheet ? stops.indexOf(document.activeElement) : -1;
+        const nextIndex = index < 0
+          ? (event.shiftKey ? stops.length - 1 : 0)
+          : (index + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
+        claim();
+        stops[nextIndex].focus();
+        return;
+      }
+      if (hasModifier || isInField) {
+        return;
+      }
+      const tab = target?.closest(".preferences-nav [role='tab']");
+      const pageIndex = PREFERENCE_PAGES.findIndex((page) => page.id === activePage);
+      const stepPage = (offset) => {
+        const nextPage = PREFERENCE_PAGES[(pageIndex + offset + PREFERENCE_PAGES.length) % PREFERENCE_PAGES.length];
+        openPage(nextPage.id);
+        if (tab) {
+          document.getElementById(`preferences-tab-${nextPage.id}`)?.focus();
+        }
+      };
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        claim();
+        stepPage(event.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        claim();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        if (tab) {
+          stepPage(step);
+          return;
+        }
+        const rows = getKeyRows(pageBodyRef.current);
+        if (rows.length === 0) {
+          return;
+        }
+        const index = rows.indexOf(keyRowRef.current);
+        const nextIndex = index < 0
+          ? (step > 0 ? 0 : rows.length - 1)
+          : Math.min(rows.length - 1, Math.max(0, index + step));
+        setKeyRow(rows[nextIndex]);
+        // A control the ring left keeps no focus of its own, so the next key comes back here.
+        if (isInSheet && target.closest(KEY_ROW_SELECTOR)) {
+          sheet.focus();
+        }
+        return;
+      }
+      if (event.key === "Enter" || event.key === " ") {
+        // A focused button presses itself; the ring works its row otherwise.
+        const row = keyRowRef.current;
+        if ((isInSheet && target.closest("button, a[href]")) || !row?.isConnected) {
+          return;
+        }
+        claim();
+        activateKeyRow(row);
+        return;
+      }
+      // Typing anywhere but a field searches: the search field takes focus before the key lands,
+      // so the character types itself there.
+      if (event.key.length === 1 && searchInput) {
+        setKeyRow(null);
+        searchInput.focus();
+        const end = searchInput.value.length;
+        searchInput.setSelectionRange(end, end);
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, []);
+  }, [activePage, openPage, setKeyRow]);
 
   const handleSearchKeyDown = (event) => {
     if (!isSearching || searchResults.length === 0) {
@@ -725,11 +913,14 @@ export function PreferencesWindow({
       }}
     >
       <div
+        ref={windowRef}
         className="preferences-window is-two-pane"
         role="dialog"
         aria-modal="true"
         aria-label="Preferences window"
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
+        onPointerDown={() => setKeyRow(null)}
       >
         <aside className="preferences-window-sidebar">
           <div className="preferences-brand">
@@ -776,6 +967,7 @@ export function PreferencesWindow({
                     role="tab"
                     aria-selected={activePage === id}
                     aria-controls={`preferences-${id}`}
+                    tabIndex={activePage === id ? 0 : -1}
                     onMouseDown={preventFocusLoss}
                     onClick={() => openPage(id)}
                   >

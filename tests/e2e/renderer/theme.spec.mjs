@@ -20,6 +20,7 @@ async function openPreferences(page) {
   await page.getByTestId("session-sidebar-footer").getByRole("button", { name: "Preferences" }).click();
   const preferences = page.getByRole("dialog", { name: "Preferences window" });
   await expect(preferences).toBeVisible();
+  await preferences.getByRole("tab", { name: "Appearance" }).click();
   return preferences;
 }
 

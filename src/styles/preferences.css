@@ -1360,6 +1360,17 @@ html[data-backdrop] .is-two-pane .preferences-window-sidebar {
   color: var(--notepane-control-accent);
 }
 
+/* The keyboard ring on a setting row; pointer use clears it. */
+.preferences-window [data-key-focused] {
+  outline: 2px solid var(--notepane-focus-outline);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.preferences-window:focus {
+  outline: none;
+}
+
 .preferences-nav button:focus-visible {
   outline: 2px solid var(--notepane-focus-outline);
   outline-offset: -2px;

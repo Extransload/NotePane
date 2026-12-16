@@ -38,8 +38,10 @@
 - No light/dark toggle and no light/dark shortcut; `Command/Ctrl + Shift + L` is unbound
 - Settings window via sidebar footer button, native app menu, or `Command/Ctrl + ,`: a floating window like Tern's,
   with a search field and a page for each part of the app a setting changes, grouped under App (General, Appearance,
-  Window, Sidebar, Editor, Search, Keyboard) and Data (Trash, Backup); it opens on Appearance, and the version sits
-  at the foot of the sidebar. Search (`Command/Ctrl + F` while open) finds any setting, by its old name too, and
+  Window, Sidebar, Editor, Search, Keyboard) and Data (Trash, Backup); it opens on its first page (General), and the
+  version sits at the foot of the sidebar. The keyboard works it as Tern's does: up and down move a ring from setting
+  to setting, left and right change page, Return or Space flips, steps or opens the ringed setting, typing searches,
+  Escape steps back (out of a field, clears the search, then closes), and Tab stays inside the window. Search (`Command/Ctrl + F` while open) finds any setting, by its old name too, and
   opens its page with the row highlighted; holding the eye button hides the window to show the app behind it. Old
   page ids open where their settings went (About → General, Fonts → Editor, Background → Window, Tabs → Sidebar)
 - Settings › General: Updates (the running version, with the Electron and Chromium versions in the desktop app;
@@ -216,13 +218,19 @@ BlockNote handles editor interaction directly.
   The palette is as tall as its results, up to 70% of the window, and scrolls past that with the keyboard selection
   kept in view, its edges fading where more lies beyond (as the tabs sidebar's do); each result shows its match count
   ("7 matches") and when the note was last edited ("5 min. ago"), and a title cut short shows in full in a tooltip.
-  Tab moves between the query and the filter chips without leaving the palette, and Escape closes it from either
+  Like Tern's palette it has scopes, Notes, Commands, Folders and Tags: Tab and Shift+Tab move between them, and so
+  do the side arrows while nothing is typed; `>` goes to Commands and Backspace on an empty query back to Notes. With
+  nothing typed, Notes lists the open note, then the rest by last edit, and Commands lists recent commands, then all
+  of them by group. Enter opens, runs, or lists a folder's or tag's notes; `Command/Ctrl + Enter` opens a note in a
+  sticky window; Escape clears the query, then closes. A footer says what the keys do for the row in hand
 - Settings › Search › Search palette: Width (520–1040px, 720 by default), Height (40–90% of the window, 72),
   Text size (12–18px, 14; the query is 2px larger and rows grow with it) and Position (Top or Center), each with
   its reset
-- Commands in the same palette: typed words list the matching commands above the notes, and `>` lists only commands:
-  new note and folder, rename, duplicate, move to a folder or out of it, open as sticky, Trash, find, version history,
-  export, sidebar, layout, table of contents, text width, zoom, each Settings page and each theme, with their keys
+- Commands in the same palette, by group, with their keys: Note (new, rename, duplicate, colour, find, version
+  history, import Markdown, open as sticky or pin, Trash), Go to (next and previous note, move the note up or down,
+  focus the note), Folders (new, move the note in or out, collapse or expand each), AI, Export, View (sidebar,
+  layout, table of contents, text width, zoom), Settings (each page) and Theme. Typed words in Notes also list up to
+  four matching commands under the notes
 - The shortcut that opens the search palette, Settings, the find bar or the export menu closes it again
 - Find in note: `Command/Ctrl + F` highlights matches, steps with `Enter` / `Shift + Enter`, and expands collapsed toggles that hold the current match
 - Lists typed as text continue on `Enter`: a line starting "a) ", "b. ", "(c) ", "2) ", "(3) ", "iv) " or "(IX) "

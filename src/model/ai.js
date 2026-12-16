@@ -1,6 +1,39 @@
 // Settings › AI's words and lists (docs/ai.md), apart from React so they can be tested: what a
 // connection is called, the model picker's groups, and a plan's usage in a line.
 
+// "1,204 in · 312 out tokens" for { inputTokens, outputTokens } (either may be null), or ""
+// when the provider reported neither.
+export function formatTokens(usage) {
+  if (!usage || (usage.inputTokens == null && usage.outputTokens == null)) {
+    return "";
+  }
+  const count = (value) => (value == null ? "?" : value.toLocaleString("en-US"));
+  return `${count(usage.inputTokens)} in · ${count(usage.outputTokens)} out tokens`;
+}
+
+// Settings › AI's token totals: the months ai.json keeps, newest first, each with its models by
+// tokens used: [{ month: "2026-12", label: "December 2026", rows: [{ provider, model,
+// inputTokens, outputTokens, requests }], total: { inputTokens, outputTokens, requests } }].
+export function tokenMonths(tokens) {
+  return Object.entries(tokens ?? {})
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([month, models]) => {
+      const rows = Object.entries(models).map(([name, totals]) => {
+        const slash = name.indexOf("/");
+        return { provider: name.slice(0, slash), model: name.slice(slash + 1), ...totals };
+      }).sort((a, b) => (b.inputTokens + b.outputTokens) - (a.inputTokens + a.outputTokens));
+      const total = rows.reduce((sum, row) => ({
+        inputTokens: sum.inputTokens + row.inputTokens,
+        outputTokens: sum.outputTokens + row.outputTokens,
+        requests: sum.requests + row.requests,
+      }), { inputTokens: 0, outputTokens: 0, requests: 0 });
+      const [year, number] = month.split("-").map(Number);
+      const label = new Date(year, number - 1, 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+      return { month, label, rows, total };
+    })
+    .filter((entry) => entry.rows.length > 0);
+}
+
 // "GPT · ChatGPT", "Claude · API key", "Local · Ollama".
 export function connectionName(status, providerId) {
   const connection = status?.connections?.find((entry) => entry.id === providerId);

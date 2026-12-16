@@ -992,7 +992,8 @@ export function modifierOptionShortcut(key) {
 }
 
 // Selects a theme as a user does: Preferences from the sidebar footer (or its shortcut when the
-// sidebar is hidden), the theme's card, then Close. Does nothing when the theme is applied. None
+// sidebar is hidden), the Appearance page, the theme's card, then Close. Does nothing when the
+// theme is applied. None
 // of these clicks takes focus, so the editor keeps its focus and selection. The sticky layout does
 // not open Preferences, so a caller selects the theme before switching to it.
 // Side effects a caller may need to undo:
@@ -1016,6 +1017,7 @@ export async function selectAppTheme(page, themeId) {
   }
   const preferences = page.getByRole("dialog", { name: "Preferences window" });
   await expect(preferences).toBeVisible();
+  await preferences.getByRole("tab", { name: "Appearance" }).click();
   const card = preferences.getByTestId(`theme-card-${themeId}`);
   await card.click();
   await expect(card).toHaveAttribute("aria-checked", "true");

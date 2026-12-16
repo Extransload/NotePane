@@ -14,7 +14,8 @@ const CLOSED_OVERLAYS = {
   markdownImport: false,
   mediaMenu: null,
   mediaPreview: null,
-  organizeNotes: false,
+  // { folderId }: the folder it starts on, or null for every note.
+  organizeNotes: null,
   preferencesWindow: false,
   sessionCloseConfirm: null,
   sessionColorPanel: null,
@@ -122,7 +123,7 @@ export function useOverlayState() {
     isColorPanelOpen: overlays.colorPanel,
     isExportDialogOpen: overlays.exportDialog,
     isMarkdownImportOpen: overlays.markdownImport,
-    isOrganizeNotesOpen: overlays.organizeNotes,
+    organizeNotes: overlays.organizeNotes,
     mediaMenu: overlays.mediaMenu,
     mediaPreviewBlockId: overlays.mediaPreview,
     isPreferencesWindowOpen: overlays.preferencesWindow,

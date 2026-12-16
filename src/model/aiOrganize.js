@@ -8,6 +8,7 @@
 // ones) to gather notes in, tags, merging notes that repeat each other, moving notes to Trash,
 // and taking notes out of Trash. It never deletes for good and never rewrites a note in place.
 
+import { HIDDEN_RULE } from "./aiRedact.js";
 import { normalizeTags } from "./tags.js";
 
 export const ORGANIZE_SNIPPET_LENGTH = 280;
@@ -44,7 +45,9 @@ export function buildOrganizeInput({ notes, trash, folders, titleOf, textOf }) {
   return { text, ids, noteCount: notes.length, trashCount: trash.length };
 }
 
-export function buildOrganizePrompt(inputText) {
+// `request`: what the user asked for, if anything; it comes before the limits below.
+// `folderName`: the notes are only those of this folder.
+export function buildOrganizePrompt(inputText, { request = "", folderName = null } = {}) {
   const system = [
     "You help organize a person's notes in NotePane, a note-taking app.",
     "You get every note's title, folder, tags, last edit date, whether it is in Trash, its length in characters and its first characters.",
@@ -58,18 +61,30 @@ export function buildOrganizePrompt(inputText) {
     "restore: notes in Trash that still look useful.",
     "Write every name and every why in the language most of the notes are written in. A why is one short sentence.",
     "Use empty lists for kinds with nothing to propose.",
+    HIDDEN_RULE,
+    ...(folderName ? [`These are only the notes in the folder "${folderName}".`] : []),
+    ...(request.trim()
+      ? [
+          `The person asks: "${request.trim()}"`,
+          "Do what they ask with these kinds of changes. Their request comes first and may go past the limits above: for example, combine notes they ask to combine even when each is a separate dated entry. Leave out what these changes cannot do.",
+        ]
+      : []),
   ].join("\n");
   return { system, user: `My notes:\n${inputText}` };
 }
 
-export function buildMergePrompt(notes) {
+// `notes`: [{ title, edited (YYYY-MM-DD), markdown }]. `request`: what the user asked for.
+export function buildMergePrompt(notes, { request = "" } = {}) {
   const system = [
-    "You combine notes that cover the same thing into one note in NotePane.",
+    "You combine notes into one note in NotePane.",
     "Keep every fact, task, link and number from all of them; remove only what repeats. Keep checkbox states.",
+    "When the notes are separate entries (meetings, days, versions), keep each as its own section under a heading with its title, oldest first.",
     "Start with a \"# \" title line, then the combined note in Markdown.",
     "Write in the language of the notes. Answer with the note only, no preface and no code fence.",
+    HIDDEN_RULE,
+    ...(request.trim() ? [`The person asked for this: "${request.trim()}". Follow it for what goes in, the order and the form.`] : []),
   ].join("\n");
-  const user = notes.map((note, index) => `--- Note ${index + 1}: ${note.title}\n${note.markdown}`).join("\n\n");
+  const user = notes.map((note, index) => `--- Note ${index + 1}: ${note.title}${note.edited ? ` (edited ${note.edited})` : ""}\n${note.markdown}`).join("\n\n");
   return { system, user };
 }
 

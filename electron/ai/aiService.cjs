@@ -60,7 +60,32 @@ function normalizeConfig(value) {
   const chatgptUsage = source.chatgptUsage && Array.isArray(source.chatgptUsage.windows)
     ? { windows: source.chatgptUsage.windows, asOf: Number(source.chatgptUsage.asOf) || null }
     : null;
-  return { enabled: source.enabled === true, model, urls, chatgptUsage };
+  return { enabled: source.enabled === true, model, urls, chatgptUsage, tokens: normalizeTokens(source.tokens) };
+}
+
+// How many months of token totals ai.json keeps: this one and the one before.
+const TOKEN_MONTHS = 2;
+
+// { "2026-12": { "chatgpt/gpt-6.2": { inputTokens, outputTokens, requests } } }, the latest months.
+function normalizeTokens(value) {
+  const count = (number) => (Number.isInteger(number) && number >= 0 ? number : 0);
+  const months = Object.entries(value && typeof value === "object" ? value : {})
+    .filter(([month, models]) => /^\d{4}-\d{2}$/.test(month) && models && typeof models === "object")
+    .sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, TOKEN_MONTHS);
+  return Object.fromEntries(months.map(([month, models]) => [month, Object.fromEntries(
+    Object.entries(models).map(([name, totals]) => [name, {
+      inputTokens: count(totals?.inputTokens),
+      outputTokens: count(totals?.outputTokens),
+      requests: count(totals?.requests),
+    }]),
+  )]));
+}
+
+// "2026-12", in local time.
+function monthOf(time) {
+  const date = new Date(time);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function createAiService({
@@ -110,6 +135,7 @@ function createAiService({
       families: AI_FAMILIES,
       connections: AI_PROVIDERS,
       providers,
+      tokens: config.tokens,
     };
   }
 
@@ -204,7 +230,24 @@ function createAiService({
     persist();
   }
 
-  // One answer from the picked model, as events: { type: "text", text } pieces to append, then
+  // Adds one answer's tokens to this month's total for its model, kept on this device only.
+  function recordTokens(provider, model, { inputTokens, outputTokens }) {
+    const month = monthOf(now());
+    const name = `${provider}/${model}`;
+    const models = { ...config.tokens[month] };
+    const before = models[name] ?? { inputTokens: 0, outputTokens: 0, requests: 0 };
+    models[name] = {
+      inputTokens: before.inputTokens + (inputTokens ?? 0),
+      outputTokens: before.outputTokens + (outputTokens ?? 0),
+      requests: before.requests + 1,
+    };
+    config = { ...config, tokens: normalizeTokens({ ...config.tokens, [month]: models }) };
+    persist();
+    notify().catch((error) => console.error("[NotePane] AI status:", error));
+  }
+
+  // One answer from the picked model, as events: { type: "text", text } pieces to append, the
+  // tokens it took ({ type: "usage", inputTokens, outputTokens }, when the provider says), then
   // { type: "done" }. Failures are thrown as AiError.
   async function* ask({ system, user, signal }) {
     if (!config.enabled) {
@@ -235,6 +278,9 @@ function createAiService({
       if (event.type === "limits") {
         recordChatgptWindows(event.windows);
         continue;
+      }
+      if (event.type === "usage") {
+        recordTokens(provider, model, event);
       }
       yield event;
     }

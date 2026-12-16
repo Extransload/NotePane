@@ -45,3 +45,12 @@ test("to-do answers become checklist lines, and NONE means none", async () => {
   assert.equal(isEmptyTodoAnswer(" none. "), true);
   assert.equal(isEmptyTodoAnswer("- [ ] None of the above"), false);
 });
+
+test("a typed request goes with the text, may ask for another language, and stays one line inside a line", async () => {
+  const { buildAiPrompt, AI_ASK } = await load();
+  const asked = buildAiPrompt(AI_ASK, "회의록 본문", { request: "  표로 만들어줘 " });
+  assert.equal(asked.user, "Request: 표로 만들어줘\n\nText:\n회의록 본문");
+  assert.match(asked.system, /Unless they ask for another language/);
+  assert.doesNotMatch(asked.system, /single line/);
+  assert.match(buildAiPrompt(AI_ASK, "teh word", { inline: true, request: "fix" }).system, /single line/);
+});

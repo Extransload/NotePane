@@ -3,7 +3,8 @@ import { electronApi } from "../constants.js";
 import { applyAiAnswer, isAiTargetIntact, readAiTarget } from "../editor/aiTarget.js";
 import { highlightRemoteBlocks } from "../editor/remoteHighlight.js";
 import { isShortcutRecorderTarget } from "../model/keyboardShortcuts.js";
-import { AI_COMMAND_IDS, buildAiPrompt, cleanAiAnswer } from "../model/aiCommands.js";
+import { AI_ASK, AI_COMMAND_IDS, buildAiPrompt, cleanAiAnswer } from "../model/aiCommands.js";
+import { createRedaction, describeHidden, redactSensitive, restoreHidden } from "../model/aiRedact.js";
 
 /**
  * Whether AI commands are offered, as Settings › AI left it (`window.blocknoteSticky.ai`,
@@ -40,6 +41,7 @@ const NOTHING_TO_READ = {
   polish: "Put the cursor in some text, or select it.",
   continue: "Write a few words first.",
   todos: "This note is empty.",
+  ask: "This note is empty.",
 };
 
 /**
@@ -48,7 +50,11 @@ const NOTHING_TO_READ = {
  * the note, in one undo step, lit for a moment. Esc stops and closes it, leaving the note as it was.
  *
  * `box`: null, or { phase: "menu" | "running" | "done" | "error", commandId, target, answer,
- * error, anchorId, stopped }. The menu holds each command's target as read when it opened
+ * error, anchorId, stopped, usage }. `usage` is { inputTokens, outputTokens } as the provider
+ * reported them, or null. A typed request (`ask`) rides on its target as `target.request`.
+ * `hidden` says what sensitive text was held back from the request ("1 password"), or "": it is
+ * replaced by markers before sending (src/model/aiRedact.js) and put back in the answer here.
+ * The menu holds each command's target as read when it opened
  * (`targets`), so what it says it will read is what a command then reads, whatever happens to
  * the selection while the box has the focus.
  */
@@ -85,7 +91,7 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
       setBox({ phase: "error", anchorId, answer: "", error });
       return;
     }
-    const targets = Object.fromEntries(AI_COMMAND_IDS.map((commandId) => [commandId, readAiTarget(editor, commandId)]));
+    const targets = Object.fromEntries([...AI_COMMAND_IDS, AI_ASK].map((commandId) => [commandId, readAiTarget(editor, commandId)]));
     setBox({ phase: "menu", anchorId, targets });
   }, [aiStatus.enabled, aiStatus.model, editor]);
 
@@ -97,18 +103,29 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     }
     const requestId = `ai-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     requestRef.current = requestId;
-    setBox({ phase: "running", commandId, target, anchorId: target.anchorId, answer: "", error: null, stopped: false });
-    const { system, user } = buildAiPrompt(commandId, target.text, { inline: target.inline });
+    const redaction = createRedaction();
+    const { system, user } = buildAiPrompt(commandId, redactSensitive(target.text, redaction), {
+      inline: target.inline,
+      request: redactSensitive(target.request ?? "", redaction),
+    });
+    const hidden = describeHidden(redaction);
+    setBox({ phase: "running", commandId, target, anchorId: target.anchorId, answer: "", error: null, stopped: false, usage: null, hidden });
+    const readAnswer = (text) => restoreHidden(cleanAiAnswer(text), redaction);
     let raw = "";
     void api.ask({ requestId, system, user }, (event) => {
       if (requestRef.current !== requestId) {
+        return;
+      }
+      if (event.type === "usage") {
+        const usage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
+        setBox((current) => (current ? { ...current, usage } : current));
         return;
       }
       if (event.type !== "text") {
         return;
       }
       raw += event.text;
-      const answer = cleanAiAnswer(raw);
+      const answer = readAnswer(raw);
       setBox((current) => (current?.phase === "running" ? { ...current, answer } : current));
     }).then((result) => {
       if (requestRef.current !== requestId) {
@@ -120,7 +137,7 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
           return current;
         }
         if (result.ok) {
-          return { ...current, phase: "done", answer: cleanAiAnswer(raw) };
+          return { ...current, phase: "done", answer: readAnswer(raw) };
         }
         return { ...current, phase: "error", error: result.error };
       });
@@ -129,6 +146,12 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
 
   const run = useCallback((commandId) => {
     start(commandId, boxRef.current?.targets?.[commandId] ?? readAiTarget(editor, commandId));
+  }, [editor, start]);
+
+  // What the user typed into the box, over the selection, or the whole note.
+  const ask = useCallback((request) => {
+    const target = boxRef.current?.targets?.[AI_ASK] ?? readAiTarget(editor, AI_ASK);
+    start(AI_ASK, { ...target, request: request.trim() });
   }, [editor, start]);
 
   // Asks again with what the command first read, so a retry does not depend on the selection.
@@ -147,7 +170,8 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
       : current));
   }, [cancelRequest]);
 
-  const accept = useCallback(() => {
+  // `replace`: a typed request's answer goes in place of the selection it read, not after it.
+  const accept = useCallback(({ replace = false } = {}) => {
     const current = boxRef.current;
     if (current?.phase !== "done" || !current.answer.trim()) {
       return;
@@ -156,7 +180,10 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
       setBox({ ...current, phase: "error", error: { code: "ai_target_changed", message: "That text changed while the answer was written. Try again." } });
       return;
     }
-    const ids = applyAiAnswer(editor, current.target, current.commandId, current.answer);
+    const target = replace && current.target.scope === "selection"
+      ? { ...current.target, placement: "replace" }
+      : current.target;
+    const ids = applyAiAnswer(editor, target, current.commandId, current.answer);
     setBox(null);
     editor.focus();
     highlightRemoteBlocks(editor, ids, { reveal: true });
@@ -206,6 +233,7 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
     box,
     open,
     run,
+    ask,
     retry,
     stop,
     accept,

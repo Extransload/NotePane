@@ -407,8 +407,7 @@ test("changes editor typography globally from preferences", async ({ page }) => 
   await page.keyboard.press(modifierShortcut(","));
   const preferencesPanel = page.getByRole("dialog", { name: "Preferences window" });
   await expect(preferencesPanel).toBeVisible();
-  await expect(preferencesPanel.getByRole("tab", { name: "Appearance" }))
-    .toHaveAttribute("aria-selected", "true");
+  await preferencesPanel.getByRole("tab", { name: "Appearance" }).click();
   const appThemeLabelGap = await preferencesPanel
     .locator(".settings-row")
     .first()
@@ -543,8 +542,9 @@ test("supports light/dark mode and readable sidebar tab background customization
   await expect(preferencesPanel).toBeVisible();
   await expect(preferencesPanel.getByRole("tablist", { name: "Preferences pages" }))
     .toBeVisible();
-  await expect(preferencesPanel.getByRole("tab", { name: "Appearance" }))
+  await expect(preferencesPanel.getByRole("tab", { name: "General" }))
     .toHaveAttribute("aria-selected", "true");
+  await preferencesPanel.getByRole("tab", { name: "Appearance" }).click();
   await expect(preferencesPanel.getByRole("radiogroup", { name: "App theme" })).toBeVisible();
   await expect(preferencesPanel.getByRole("list", { name: "Keyboard shortcuts" })).toHaveCount(0);
   await expect(preferencesPanel.getByLabel("Editor font family")).toHaveCount(0);

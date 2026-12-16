@@ -2,6 +2,7 @@ import {
   AlignLeft,
   FolderTree,
   ListChecks,
+  Lock,
   PenLine,
   RotateCcw,
   Settings2,
@@ -24,6 +25,10 @@ import {
   preventFocusLoss,
 } from "../editor/images.js";
 import {
+  formatTokens,
+} from "../model/ai.js";
+import {
+  AI_ASK,
   isEmptyTodoAnswer,
 } from "../model/aiCommands.js";
 import {
@@ -44,6 +49,9 @@ const COMMANDS = [
   { id: "todos", label: "Pull out to-dos", result: "To-dos", Icon: ListChecks },
 ];
 
+// What the user types into the box's field.
+const ASK = { id: AI_ASK, label: "Ask AI", result: "Answer", Icon: Sparkles };
+
 // Not a command on this note: it opens its own dialog over every note.
 const ORGANIZE = { id: "organize", label: "Organize notes…", Icon: FolderTree, scope: "All notes" };
 
@@ -52,7 +60,7 @@ const BOX_GAP = 8;
 const BOX_MARGIN = 12;
 
 function commandById(id) {
-  return COMMANDS.find((command) => command.id === id);
+  return id === AI_ASK ? ASK : COMMANDS.find((command) => command.id === id);
 }
 
 // What a command reads, said in the menu and the answer's head: the selection, the line, the note.
@@ -195,18 +203,20 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
     }
   };
   const boxRef = useRef(null);
+  const askRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [request, setRequest] = useState("");
   const style = useBoxPosition(editor, box.anchorId, boxRef);
   const running = box.phase === "running";
   const seconds = useElapsedSeconds(running);
   const command = commandById(box.commandId);
 
-  // The box takes the keys while it is open. Focus waits for its first placement: an element
-  // not yet shown cannot take it.
+  // The box takes the keys while it is open, the menu in its request field. Focus waits for its
+  // first placement: an element not yet shown cannot take it.
   const placed = style !== null;
   useEffect(() => {
     if (placed) {
-      boxRef.current?.focus({ preventScroll: true });
+      (box.phase === "menu" ? askRef.current : boxRef.current)?.focus({ preventScroll: true });
     }
   }, [box.phase, placed]);
 
@@ -243,16 +253,22 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
       return;
     }
     if (box.phase === "menu") {
+      // With a request typed, Enter asks it; an empty field leaves the digits to the commands.
+      const typed = request.trim() !== "";
       const digit = Number.parseInt(event.key, 10);
-      if (digit >= 1 && digit <= entries.length) {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        if (typed) {
+          ai.ask(request);
+        } else {
+          choose(entries[activeIndex]);
+        }
+      } else if (!typed && !mod && !event.isComposing && digit >= 1 && digit <= entries.length) {
         event.preventDefault();
         choose(entries[digit - 1]);
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setActiveIndex((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
-      } else if (event.key === "Enter" && !event.isComposing) {
-        event.preventDefault();
-        choose(entries[activeIndex]);
       }
       return;
     }
@@ -268,6 +284,11 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
   const nothingFound = box.phase === "done" && box.commandId === "todos" && isEmptyTodoAnswer(box.answer);
   const canInsert = box.phase === "done" && box.answer.trim() && !nothingFound;
   const replaces = box.target?.placement === "replace" && box.commandId === "polish";
+  // A typed request over a selection may go after it (Insert) or in its place (Replace).
+  const mayReplace = box.commandId === AI_ASK && box.target?.scope === "selection";
+  const tokens = box.phase === "done" || box.phase === "error"
+    ? formatTokens(box.usage) || (box.phase === "done" && !box.stopped ? "Tokens not reported" : "")
+    : "";
 
   return createPortal(
     <div
@@ -288,6 +309,29 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
         {box.target && <span className="ai-box-scope">{scopeLabel(box.target)}</span>}
         {modelName && <span className="ai-box-model">{modelName}</span>}
       </div>
+
+      {box.phase !== "menu" && box.target?.request && <div className="ai-box-request">{box.target.request}</div>}
+      {box.phase !== "menu" && box.hidden && (
+        <div className="ai-box-hidden" role="note">
+          <Lock size={12} aria-hidden="true" />
+          {`Not sent to the model: ${box.hidden}. Your note keeps it as written.`}
+        </div>
+      )}
+
+      {box.phase === "menu" && (
+        <div className="ai-box-ask">
+          <Sparkles size={15} aria-hidden="true" />
+          <input
+            ref={askRef}
+            className="ai-box-ask-input"
+            aria-label="Ask AI"
+            placeholder="Ask AI to… make a table, translate, shorten"
+            value={request}
+            onChange={(event) => setRequest(event.target.value)}
+          />
+          <span className="ai-box-option-scope">{scopeLabel(box.targets?.[AI_ASK])}</span>
+        </div>
+      )}
 
       {box.phase === "menu" && (
         <div className="ai-box-menu" role="listbox" aria-label="AI commands">
@@ -338,9 +382,12 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
         <div className="ai-box-actions">
           {running && <BoxButton Icon={Square} onClick={ai.stop}>Stop</BoxButton>}
           {box.phase === "done" && (
-            <BoxButton primary disabled={!canInsert} keyLabel={getShortcutLabel("Mod+Enter")} onClick={ai.accept}>
+            <BoxButton primary disabled={!canInsert} keyLabel={getShortcutLabel("Mod+Enter")} onClick={() => ai.accept()}>
               {replaces ? "Replace" : "Insert"}
             </BoxButton>
+          )}
+          {box.phase === "done" && mayReplace && (
+            <BoxButton disabled={!canInsert} onClick={() => ai.accept({ replace: true })}>Replace</BoxButton>
           )}
           {(box.phase === "done" || box.phase === "error") && box.commandId && box.error?.code !== "ai_nothing" && (
             <BoxButton Icon={RotateCcw} onClick={ai.retry}>Try again</BoxButton>
@@ -349,6 +396,7 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
             <BoxButton Icon={Settings2} onClick={onOpenSettings}>Settings › AI</BoxButton>
           )}
           <span className="ai-box-actions-spacer" />
+          {tokens && <span className="ai-box-tokens" title="Tokens sent to and received from the model">{tokens}</span>}
           <BoxButton keyLabel="Esc" onClick={() => ai.close()}>{box.phase === "done" ? "Discard" : "Close"}</BoxButton>
         </div>
       )}

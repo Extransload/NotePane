@@ -68,3 +68,20 @@ test("a usage window reads as a sentence with its bar and tone", async () => {
   assert.equal(describeWindow({ kind: "primary", minutes: 120, usedPercent: 100 }, now).tone, "full");
   assert.equal(accountLine({ email: "a@b.c", plan: "plus", workspace: null }), "a@b.c · plus");
 });
+
+test("token counts read as one line, and the months list their models by use", async () => {
+  const { formatTokens, tokenMonths } = await load();
+  assert.equal(formatTokens({ inputTokens: 12045, outputTokens: 310 }), "12,045 in · 310 out tokens");
+  assert.equal(formatTokens({ inputTokens: 5, outputTokens: null }), "5 in · ? out tokens");
+  assert.equal(formatTokens(null), "");
+  const months = tokenMonths({
+    "2026-11": { "chatgpt/gpt-6.2": { inputTokens: 10, outputTokens: 1, requests: 1 } },
+    "2026-12": {
+      "anthropic/claude-sonnet-5": { inputTokens: 100, outputTokens: 10, requests: 2 },
+      "chatgpt/gpt-6.2": { inputTokens: 5000, outputTokens: 300, requests: 4 },
+    },
+  });
+  assert.deepEqual(months.map((entry) => entry.label), ["December 2026", "November 2026"]);
+  assert.deepEqual(months[0].rows.map((row) => row.model), ["gpt-6.2", "claude-sonnet-5"]);
+  assert.deepEqual(months[0].total, { inputTokens: 5100, outputTokens: 310, requests: 6 });
+});

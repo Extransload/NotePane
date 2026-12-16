@@ -3407,6 +3407,8 @@ async function openSettings(page) {
 // window does not open it), the theme's card on the Theme page, then Close.
 async function chooseAppTheme(page, themeId) {
   const preferences = await openSettings(page);
+  // Settings opens on its first page; the themes are on Appearance.
+  await preferences.getByRole("tab", { name: "Appearance" }).click();
   await preferences.getByTestId(`theme-card-${themeId}`).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme-id", themeId);
   await preferences.getByRole("button", { name: "Close preferences" }).click();

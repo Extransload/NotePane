@@ -315,7 +315,36 @@ function createSseLines() {
   };
 }
 
+// A count a provider reported, or null.
+function tokenCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+// { type: "usage", inputTokens, outputTokens } from a provider's usage object, or null when it
+// has neither. Anthropic counts cached input apart from the rest; it is input all the same.
+function usageEvent(wire, usage) {
+  if (!usage || typeof usage !== "object") {
+    return null;
+  }
+  let inputTokens;
+  let outputTokens;
+  if (wire === "chat") {
+    inputTokens = tokenCount(usage.prompt_tokens);
+    outputTokens = tokenCount(usage.completion_tokens);
+  } else if (wire === "anthropic") {
+    const parts = [usage.input_tokens, usage.cache_creation_input_tokens, usage.cache_read_input_tokens].map(tokenCount);
+    inputTokens = parts.every((part) => part === null) ? null : parts.reduce((sum, part) => sum + (part ?? 0), 0);
+    outputTokens = tokenCount(usage.output_tokens);
+  } else {
+    inputTokens = tokenCount(usage.input_tokens);
+    outputTokens = tokenCount(usage.output_tokens);
+  }
+  return inputTokens === null && outputTokens === null ? null : { type: "usage", inputTokens, outputTokens };
+}
+
 // One server-sent event's data, as answer events. Errors inside the stream are thrown.
+// A `usage` event may come more than once (Anthropic sends input first, output at the end);
+// a later count replaces an earlier one.
 function eventsOf(wire, data) {
   const text = data.trim();
   if (!text || text === "[DONE]") {
@@ -332,7 +361,7 @@ function eventsOf(wire, data) {
       case "response.output_text.delta":
         return typeof value.delta === "string" ? [{ type: "text", text: value.delta }] : [];
       case "response.completed":
-        return [{ type: "done" }];
+        return [usageEvent(wire, value.response?.usage), { type: "done" }].filter(Boolean);
       case "response.failed":
         throw streamError(value.response?.error?.code, value.response?.error?.message || "The answer failed");
       case "response.incomplete":
@@ -351,18 +380,28 @@ function eventsOf(wire, data) {
     throw streamError(error.code, typeof error.message === "string" ? error.message : String(error.message ?? error));
   }
   if (wire === "chat") {
+    // The last piece carries the counts when `stream_options.include_usage` is honoured.
     const content = value.choices?.[0]?.delta?.content;
-    return typeof content === "string" && content ? [{ type: "text", text: content }] : [];
+    return [
+      typeof content === "string" && content ? { type: "text", text: content } : null,
+      usageEvent(wire, value.usage),
+    ].filter(Boolean);
   }
-  if (wire === "anthropic" && value.type === "content_block_delta") {
-    const piece = value.delta?.text;
-    return typeof piece === "string" && piece ? [{ type: "text", text: piece }] : [];
+  if (wire === "anthropic") {
+    if (value.type === "content_block_delta") {
+      const piece = value.delta?.text;
+      return typeof piece === "string" && piece ? [{ type: "text", text: piece }] : [];
+    }
+    if (value.type === "message_start" || value.type === "message_delta") {
+      const usage = usageEvent(wire, value.type === "message_start" ? value.message?.usage : value.usage);
+      return usage ? [usage] : [];
+    }
   }
   return [];
 }
 
-// The text of an answer that came whole rather than as a stream (a server that ignored
-// `stream: true`).
+// The text and token counts of an answer that came whole rather than as a stream (a server that
+// ignored `stream: true`): { text, usage } or null.
 function wholeAnswer(wire, body) {
   try {
     const value = JSON.parse(Buffer.from(body).toString("utf8"));
@@ -371,7 +410,7 @@ function wholeAnswer(wire, body) {
       : wire === "anthropic"
         ? value?.content?.[0]?.text
         : null;
-    return typeof text === "string" ? text : null;
+    return typeof text === "string" ? { text, usage: usageEvent(wire, value.usage) } : null;
   } catch {
     return null;
   }
@@ -400,6 +439,8 @@ function requestBody({ wire, model, system, user, effort }) {
   const body = {
     model,
     stream: true,
+    // Asks for the token counts at the end of the stream; a server that does not know it skips it.
+    stream_options: { include_usage: true },
     messages: [{ role: "system", content: system }, { role: "user", content: user }],
   };
   if (effort) {
@@ -499,6 +540,8 @@ async function* streamAnswer({
   let rawLength = 0;
   let sawText = false;
   let done = false;
+  // The latest counts, merged: given once, after the answer, so a count for each side is final.
+  let usage = null;
   try {
     while (true) {
       let chunk;
@@ -528,6 +571,12 @@ async function* streamAnswer({
         for (const event of eventsOf(wire, data)) {
           if (event.type === "done") {
             done = true;
+          } else if (event.type === "usage") {
+            usage = {
+              type: "usage",
+              inputTokens: event.inputTokens ?? usage?.inputTokens ?? null,
+              outputTokens: event.outputTokens ?? usage?.outputTokens ?? null,
+            };
           } else {
             sawText = true;
             yield event;
@@ -541,12 +590,16 @@ async function* streamAnswer({
   if (!sawText && raw) {
     const whole = wholeAnswer(wire, Buffer.concat(raw));
     if (whole) {
-      yield { type: "text", text: whole };
+      yield { type: "text", text: whole.text };
+      usage = whole.usage ?? usage;
     }
   }
   // The Responses API says when an answer is complete; a stream that just stops was cut off.
   if (wire === "responses" && !done) {
     throw new AiError("ai_network", "The answer was cut off before it finished");
+  }
+  if (usage) {
+    yield usage;
   }
   yield { type: "done" };
 }

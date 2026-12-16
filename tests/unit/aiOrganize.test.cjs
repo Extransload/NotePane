@@ -86,3 +86,20 @@ test("kept suggestions become operations: a new folder by reference, a merge as 
   ]);
   assert.equal(countChanges(suggestions), 7);
 });
+
+test("a request and a folder go to the model ahead of the defaults, and the combine keeps entries by date", async () => {
+  const { buildOrganizePrompt, buildMergePrompt } = await load();
+  const plain = buildOrganizePrompt("{}");
+  assert.doesNotMatch(plain.system, /The person asks/);
+  const asked = buildOrganizePrompt("{}", { request: "회의 노트 하나로 합쳐줘", folderName: "회의" });
+  assert.match(asked.system, /only the notes in the folder "회의"/);
+  assert.match(asked.system, /The person asks: "회의 노트 하나로 합쳐줘"/);
+  assert.match(asked.system, /comes first/);
+  const merge = buildMergePrompt(
+    [{ title: "20261030", edited: "2026-10-30", markdown: "a" }, { title: "20261105", edited: "", markdown: "b" }],
+    { request: "날짜순으로" },
+  );
+  assert.match(merge.system, /oldest first/);
+  assert.match(merge.system, /The person asked for this: "날짜순으로"/);
+  assert.equal(merge.user, "--- Note 1: 20261030 (edited 2026-10-30)\na\n\n--- Note 2: 20261105\nb");
+});

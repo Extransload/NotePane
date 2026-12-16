@@ -183,3 +183,20 @@ test("a ChatGPT sign-in finishing in the browser reaches every listener as a new
   await service.chatgptLogout();
   assert.deepEqual(heard, [true, false]);
 });
+
+test("each answer's tokens add up by model for the month, and status carries the totals", async () => {
+  const fetch = async () => sse(
+    { choices: [{ delta: { content: "a" } }] },
+    { choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } },
+  );
+  const { service, make } = setup({ fetch });
+  await service.configure({ enabled: true, model: { provider: "lmstudio", model: "qwen" } });
+  const events = await collect(service.ask({ system: "s", user: "u" }));
+  assert.deepEqual(events.at(-2), { type: "usage", inputTokens: 100, outputTokens: 10 });
+  await collect(service.ask({ system: "s", user: "u" }));
+  const month = `${new Date(1_800_000_000_000).getFullYear()}-${String(new Date(1_800_000_000_000).getMonth() + 1).padStart(2, "0")}`;
+  const expected = { [month]: { "lmstudio/qwen": { inputTokens: 200, outputTokens: 20, requests: 2 } } };
+  assert.deepEqual((await service.getStatus()).tokens, expected);
+  // Kept in ai.json, so a restart still has them.
+  assert.deepEqual((await make().getStatus()).tokens, expected);
+});

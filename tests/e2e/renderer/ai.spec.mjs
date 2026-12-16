@@ -45,6 +45,7 @@ function installFakeBridge(options = {}) {
   const status = {
     enabled: options.enabled === true,
     model: options.enabled ? { provider: "anthropic", model: "claude-sonnet-5" } : null,
+    tokens: options.tokens ?? {},
     families: [
       { id: "gpt", label: "GPT · OpenAI" },
       { id: "claude", label: "Claude · Anthropic" },
@@ -81,7 +82,8 @@ function installFakeBridge(options = {}) {
   window.fakeAi = {
     calls,
     status,
-    // What the next answers say: { chunks, hold } streamed as text pieces, or { error }.
+    // What the next answers say: { chunks, hold, usage } streamed as text pieces (and the
+    // tokens they took), or { error }.
     answers: [],
     set(path, patch) {
       Object.assign(status.providers[path], patch);
@@ -190,6 +192,9 @@ function installFakeBridge(options = {}) {
           if (cancelled.has(requestId)) {
             return { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
           }
+        }
+        if (plan.usage) {
+          onEvent({ type: "usage", ...plan.usage });
         }
         onEvent({ type: "done" });
         return { ok: true };
@@ -381,6 +386,51 @@ test("Ask AI sits on a selection's toolbar, /ai runs a command at once, and the 
   await page.keyboard.press("5");
   await expect(box(page)).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: "Organize notes" })).toBeVisible();
+});
+
+test("a typed request goes with the note, its answer shows its tokens, and a password never leaves", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await answers(page, [
+    { chunks: ["| Who | When |\n|---|---|\n| Mina | Friday |"], usage: { inputTokens: 1204, outputTokens: 31 } },
+    { chunks: ["pass ", "[[hidden-1]] ok"], usage: { inputTokens: 40, outputTokens: null } },
+  ]);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(box(page).getByRole("textbox", { name: "Ask AI" })).toBeFocused();
+  await expect(box(page).locator(".ai-box-ask")).toContainText("Whole note");
+  await page.keyboard.type("표로 만들어줘");
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toContainText("Mina");
+  await expect(box(page).locator(".ai-box-request")).toHaveText("표로 만들어줘");
+  await expect(box(page).locator(".ai-box-tokens")).toHaveText("1,204 in · 31 out tokens");
+  const [prompt] = await asks(page);
+  expect(prompt.user).toMatch(/^Request: 표로 만들어줘\n\nText:\n# Launch plan/);
+  await page.keyboard.press("Meta+Enter");
+  await expect(box(page)).toHaveCount(0);
+  await expect.poll(() => contentTypes(page)).toContain("table:WhoWhenMinaFriday");
+
+  // A password in the selection goes as a marker; the answer gets it back, and Replace puts it in place.
+  await blockText(page, "p2").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" pw: hunter2");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await expect.poll(() => page.evaluate(() => {
+    const { state } = document.querySelector(".ProseMirror").editor;
+    return state.doc.textBetween(state.selection.from, state.selection.to);
+  })).toBe("teh draft is redy pw: hunter2");
+  await page.keyboard.press("Meta+j");
+  await expect(box(page).locator(".ai-box-ask")).toContainText("Selection");
+  await page.keyboard.type("tidy");
+  await page.keyboard.press("Enter");
+  await expect(box(page).locator(".ai-box-hidden")).toHaveText("Not sent to the model: 1 password. Your note keeps it as written.");
+  await expect(box(page)).toContainText("pass hunter2 ok");
+  const sent = (await asks(page))[1];
+  expect(sent.user).not.toContain("hunter2");
+  expect(sent.user).toContain("pw: [[hidden-1]]");
+  await expect(box(page).locator(".ai-box-tokens")).toHaveText("40 in · ? out tokens");
+  await box(page).getByRole("button", { name: "Replace", exact: true }).click();
+  await expect.poll(() => contentTypes(page)).toContain("paragraph:pass hunter2 ok");
 });
 
 test("Summarize streams into the box and goes in under the title only on Insert, in one undo step", async ({ page }) => {
@@ -585,6 +635,56 @@ test("Organize notes says what it sends, then applies only the suggestions kept,
   await expect(organize(page)).toContainText("Put back as it was.");
   const batches = (await calls(page)).filter(([name]) => name === "applyNoteBatch").map(([, ops]) => ops);
   expect(batches[1]).toEqual([{ type: "undo-of", count: 4 }]);
+});
+
+test("a folder's menu opens Organize on its notes with a request, and the tokens of every request add up", async ({ page }) => {
+  const workspace = {
+    ...WORKSPACE,
+    notes: WORKSPACE.notes.map((extra) => (extra.id === "scratch" ? extra : { ...extra, folderId: "f-meet" })),
+  };
+  await openNote(page, { enabled: true, workspace });
+  await answers(page, [
+    { supplied: true, usage: { inputTokens: 500, outputTokens: 40 } },
+    { chunks: ["# Meetings\n## Standup\n- ship sync"], usage: { inputTokens: 300, outputTokens: 20 } },
+  ]);
+  await page.locator(".session-folder-header", { hasText: "Meetings" }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Organize with AI…" }).click();
+  await expect(organize(page).locator(".organize-scope")).toHaveValue("f-meet");
+  await expect(organize(page).getByLabel("Your notes")).toContainText("2 notes");
+  await organize(page).locator(".organize-request").fill("Combine them, oldest first");
+  await organize(page).getByRole("button", { name: "Organize", exact: true }).click();
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const [prompt] = await asks(page);
+  expect(prompt.system).toContain('only the notes in the folder "Meetings"');
+  expect(prompt.system).toContain('The person asks: "Combine them, oldest first"');
+  const sent = JSON.parse(prompt.user.replace(/^My notes:\n/, ""));
+  expect(sent.notes.map((entry) => entry.title)).toEqual(["Standup", "Retro"]);
+  await page.evaluate((chunks) => window.fakeAi.supply(chunks), [JSON.stringify({
+    folders: [], tags: [], merge: [{ notes: [sent.notes[0].id, sent.notes[1].id], why: "Asked for." }], trash: [], restore: [],
+  })]);
+  await expect(organize(page).getByRole("region", { name: "Combine" })).toContainText("Asked for.");
+  expect((await asks(page))[1].system).toContain('The person asked for this: "Combine them, oldest first"');
+  await expect(organize(page).locator(".organize-tokens")).toHaveText("800 in · 60 out tokens");
+});
+
+test("Settings › AI adds up tokens by month and model", async ({ page }) => {
+  await page.addInitScript(installFakeBridge, {
+    tokens: {
+      "2026-12": {
+        "anthropic/claude-sonnet-5": { inputTokens: 12045, outputTokens: 310, requests: 3 },
+        "chatgpt/gpt-5.6": { inputTokens: 900, outputTokens: 40, requests: 1 },
+      },
+    },
+  });
+  await page.goto("/");
+  await expect(page.locator(".bn-editor")).toBeVisible();
+  await page.keyboard.press("Meta+,");
+  await settings(page).getByRole("tab", { name: "AI" }).click();
+  const month = settings(page).locator('[data-setting-id="ai-tokens-2026-12"]');
+  await expect(month).toContainText("December 2026");
+  await expect(month.locator(".ai-tokens-model").first()).toContainText("claude-sonnet-5 · Claude · API key");
+  await expect(month.locator(".ai-tokens-model").first()).toContainText("12,045 in · 310 out tokens · 3 requests");
+  await expect(month.locator(".ai-tokens-total")).toHaveText("12,945 in · 350 out tokens");
 });
 
 test("notes the model wants combined are sent in full, and the combined note can be previewed", async ({ page }) => {

@@ -42,6 +42,8 @@ export function useNoteSearchPalette({
   selectSidebarNote,
 }) {
   const [query, setQuery] = useState(null);
+  // "notes", "commands", "folders" or "tags" (src/ui/SearchPalette.jsx).
+  const [scope, setScope] = useState("notes");
   const [storedNotes, setStoredNotes] = useState(null);
   const [storedFolders, setStoredFolders] = useState(null);
   const readNoteText = useMemo(() => createNoteTextReader(), []);
@@ -84,9 +86,10 @@ export function useNoteSearchPalette({
     return searchNotes(filtered, parsedQuery.text);
   }, [editor, note.id, paletteFolders, parsedQuery, query, readNoteText, sourceNotes]);
 
-  // Opens the palette on a query, such as "#launch " from a tag chip on a note.
-  const openPaletteWithQuery = useCallback(async (initialQuery) => {
+  // Opens the palette on a query, such as "#launch " from a tag chip on a note, in a scope.
+  const openPaletteWithQuery = useCallback(async (initialQuery, initialScope = "notes") => {
     setQuery(typeof initialQuery === "string" ? initialQuery : "");
+    setScope(initialScope);
     // Other windows save straight to the main process, and this window's note
     // list only refreshes when a title changes, so search the stored notes.
     const [latestNotes, latestFolders] = await Promise.all([
@@ -164,10 +167,13 @@ export function useNoteSearchPalette({
 
   return {
     query,
+    scope,
     results,
     folders: paletteFolders,
     tags: paletteTags,
+    notes: sourceNotes,
     setQuery,
+    setScope,
     openPalette,
     openPaletteWithQuery,
     closePalette,

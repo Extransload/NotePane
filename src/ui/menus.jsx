@@ -21,6 +21,7 @@ import {
   Replace,
   ScanEye,
   SlidersHorizontal,
+  Sparkles,
   TextAlignCenter,
   TextAlignEnd,
   TextAlignStart,
@@ -356,6 +357,7 @@ export function SessionTabContextMenu({
  * The right-click menu of a folder header in the tabs sidebar. Deleting a folder
  * moves its notes out to the ungrouped tabs, so it needs no confirmation.
  */
+// `onOrganize` (null while AI is off) opens Organize notes on this folder's notes.
 export function FolderContextMenu({
   x,
   y,
@@ -363,6 +365,7 @@ export function FolderContextMenu({
   onNewNote,
   onRename,
   onToggleCollapsed,
+  onOrganize = null,
   onDelete,
 }) {
   return (
@@ -386,6 +389,11 @@ export function FolderContextMenu({
       >
         {folder.collapsed ? "Expand" : "Collapse"}
       </MenuItem>
+      {onOrganize && (
+        <MenuItem icon={<Sparkles {...MENU_ICON_PROPS} />} onSelect={onOrganize}>
+          Organize with AI…
+        </MenuItem>
+      )}
       <MenuSeparator />
       <MenuItem
         icon={<FolderX {...MENU_ICON_PROPS} />}

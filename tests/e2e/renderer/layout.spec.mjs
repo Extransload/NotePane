@@ -858,7 +858,63 @@ test("opens every Settings page from the palette, and old page ids open where th
     return ["about", "fonts", "background", "surfaces", "tabs", "general", "no-such-page"]
       .map(normalizePreferencePageId);
   });
-  expect(openedPages).toEqual(["general", "editor", "window", "window", "sidebar", "general", "theme"]);
+  expect(openedPages).toEqual(["general", "editor", "window", "window", "sidebar", "general", "general"]);
+});
+
+// Settings opens on its first page and works from the keyboard alone, the way Tern's does.
+test("Settings opens on its first page and works from the keyboard", async ({ page }) => {
+  const preferences = page.getByRole("dialog", { name: "Preferences window" });
+  const search = preferences.getByRole("searchbox", { name: "Search settings" });
+  await page.keyboard.press(modifierShortcut(","));
+  await expect(preferences.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+
+  // Down moves the ring from row to row; Space flips the ringed row's switch.
+  const launchRow = preferences.locator("[data-setting-id='launchIntro']");
+  const launchSwitch = launchRow.getByRole("switch", { name: "Show intro on launch" });
+  const before = await launchSwitch.getAttribute("aria-checked");
+  await page.keyboard.press("ArrowDown");
+  await expect(preferences.locator("[data-key-focused]")).toHaveCount(1);
+  for (let step = 0; step < 20 && (await launchRow.getAttribute("data-key-focused")) === null; step += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(launchRow).toHaveAttribute("data-key-focused", "");
+  await page.keyboard.press("Space");
+  await expect(launchSwitch).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+
+  // A click clears the ring.
+  await preferences.getByRole("heading", { level: 2 }).click();
+  await expect(preferences.locator("[data-key-focused]")).toHaveCount(0);
+
+  // Right and Left change page.
+  await page.keyboard.press("ArrowRight");
+  await expect(preferences.getByRole("tab", { name: "Appearance" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(preferences.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+
+  // The page list is one Tab stop, and Tab never leaves the window.
+  await expect(preferences.getByRole("tab")).toHaveCount(await preferences.locator("[role='tab'][tabindex='-1']").count() + 1);
+  for (let step = 0; step < 30; step += 1) {
+    await page.keyboard.press("Tab");
+    expect(await preferences.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  }
+
+  // Typing a letter searches; Escape clears the search, then closes the window.
+  await preferences.evaluate((element) => element.focus());
+  await page.keyboard.type("line");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("line");
+  await expect(preferences.getByRole("heading", { level: 2 })).toHaveText("Search");
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(preferences).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preferences).toHaveCount(0);
+
+  // The Settings shortcut closes an open Settings.
+  await page.keyboard.press(modifierShortcut(","));
+  await expect(preferences).toBeVisible();
+  await page.keyboard.press(modifierShortcut(","));
+  await expect(preferences).toHaveCount(0);
 });
 
 test("finds a setting from the Preferences search and opens its page", async ({ page }) => {
