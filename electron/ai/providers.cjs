@@ -5,8 +5,7 @@
 //
 // Three wire formats cover them all: chat completions (Gemini's OpenAI-compatible address and
 // the local servers), Anthropic's Messages, and the Responses API the ChatGPT plan takes. The
-// ChatGPT sign-in (chatgpt.cjs) and the Codex CLI (codexCli.cjs) are modules of their own; this
-// one only knows ChatGPT's wire.
+// ChatGPT sign-in is a module of its own (chatgpt.cjs); this one only knows ChatGPT's wire.
 
 const { AiError } = require("./errors.cjs");
 
@@ -25,7 +24,7 @@ const ERROR_BODY_LIMIT = 64 * 1024;
 const USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";
 
 // Grouped by model family, in the order Settings › AI shows them. `kind` decides the row:
-// a sign-in, a program on this computer, an API key, or a local server at an address.
+// a sign-in, an API key, or a local server at an address.
 const AI_FAMILIES = [
   { id: "gpt", label: "GPT · OpenAI" },
   { id: "claude", label: "Claude · Anthropic" },
@@ -35,7 +34,6 @@ const AI_FAMILIES = [
 
 const AI_PROVIDERS = [
   { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin" },
-  { id: "codex", family: "gpt", label: "Codex CLI", kind: "cli" },
   {
     id: "anthropic",
     family: "claude",

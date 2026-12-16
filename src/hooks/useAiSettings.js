@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { electronApi } from "../constants.js";
 
 // Connections whose plan usage Settings › AI shows once they are connected.
-const USAGE_PROVIDERS = ["chatgpt", "codex"];
+const USAGE_PROVIDERS = ["chatgpt"];
 
 /**
  * Settings › AI as the main process reports it (`window.blocknoteSticky.ai`, docs/ai.md): the
  * status kept current by the `ai:status` broadcast, each connection's model list, and the plan
- * usage of ChatGPT and the Codex CLI. A connection's models are read again whenever it becomes
+ * usage of ChatGPT. A connection's models are read again whenever it becomes
  * ready (a key saved, a sign-in finished) or a local server's address changes; a local server
  * counts as running once its list answers. The browser preview has no AI bridge, so `available`
  * is false there and the page does not show.
@@ -49,8 +49,8 @@ export function useAiSettings() {
     }));
   }, [api]);
 
-  const loadUsage = useCallback(async (provider, fresh = false) => {
-    const result = await api.usage(provider, { fresh });
+  const loadUsage = useCallback(async (provider) => {
+    const result = await api.usage(provider);
     setUsage((current) => ({ ...current, [provider]: result.ok ? result.value : { error: result.error } }));
   }, [api]);
 
@@ -107,17 +107,7 @@ export function useAiSettings() {
     chatgptLogin: (anotherAccount = false) => run("chatgpt", () => api.chatgptLogin({ anotherAccount })),
     chatgptCancel: () => run("chatgpt", () => api.chatgptCancel()),
     chatgptLogout: () => run("chatgpt", () => api.chatgptLogout()),
-    // A CLI installed or signed in from a terminal since: look again now.
-    checkAgain: (provider) => run(provider, async () => {
-      const result = await api.getStatus({ fresh: true });
-      if (result.ok) {
-        setStatus(result.value);
-        listedFor.current[provider] = null;
-      }
-      return result;
-    }),
     reloadModels: (provider) => loadModels(provider),
-    refreshUsage: (provider) => loadUsage(provider, true),
   };
 
   return { available: Boolean(api), status, models, usage, errors, busy, actions };

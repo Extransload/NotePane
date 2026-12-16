@@ -3,8 +3,8 @@ import { modifierShortcut } from "../support/renderer-helpers.mjs";
 
 // Settings › AI (src/ui/aiPreferences.jsx, docs/ai.md) against a fake `window.blocknoteSticky.ai`
 // that answers as the main process does: connections by family, a key checked before it is
-// saved, ChatGPT's sign-in waiting for the browser, the Codex CLI's terminal commands, a local
-// server found or not, and the model picker across every ready connection.
+// saved, ChatGPT's sign-in waiting for the browser, a local server found or not, and the model
+// picker across every ready connection.
 
 // Runs in the page (addInitScript), so it can use nothing from this module.
 // `options.enabled` turns AI on with a Claude model picked.
@@ -53,7 +53,6 @@ function installFakeBridge(options = {}) {
     ],
     connections: [
       { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin" },
-      { id: "codex", family: "gpt", label: "Codex CLI", kind: "cli" },
       { id: "anthropic", family: "claude", label: "API key", kind: "key", keyUrl: "https://platform.claude.com/settings/keys" },
       { id: "gemini", family: "gemini", label: "API key", kind: "key", keyUrl: "https://aistudio.google.com/apikey", termsUrl: "https://ai.google.dev/gemini-api/terms" },
       { id: "ollama", family: "local", label: "Ollama", kind: "local" },
@@ -61,7 +60,6 @@ function installFakeBridge(options = {}) {
     ],
     providers: {
       chatgpt: { ready: false, signedIn: false, account: null, loginPending: false, lastError: null },
-      codex: { ready: false, installed: false, signedIn: false, path: null, installCommand: "npm i -g @openai/codex", signInCommand: "codex login" },
       anthropic: { ready: false, hasKey: false },
       gemini: { ready: false, hasKey: false },
       ollama: { ready: null, url: "http://localhost:11434/v1", defaultUrl: "http://localhost:11434/v1" },
@@ -76,7 +74,6 @@ function installFakeBridge(options = {}) {
   };
   const models = {
     chatgpt: [{ id: "gpt-5.6", name: "GPT-5.6" }, { id: "gpt-5.6-mini", name: "GPT-5.6 mini" }],
-    codex: [{ id: "gpt-5.6-codex", name: "GPT-5.6 Codex" }],
     anthropic: [{ id: "claude-sonnet-5", name: "Claude Sonnet 5" }],
     ollama: [{ id: "llama3:8b", name: "llama3:8b" }],
   };
@@ -113,8 +110,8 @@ function installFakeBridge(options = {}) {
     saveContent: async () => ({ ...note }),
     onNotesChanged: () => () => {},
     ai: {
-      getStatus: async (options) => {
-        calls.push(["getStatus", options?.fresh === true]);
+      getStatus: async () => {
+        calls.push(["getStatus"]);
         return { ok: true, value: snapshot() };
       },
       onStatus: (callback) => {
@@ -150,8 +147,8 @@ function installFakeBridge(options = {}) {
       },
       usage: async (provider) => ({
         ok: true,
-        value: provider === "codex"
-          ? { account: { email: "you@gmail.com", plan: "pro", workspace: null }, windows: [{ kind: "five_hour", minutes: 300, usedPercent: 66, resetsAt: Math.floor(Date.now() / 1000) + 6720 }], credits: null, asOf: 1 }
+        value: provider === "chatgpt"
+          ? { account: null, windows: [{ kind: "five_hour", minutes: 300, usedPercent: 66, resetsAt: Math.floor(Date.now() / 1000) + 6720 }], asOf: 1 }
           : { account: null, windows: [], asOf: null },
       }),
       chatgptLogin: async (options) => {
@@ -227,8 +224,6 @@ test("Settings › AI starts off and lists every way in, grouped by model family
     await expect(settings(page).getByRole("region", { name: family })).toBeVisible();
   }
   await expect(row(page, "chatgpt")).toContainText("Sign-in needed");
-  await expect(row(page, "codex")).toContainText("Not installed");
-  await expect(row(page, "codex").locator("code")).toHaveText("npm i -g @openai/codex");
   await expect(row(page, "anthropic")).toContainText("No key");
   await expect(row(page, "ollama")).toContainText("Not running");
   // Nothing is ready, so there is no model to pick yet.
@@ -256,30 +251,24 @@ test("a key the provider refuses is not saved; an accepted one turns the row rea
   await expect(row(page, "anthropic").getByLabel("Claude API key", { exact: true })).toHaveCount(0);
 });
 
-test("ChatGPT waits for the browser and can be cancelled; the Codex CLI is looked for again", async ({ page }) => {
+test("ChatGPT waits for the browser and can be cancelled", async ({ page }) => {
   await openAiPage(page);
   await row(page, "chatgpt").getByRole("button", { name: "Continue with ChatGPT" }).click();
   await expect(row(page, "chatgpt")).toContainText("Waiting for your browser…");
   await row(page, "chatgpt").getByRole("button", { name: "Cancel" }).click();
   await expect(row(page, "chatgpt")).toContainText("Sign-in needed");
   expect(await calls(page)).toContainEqual(["chatgptLogin", { anotherAccount: false }]);
-
-  await page.evaluate(() => window.fakeAi.set("codex", { installed: true, signedIn: false }));
-  await expect(row(page, "codex")).toContainText("Sign-in needed");
-  await expect(row(page, "codex").locator("code")).toHaveText("codex login");
-  await row(page, "codex").getByRole("button", { name: "Check again" }).click();
-  expect(await calls(page)).toContainEqual(["getStatus", true]);
 });
 
 test("the model picker lists ready connections' models, filters as you type, and saves the pick", async ({ page }) => {
   await openAiPage(page);
   await page.evaluate(() => {
     window.fakeAi.set("chatgpt", { ready: true, signedIn: true, account: { email: "you@gmail.com", plan: "plus", workspace: null } });
-    window.fakeAi.set("codex", { ready: true, installed: true, signedIn: true });
+    window.fakeAi.set("anthropic", { ready: true, hasKey: true });
   });
   await expect(row(page, "chatgpt")).toContainText("you@gmail.com · plus");
-  await expect(row(page, "codex")).toContainText("Connected");
-  // The Codex plan's usage shows once it is connected.
+  await expect(row(page, "anthropic")).toContainText("Key saved");
+  // The ChatGPT plan's usage shows once it is signed in.
   await expect(settings(page).getByRole("region", { name: "Usage" })).toContainText("5-hour limit 66% used · resets in 1 h 52 min");
 
   const picker = settings(page).getByRole("combobox", { name: "Model" });
@@ -287,9 +276,9 @@ test("the model picker lists ready connections' models, filters as you type, and
   await picker.click();
   const menu = page.getByRole("listbox", { name: "Models" });
   await expect(menu.getByRole("group", { name: "GPT · ChatGPT" })).toBeVisible();
-  await expect(menu.getByRole("group", { name: "GPT · Codex CLI" })).toBeVisible();
+  await expect(menu.getByRole("group", { name: "Claude · API key" })).toBeVisible();
   await picker.fill("mini");
-  await expect(menu.getByRole("option")).toHaveText([/GPT-5.6 mini/, /Use “mini” · GPT · ChatGPT/, /Use “mini” · GPT · Codex CLI/]);
+  await expect(menu.getByRole("option")).toHaveText([/GPT-5.6 mini/, /Use “mini” · GPT · ChatGPT/, /Use “mini” · Claude · API key/]);
   await menu.getByRole("option", { name: /GPT-5.6 mini/ }).click();
   await expect(picker).toHaveValue("GPT-5.6 mini · ChatGPT");
   expect(await calls(page)).toContainEqual(["configure", { model: { provider: "chatgpt", model: "gpt-5.6-mini" } }]);

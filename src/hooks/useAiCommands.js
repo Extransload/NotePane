@@ -97,13 +97,10 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
       if (requestRef.current !== requestId) {
         return;
       }
-      if (event.type === "text") {
-        raw += event.text;
-      } else if (event.type === "answer") {
-        raw = event.text;
-      } else {
+      if (event.type !== "text") {
         return;
       }
+      raw += event.text;
       const answer = cleanAiAnswer(raw);
       setBox((current) => (current?.phase === "running" ? { ...current, answer } : current));
     }).then((result) => {

@@ -9,8 +9,6 @@
 //   ai_usage_limit     the ChatGPT plan, or NotePane's share of it, is used up
 //   ai_signed_out      ChatGPT sign-in is needed (again)
 //   ai_no_key          the provider needs an API key and has none
-//   ai_cli_missing     the Codex CLI is not installed
-//   ai_cli_signed_out  the Codex CLI is installed but not signed in
 //   ai_off             AI is turned off in Settings › AI
 //   ai_no_model        no model is picked
 //   ai_cancelled       the request was stopped

@@ -63,20 +63,6 @@ function fakeChatgpt() {
   };
 }
 
-function fakeCodex() {
-  return {
-    installCommand: "npm i -g @openai/codex",
-    signInCommand: "codex login",
-    status: async () => ({ installed: true, signedIn: true, path: "/bin/codex" }),
-    models: async () => [{ id: "gpt-5.6-codex", name: "GPT-5.6 Codex" }],
-    async* run({ model, system, user }) {
-      yield { type: "answer", text: `${model}|${system}|${user}` };
-      yield { type: "done" };
-    },
-    usage: async () => ({ account: { email: "a@b.c", plan: "pro", workspace: null }, windows: [], credits: null, asOf: 1 }),
-  };
-}
-
 function sse(...payloads) {
   return new Response(payloads.map((payload) => `data: ${JSON.stringify(payload)}\n\n`).join(""), { status: 200 });
 }
@@ -86,17 +72,15 @@ function setup({ fetch = async () => { throw new Error("no network in this test"
   directories.push(directory);
   const secrets = memorySecrets();
   const chatgpt = fakeChatgpt();
-  const codex = fakeCodex();
   const make = () => createAiService({
     directory,
     secrets,
     fetch,
     chatgpt,
-    codex,
     headerWindows: () => [{ kind: "five_hour", minutes: 300, usedPercent: 12, resetsAt: null }],
     now: () => 1_800_000_000_000,
   });
-  return { directory, secrets, chatgpt, codex, service: make(), make };
+  return { directory, secrets, chatgpt, service: make(), make };
 }
 
 async function collect(iterable) {
@@ -113,7 +97,7 @@ test("AI starts off, and asking while off or without a model is refused before a
   const status = await service.getStatus();
   assert.equal(status.enabled, false);
   assert.equal(status.model, null);
-  assert.deepEqual(status.connections.map((connection) => connection.id), ["chatgpt", "codex", "anthropic", "gemini", "ollama", "lmstudio"]);
+  assert.deepEqual(status.connections.map((connection) => connection.id), ["chatgpt", "anthropic", "gemini", "ollama", "lmstudio"]);
   await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_off" });
   await service.configure({ enabled: true });
   await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_no_model" });
@@ -169,13 +153,7 @@ test("an answer comes from whichever connection the model is on", async () => {
     return sse({ choices: [{ delta: { content: "local answer" } }] });
   };
   const { service, make } = setup({ fetch });
-  await service.configure({ enabled: true, model: { provider: "codex", model: "gpt-5.6-codex" } });
-  assert.deepEqual(await collect(service.ask({ system: "sys", user: "note" })), [
-    { type: "answer", text: "gpt-5.6-codex|sys|note" },
-    { type: "done" },
-  ]);
-
-  await service.configure({ model: { provider: "lmstudio", model: "qwen" } });
+  await service.configure({ enabled: true, model: { provider: "lmstudio", model: "qwen" } });
   const local = await collect(service.ask({ system: "sys", user: "note" }));
   assert.deepEqual(local, [{ type: "text", text: "local answer" }, { type: "done" }]);
   assert.equal(requests[0].url, "http://localhost:1234/v1/chat/completions");

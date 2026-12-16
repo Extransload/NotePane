@@ -7,8 +7,8 @@
 // in their own secrets file, local/ai-secrets.json (0600; Electron safeStorage on Windows),
 // apart from sync's secrets.json, which a sync disconnect clears.
 //
-// The connections themselves: providers.cjs (API keys and local servers over HTTP),
-// chatgpt.cjs (Sign in with ChatGPT), codexCli.cjs (the Codex CLI on this computer).
+// The connections themselves: providers.cjs (API keys and local servers over HTTP) and
+// chatgpt.cjs (Sign in with ChatGPT).
 
 const fs = require("fs");
 const path = require("path");
@@ -68,7 +68,6 @@ function createAiService({
   secrets,
   fetch,
   chatgpt,
-  codex,
   headerWindows,
   now = () => Date.now(),
 }) {
@@ -91,21 +90,13 @@ function createAiService({
 
   // What Settings › AI shows. Local servers are not probed here: whether one is running shows when
   // its models are listed.
-  async function getStatus({ fresh = false } = {}) {
-    const codexStatus = await codex.status({ fresh });
+  async function getStatus() {
     const chatgptStatus = chatgpt.status();
     const stored = secrets.read();
     const providers = {};
     for (const entry of AI_PROVIDERS) {
       if (entry.kind === "signin") {
         providers[entry.id] = { ready: chatgptStatus.signedIn, ...chatgptStatus };
-      } else if (entry.kind === "cli") {
-        providers[entry.id] = {
-          ready: codexStatus.installed && codexStatus.signedIn,
-          ...codexStatus,
-          installCommand: codex.installCommand,
-          signInCommand: codex.signInCommand,
-        };
       } else if (entry.kind === "key") {
         const hasKey = typeof stored[keySecret(entry.id)] === "string";
         providers[entry.id] = { ready: hasKey, hasKey };
@@ -179,7 +170,7 @@ function createAiService({
     return getStatus();
   }
 
-  // The models a connection lists now (the account's for ChatGPT; the CLI's own).
+  // The models a connection lists now (the account's, for ChatGPT).
   async function models(provider) {
     const entry = providerById(provider);
     if (!entry) {
@@ -187,9 +178,6 @@ function createAiService({
     }
     if (entry.kind === "signin") {
       return chatgpt.models();
-    }
-    if (entry.kind === "cli") {
-      return codex.models();
     }
     return listModels({
       provider,
@@ -199,11 +187,8 @@ function createAiService({
     });
   }
 
-  // How much of a plan is used: the Codex CLI's read live; ChatGPT's as its last answer said.
-  async function usage(provider, { fresh = false } = {}) {
-    if (provider === "codex") {
-      return codex.usage({ fresh });
-    }
+  // How much of the ChatGPT plan is used, as its last answer said.
+  async function usage(provider) {
     if (provider === "chatgpt") {
       return {
         account: chatgpt.status().account,
@@ -219,8 +204,7 @@ function createAiService({
     persist();
   }
 
-  // One answer from the picked model, as events: { type: "text", text } pieces to append,
-  // { type: "answer", text } for the whole answer so far (the Codex CLI's comes at once), then
+  // One answer from the picked model, as events: { type: "text", text } pieces to append, then
   // { type: "done" }. Failures are thrown as AiError.
   async function* ask({ system, user, signal }) {
     if (!config.enabled) {
@@ -231,10 +215,6 @@ function createAiService({
     }
     const { provider, model } = config.model;
     const entry = providerById(provider);
-    if (entry.kind === "cli") {
-      yield* codex.run({ model, system, user, signal });
-      return;
-    }
     const call = callFor({
       provider,
       model,

@@ -14,13 +14,11 @@ const STATUS = {
   ],
   connections: [
     { id: "chatgpt", family: "gpt", label: "ChatGPT", kind: "signin" },
-    { id: "codex", family: "gpt", label: "Codex CLI", kind: "cli" },
     { id: "anthropic", family: "claude", label: "API key", kind: "key" },
     { id: "ollama", family: "local", label: "Ollama", kind: "local" },
   ],
   providers: {
     chatgpt: { ready: true },
-    codex: { ready: false },
     anthropic: { ready: true },
     ollama: { ready: null },
   },

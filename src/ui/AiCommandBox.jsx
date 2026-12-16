@@ -43,7 +43,7 @@ const COMMANDS = [
   { id: "todos", label: "Pull out to-dos", result: "To-dos", Icon: ListChecks },
 ];
 
-const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out", "ai_cli_missing", "ai_cli_signed_out"]);
+const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out"]);
 const BOX_GAP = 8;
 const BOX_MARGIN = 12;
 

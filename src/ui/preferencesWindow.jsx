@@ -223,7 +223,6 @@ export const SETTINGS_INDEX = [
     { page: "ai", id: "aiEnabled", title: "Use AI", description: "Summarize, polish, continue and pull out to-dos with your own model.", keywords: "ai llm gpt chatgpt claude gemini model summarize polish continue todo assistant" },
     { page: "ai", id: "aiModel", title: "AI model", description: "The model AI commands use.", keywords: "ai model llm gpt chatgpt claude gemini ollama lm studio pick" },
     { page: "ai", id: "ai-chatgpt", title: "ChatGPT sign-in", description: "Use your ChatGPT plan.", keywords: "ai chatgpt openai sign in login plan subscription account" },
-    { page: "ai", id: "ai-codex", title: "Codex CLI", description: "Use the Codex CLI on this computer.", keywords: "ai codex cli openai terminal install login" },
     { page: "ai", id: "ai-anthropic", title: "Claude API key", description: "Use your Anthropic API account.", keywords: "ai claude anthropic api key" },
     { page: "ai", id: "ai-gemini", title: "Gemini API key", description: "Use your Google AI Studio key.", keywords: "ai gemini google api key ai studio" },
     { page: "ai", id: "ai-ollama", title: "Ollama", description: "A model running on this computer.", keywords: "ai ollama local offline model server" },

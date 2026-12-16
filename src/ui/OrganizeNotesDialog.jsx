@@ -35,7 +35,7 @@ import {
 // Organize notes (docs/ai.md, "Organize notes"): what goes to the model first, then its
 // suggestions to keep or leave, applied together and undone together.
 
-const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out", "ai_cli_missing", "ai_cli_signed_out"]);
+const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out"]);
 
 const SECTIONS = [
   { kind: "folder", label: "Folders", Icon: FolderPlus },

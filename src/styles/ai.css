@@ -80,41 +80,6 @@
   }
 }
 
-/* A terminal command to run, with its copy button. */
-.ai-command {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 2px;
-  padding: 1px 2px 1px 7px;
-  border: 1px solid var(--sticky-border-color);
-  border-radius: calc(6px * var(--look-radius-scale, 1));
-  background: var(--sticky-control-bg);
-  vertical-align: middle;
-}
-
-.ai-command code {
-  color: var(--sticky-panel-text);
-  font: 11px/1.6 ui-monospace, Menlo, monospace;
-}
-
-.ai-command-copy {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border: 0;
-  border-radius: calc(5px * var(--look-radius-scale, 1));
-  background: transparent;
-  color: var(--sticky-panel-muted);
-  cursor: pointer;
-}
-
-.ai-command-copy:hover {
-  background: var(--sticky-control-hover-bg);
-  color: var(--sticky-panel-text);
-}
-
 .ai-key-input,
 .ai-url-input,
 .ai-model-input {

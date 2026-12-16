@@ -164,15 +164,15 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
   // Connect your own AI (electron/ai/aiService.cjs). Every call answers { ok, value } or
   // { ok: false, error: { code, message, details } }; `onStatus` hears the `ai:status` broadcast.
   ai: {
-    getStatus: (options) => ipcRenderer.invoke("ai:get-status", options),
+    getStatus: () => ipcRenderer.invoke("ai:get-status"),
     configure: (patch) => ipcRenderer.invoke("ai:configure", patch),
     setKey: (provider, key) => ipcRenderer.invoke("ai:set-key", { provider, key }),
     models: (provider) => ipcRenderer.invoke("ai:models", provider),
-    usage: (provider, options) => ipcRenderer.invoke("ai:usage", { provider, ...options }),
+    usage: (provider) => ipcRenderer.invoke("ai:usage", provider),
     chatgptLogin: (options) => ipcRenderer.invoke("ai:chatgpt-login", options),
     chatgptCancel: () => ipcRenderer.invoke("ai:chatgpt-cancel"),
     chatgptLogout: () => ipcRenderer.invoke("ai:chatgpt-logout"),
-    // One answer: `onEvent` gets each { type: "text" | "answer" | "done", text } as it comes; the
+    // One answer: `onEvent` gets each { type: "text" | "done", text } as it comes; the
     // promise ends with { ok } or { ok: false, error } once main says the answer ended, after
     // every piece. `cancel(requestId)` stops it.
     ask: ({ requestId, system, user }, onEvent) => new Promise((resolve, reject) => {

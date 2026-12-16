@@ -20,8 +20,6 @@ async function askWhole(api, requestRef, { system, user }) {
   const result = await api.ask({ requestId, system, user }, (event) => {
     if (event.type === "text") {
       raw += event.text;
-    } else if (event.type === "answer") {
-      raw = event.text;
     }
   });
   const current = requestRef.current === requestId;

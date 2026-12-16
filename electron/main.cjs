@@ -67,7 +67,6 @@ const { createGoogleAuth, createSecretsStore } = require("./sync/googleAuth.cjs"
 const { createSyncEngine } = require("./sync/syncEngine.cjs");
 const { createAiService } = require("./ai/aiService.cjs");
 const { createChatGpt, headerWindows } = require("./ai/chatgpt.cjs");
-const { createCodexCli } = require("./ai/codexCli.cjs");
 const { serializeAiError } = require("./ai/errors.cjs");
 const { applyNoteBatch } = require("./noteBatch.cjs");
 const packageInfo = require("../package.json");
@@ -737,7 +736,6 @@ function startAi() {
     secrets,
     fetch,
     chatgpt: createChatGpt({ secrets, fetch, openExternal: (url) => shell.openExternal(url) }),
-    codex: createCodexCli({}),
     headerWindows,
   });
   aiService.onStatus((status) => {
@@ -2556,14 +2554,12 @@ function installIpcHandlers() {
 
   // Settings › AI and the answers it gives (docs/ai.md). An answer streams as `ai:event`
   // messages to the window that asked, tagged with its request ID.
-  ipcMain.handle("ai:get-status", (_event, options) =>
-    runAiAction(() => aiService.getStatus({ fresh: options?.fresh === true })));
+  ipcMain.handle("ai:get-status", () => runAiAction(() => aiService.getStatus()));
   ipcMain.handle("ai:configure", (_event, patch) => runAiAction(() => aiService.configure(patch ?? {})));
   ipcMain.handle("ai:set-key", (_event, payload) =>
     runAiAction(() => aiService.setKey(String(payload?.provider ?? ""), payload?.key ?? null)));
   ipcMain.handle("ai:models", (_event, provider) => runAiAction(() => aiService.models(String(provider ?? ""))));
-  ipcMain.handle("ai:usage", (_event, payload) =>
-    runAiAction(() => aiService.usage(String(payload?.provider ?? ""), { fresh: payload?.fresh === true })));
+  ipcMain.handle("ai:usage", (_event, provider) => runAiAction(() => aiService.usage(String(provider ?? ""))));
   ipcMain.handle("ai:chatgpt-login", (_event, options) =>
     runAiAction(() => aiService.chatgptLogin({ anotherAccount: options?.anotherAccount === true })));
   ipcMain.handle("ai:chatgpt-cancel", () => runAiAction(() => aiService.chatgptCancelLogin()));

@@ -1,7 +1,5 @@
 import {
-  Check,
   ChevronDown,
-  Copy,
   Cpu,
   ExternalLink,
   KeyRound,
@@ -10,7 +8,6 @@ import {
   MessageCircle,
   RefreshCw,
   Sparkles,
-  SquareTerminal,
   Trash2,
 } from "lucide-react";
 import {
@@ -47,7 +44,6 @@ import {
 
 const CONNECTION_ICONS = {
   signin: MessageCircle,
-  cli: SquareTerminal,
   key: KeyRound,
   local: Cpu,
 };
@@ -114,29 +110,6 @@ function ConnectionRow({ connection, family, state, detail = null, error = null,
   );
 }
 
-function CommandLine({ command }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <span className="ai-command">
-      <code>{command}</code>
-      <button
-        type="button"
-        className="ai-command-copy"
-        aria-label={`Copy ${command}`}
-        onMouseDown={preventFocusLoss}
-        onClick={() => {
-          void navigator.clipboard?.writeText(command).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          }, () => {});
-        }}
-      >
-        {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
-      </button>
-    </span>
-  );
-}
-
 function ChatGptRow({ connection, family, ai }) {
   const provider = ai.status.providers.chatgpt;
   const busy = ai.busy.chatgpt;
@@ -173,53 +146,6 @@ function ChatGptRow({ connection, family, ai }) {
   return (
     <ConnectionRow connection={connection} family={family} state={state} detail={detail} error={error}>
       {actions}
-    </ConnectionRow>
-  );
-}
-
-function CodexRow({ connection, family, ai }) {
-  const provider = ai.status.providers.codex;
-  const checkAgain = (
-    <ActionButton Icon={RefreshCw} disabled={ai.busy.codex} onClick={() => void ai.actions.checkAgain("codex")}>
-      Check again
-    </ActionButton>
-  );
-  if (!provider.installed) {
-    return (
-      <ConnectionRow
-        connection={connection}
-        family={family}
-        state={<StateBadge tone="off">Not installed</StateBadge>}
-        detail={<>Install it in a terminal: <CommandLine command={provider.installCommand} /></>}
-        error={ai.errors.codex}
-      >
-        {checkAgain}
-      </ConnectionRow>
-    );
-  }
-  if (!provider.signedIn) {
-    return (
-      <ConnectionRow
-        connection={connection}
-        family={family}
-        state={<StateBadge tone="off">Sign-in needed</StateBadge>}
-        detail={<>Sign in from a terminal: <CommandLine command={provider.signInCommand} /></>}
-        error={ai.errors.codex}
-      >
-        {checkAgain}
-      </ConnectionRow>
-    );
-  }
-  const account = accountLine(ai.usage.codex?.account);
-  return (
-    <ConnectionRow
-      connection={connection}
-      family={family}
-      state={<StateBadge tone="on">Connected</StateBadge>}
-      detail={account ? `${account} · answers arrive all at once` : "Uses the Codex CLI on this computer and its plan; answers arrive all at once."}
-      error={ai.errors.codex}
-    >
-      {checkAgain}
     </ConnectionRow>
   );
 }
@@ -350,7 +276,6 @@ function LocalRow({ connection, family, ai }) {
 
 const ROWS = {
   signin: ChatGptRow,
-  cli: CodexRow,
   key: KeyRow,
   local: LocalRow,
 };
@@ -448,21 +373,20 @@ function ModelPicker({ ai }) {
   );
 }
 
+// The ChatGPT plan's limits, as its last answer reported them.
 function UsageRows({ ai }) {
-  const rows = ["chatgpt", "codex"].flatMap((provider) => {
-    const entry = ai.usage[provider];
-    if (!entry || entry.error || !ai.status.providers[provider]?.ready) {
-      return [];
-    }
-    const windows = entry.windows ?? [];
-    return [(
-      <div key={provider} className="settings-row ai-usage-row" data-setting-id={`ai-usage-${provider}`}>
+  const entry = ai.usage.chatgpt;
+  if (!entry || entry.error || !ai.status.providers.chatgpt?.ready) {
+    return null;
+  }
+  const windows = entry.windows ?? [];
+  return (
+    <SettingsGroup label="Usage">
+      <div className="settings-row ai-usage-row" data-setting-id="ai-usage-chatgpt">
         <div className="settings-row-text">
-          <div className="settings-row-title"><span>{connectionName(ai.status, provider)}</span></div>
+          <div className="settings-row-title"><span>{connectionName(ai.status, "chatgpt")}</span></div>
           {windows.length === 0 ? (
-            <div className="settings-row-description">
-              {provider === "chatgpt" ? "Shows after the first answer." : "No limits reported."}
-            </div>
+            <div className="settings-row-description">Shows after the first answer.</div>
           ) : (
             windows.map((window) => {
               const { text, used, tone } = describeWindow(window);
@@ -475,17 +399,9 @@ function UsageRows({ ai }) {
             })
           )}
         </div>
-        <div className="settings-row-control">
-          <ActionButton
-            Icon={RefreshCw}
-            aria-label={`Refresh ${connectionName(ai.status, provider)} usage`}
-            onClick={() => void ai.actions.refreshUsage(provider)}
-          />
-        </div>
       </div>
-    )];
-  });
-  return rows.length > 0 ? <SettingsGroup label="Usage">{rows}</SettingsGroup> : null;
+    </SettingsGroup>
+  );
 }
 
 export function AiPreferencesPage() {
