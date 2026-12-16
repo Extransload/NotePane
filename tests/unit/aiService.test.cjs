@@ -161,12 +161,17 @@ test("an answer comes from whichever connection the model is on", async () => {
 
   // The plan's usage windows ride on its answers and are kept for the Usage section.
   await service.configure({ model: { provider: "chatgpt", model: "gpt-5.6" } });
+  const heard = [];
+  service.onStatus((status) => heard.push(status.chatgptUsage));
   const plan = await collect(service.ask({ system: "sys", user: "note" }));
   assert.deepEqual(plan, [{ type: "text", text: "plan answer" }, { type: "done" }]);
   assert.equal(requests[1].headers.authorization, "Bearer chatgpt-token");
   const usage = await make().usage("chatgpt");
   assert.deepEqual(usage.windows, [{ kind: "five_hour", minutes: 300, usedPercent: 12, resetsAt: null }]);
   assert.equal(usage.asOf, 1_800_000_000);
+  // The new windows reach the status listeners at once, for the chat panel's plan meter.
+  assert.deepEqual(heard.at(-1), { windows: usage.windows, asOf: 1_800_000_000 });
+  assert.deepEqual((await service.getStatus()).chatgptUsage, { windows: usage.windows, asOf: 1_800_000_000 });
 
   await service.configure({ model: { provider: "gemini", model: "gemini-3-flash" } });
   await assert.rejects(collect(service.ask({ system: "s", user: "u" })), { code: "ai_no_key" });

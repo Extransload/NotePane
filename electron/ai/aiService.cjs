@@ -207,6 +207,8 @@ function createAiService({
         .filter((entry) => entry.efforts.length > 0)
         .map((entry) => [entry.id, effortOf(config, entry.id)])),
       tokens: config.tokens,
+      // The ChatGPT plan's limits as its last answer's headers gave them, or null.
+      chatgptUsage: config.chatgptUsage,
     };
   }
 
@@ -300,9 +302,11 @@ function createAiService({
     return null;
   }
 
+  // Each answer brings the plan's limits up to date; the chat panel shows what is left.
   function recordChatgptWindows(windows) {
     config = { ...config, chatgptUsage: { windows, asOf: Math.floor(now() / 1000) } };
     persist();
+    notify().catch((error) => console.error("[NotePane] AI status:", error));
   }
 
   // Adds one answer's tokens to this month's total for its model, kept on this device only.

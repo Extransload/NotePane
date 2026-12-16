@@ -8,13 +8,13 @@
   --ai-tone: var(--icon-tone-palette);
   --ai-chat-radius: calc(12px * var(--look-radius-scale, 1));
   position: relative;
-  display: grid;
+  display: flex;
   box-sizing: border-box;
   flex: 0 0 auto;
+  flex-direction: column;
   min-width: 0;
   max-width: 62%;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr) auto;
   border-left: 1px solid var(--sticky-border-color);
   background: var(--sticky-sidebar-bg);
   color: var(--sticky-panel-text);
@@ -148,6 +148,56 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-icon-button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* ---------- What is left of the ChatGPT plan ---------- */
+
+.ai-chat-plan {
+  display: grid;
+  gap: 4px;
+  padding: 7px 14px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
+  color: var(--sticky-panel-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-chat-plan-line {
+  display: grid;
+  grid-template-columns: 52px minmax(40px, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-chat-plan-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-chat-plan-left {
+  color: var(--sticky-panel-text);
+  font-weight: 650;
+}
+
+.ai-chat-plan-line[data-tone="high"] .ai-chat-plan-left {
+  color: var(--icon-tone-pin);
+}
+
+.ai-chat-plan-line[data-tone="full"] .ai-chat-plan-left {
+  color: var(--sticky-danger-color);
+}
+
+.ai-chat-plan .ai-chat-info-bar {
+  height: 4px;
+}
+
+.ai-chat-plan-line[data-tone="high"] .ai-chat-info-bar > span {
+  background: var(--icon-tone-pin);
+}
+
+.ai-chat-plan-line[data-tone="full"] .ai-chat-info-bar > span {
+  background: var(--sticky-danger-color);
 }
 
 /* ---------- Model and effort menu ---------- */
@@ -299,6 +349,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-list {
   display: flex;
+  flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
   gap: 16px;
@@ -1252,7 +1303,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 }
 
 .ai-chat-info-meter[data-tone="high"] .ai-chat-info-bar > span {
-  background: var(--notepane-control-accent);
+  background: var(--icon-tone-pin);
 }
 
 .ai-chat-info-meter[data-tone="full"] .ai-chat-info-bar > span {

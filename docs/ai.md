@@ -186,9 +186,13 @@ answer and the operations are `src/model/aiChat.js`.
 - **The panel.** The head holds the model button: it shows the picked model and its reasoning
   effort, and opens a menu that lists every ready connection's models (typed to filter, arrows and
   Enter to pick, a name not listed taken as typed) and the effort the connection offers. Both are
-  Settings › AI's settings, so the AI box follows them. The left edge drags to resize the panel
-  (300–720 px; double-click for 380, arrow keys when focused); the width and whether the panel is
-  open are remembered in the window's local storage. The panel takes the sidebar's surface from
+  Settings › AI's settings, so the AI box follows them. While a ChatGPT model is picked, a row
+  under the head shows what is left of each plan limit (5-hour, weekly) and when it resets, from
+  the headers of the last ChatGPT answer (`status.chatgptUsage`, brought up to date after every
+  answer). API keys have no such row: the providers do not tell a key its balance. The left edge
+  drags to resize the panel (300–720 px; double-click for 380, arrow keys when focused); the width
+  and whether the panel is open are remembered in the window's local storage. The panel takes the
+  sidebar's surface from
   Settings › Window (material, opacity, blur, border; `src/styles/look.css`), so a background
   shows through it as through the sidebar.
 - **What is sent.** Chips in the field card show the notes each message sends in full: the open
@@ -222,7 +226,7 @@ answer and the operations are `src/model/aiChat.js`.
   list narrows as the word is typed, ↑↓ and Enter run one (Tab, or a command that needs words
   after it, fills it in). The commands are `CHAT_COMMANDS` in `src/model/aiChat.js`. Some run in
   the panel and send nothing: `/help`, `/new` (`/clear`), `/history`, `/usage` (`/cost`: this
-  chat's tokens, this month's by model, and the ChatGPT plan's limits), `/context` (what the next
+  chat's tokens, this month's by model, and the ChatGPT plan's limits left), `/context` (what the next
   message sends), `/model`, `/effort`, `/access`, `/add`, `/retry`, `/compact` (the model sums up
   the chat and the summary stands in for its messages), `/insert`, `/save` (the chat as a new
   note), `/copy` (`/export`, as Markdown) and `/settings`. Their output is a card in the

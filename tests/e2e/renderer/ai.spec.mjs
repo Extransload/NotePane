@@ -1045,3 +1045,31 @@ test("chats go to the history and come back; a sent message can be edited and se
   await expect(page.locator(".bn-editor")).toContainText("노트에 넣을 줄");
   await expect.poll(() => contentTypes(page)).toContain("bulletListItem:노트에 넣을 줄");
 });
+
+test("with a ChatGPT model picked, the panel shows what is left of the plan; an API key model shows none", async ({ page }) => {
+  await openNote(page, { enabled: true });
+  await page.evaluate(() => {
+    const now = Math.floor(Date.now() / 1000);
+    window.fakeAi.status.chatgptUsage = {
+      windows: [
+        { kind: "five_hour", minutes: 300, usedPercent: 66, resetsAt: now + 6720 },
+        { kind: "seven_day", minutes: 10080, usedPercent: 92, resetsAt: now + 3 * 86400 },
+      ],
+      asOf: now,
+    };
+    window.fakeAi.set("chatgpt", { ready: true, signedIn: true, account: { email: "you@gmail.com", plan: "plus", workspace: null } });
+  });
+  await page.keyboard.press("Meta+l");
+  // Claude with an API key: no plan to show.
+  await expect(chatPanel(page).getByRole("status", { name: "ChatGPT plan left" })).toHaveCount(0);
+  await page.evaluate(() => window.blocknoteSticky.ai.configure({ model: { provider: "chatgpt", model: "gpt-5.6" } }));
+  const meter = chatPanel(page).getByRole("status", { name: "ChatGPT plan left" });
+  await expect(meter).toContainText("5-hour");
+  await expect(meter).toContainText("34% left");
+  await expect(meter).toContainText("↻ 1 h 52 min");
+  await expect(meter.locator('[data-tone="high"]')).toContainText("8% left");
+
+  await chatPanel(page).getByRole("textbox", { name: "Message AI" }).fill("/usage");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page).getByRole("note", { name: "Usage" })).toContainText("5-hour limit: 34% left · resets in 1 h 52 min");
+});

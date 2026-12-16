@@ -33,7 +33,7 @@ import { electronApi } from "../constants.js";
 import { preventFocusLoss } from "../editor/images.js";
 import { noteToMarkdown } from "../editor/noteConversion.js";
 import { CHAT_WIDTH } from "../hooks/useAiChat.js";
-import { connectionName, describeWindow, formatTokens, pickerGroups, tokenMonths } from "../model/ai.js";
+import { connectionName, formatTokens, pickerGroups, tokenMonths, windowLeft } from "../model/ai.js";
 import {
   CHAT_COMMANDS,
   chatChanges,
@@ -674,9 +674,9 @@ function InfoCard({ message }) {
           <>
             <div className="ai-chat-info-title">ChatGPT plan</div>
             {data.plan.map((line) => (
-              <div key={line.text} className="ai-chat-info-meter" data-tone={line.tone}>
-                <span>{line.text}</span>
-                <span className="ai-chat-info-bar"><span style={{ width: `${line.used}%` }} /></span>
+              <div key={line.name} className="ai-chat-info-meter" data-tone={line.tone}>
+                <span>{`${line.name}: ${line.left}% left${line.resets ? ` · resets ${line.resets}` : ""}`}</span>
+                <span className="ai-chat-info-bar"><span style={{ width: `${line.left}%` }} /></span>
               </div>
             ))}
           </>
@@ -697,6 +697,29 @@ function InfoCard({ message }) {
     );
   }
   return <div className="ai-chat-info is-notice" role="status">{data.text}</div>;
+}
+
+// What is left of the ChatGPT plan, under the head while a ChatGPT model is picked: each limit's
+// share left and when it resets, as the last answer reported them.
+function PlanMeter({ usage }) {
+  const lines = usage.windows.map((window) => windowLeft(window));
+  return (
+    <div className="ai-chat-plan" role="status" aria-label="ChatGPT plan left">
+      {lines.map((line) => (
+        <div
+          key={line.name}
+          className="ai-chat-plan-line"
+          data-tone={line.tone}
+          title={line.resets ? `${line.name} resets ${line.resets}` : line.name}
+        >
+          <span className="ai-chat-plan-name">{line.name.replace(/ limit$/, "")}</span>
+          <span className="ai-chat-info-bar"><span style={{ width: `${line.left}%` }} /></span>
+          <span className="ai-chat-plan-left">{`${line.left}% left`}</span>
+          {line.resets && <span className="ai-chat-plan-resets">{line.resets.replace(/^in /, "↻ ")}</span>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // The chat history: earlier chats, newest first, typed to filter; Enter opens one.
@@ -1030,11 +1053,9 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         break;
       case "usage": {
         const months = tokenMonths(status?.tokens);
-        let plan = [];
-        if (status?.providers?.chatgpt?.ready && electronApi?.ai?.usage) {
-          const result = await electronApi.ai.usage("chatgpt");
-          plan = (result?.ok ? result.value?.windows ?? [] : []).map((window) => describeWindow(window));
-        }
+        const plan = status?.providers?.chatgpt?.ready
+          ? (status.chatgptUsage?.windows ?? []).map((window) => windowLeft(window))
+          : [];
         chat.addInfo("usage", { chat: chatUsage(chat.messages), month: months[0] ?? null, plan });
         break;
       }
@@ -1289,6 +1310,9 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         </button>
       </div>
 
+      {status?.model?.provider === "chatgpt" && status.chatgptUsage?.windows?.length > 0 && (
+        <PlanMeter usage={status.chatgptUsage} />
+      )}
       {isHistoryOpen && (
         <HistoryMenu
           chats={chat.pastChats}

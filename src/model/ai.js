@@ -146,6 +146,19 @@ export function describeWindow(window, nowMs = Date.now()) {
   };
 }
 
+// What is left of a plan's limit, for the chat panel: { name: "5-hour limit", left: 34,
+// resets: "in 1 h 52 min" or "", tone } (amber at 20 % left or less, red when none is left).
+export function windowLeft(window, nowMs = Date.now()) {
+  const used = Math.max(0, Math.min(100, Math.round(window.usedPercent ?? 0)));
+  const left = 100 - used;
+  return {
+    name: windowName(window),
+    left,
+    resets: window.resetsAt ? formatResetsIn(window.resetsAt, nowMs) : "",
+    tone: left <= 0 ? "full" : left <= 20 ? "high" : "ok",
+  };
+}
+
 // "tmdrbsla123@gmail.com · Plus · Research Factory": the parts the account has.
 export function accountLine(account) {
   if (!account) {
