@@ -329,3 +329,16 @@ test("a turn with pictures goes in each wire's own picture shape", async () => {
   // Text turns stay plain text.
   assert.equal(requestBody({ wire: "chat", model: "m", system: "s", messages: [{ role: "user", content: "plain" }] }).messages[1].content, "plain");
 });
+
+test("a PDF goes as each wire's document part", () => {
+  const messages = [{ role: "user", content: [{ type: "file", mediaType: "application/pdf", data: "UERG", name: "r.pdf" }] }];
+  assert.deepEqual(requestBody({ wire: "anthropic", model: "m", system: "s", messages }).messages[0].content, [
+    { type: "document", source: { type: "base64", media_type: "application/pdf", data: "UERG" }, title: "r.pdf" },
+  ]);
+  assert.deepEqual(requestBody({ wire: "responses", model: "m", system: "s", messages }).input[0].content, [
+    { type: "input_file", filename: "r.pdf", file_data: "data:application/pdf;base64,UERG" },
+  ]);
+  assert.deepEqual(requestBody({ wire: "chat", model: "m", system: "s", messages }).messages[1].content, [
+    { type: "file", file: { filename: "r.pdf", file_data: "data:application/pdf;base64,UERG" } },
+  ]);
+});

@@ -695,7 +695,7 @@ function InfoCard({ message }) {
         <div className="ai-chat-info-row"><span>Access</span><span>{data.access}</span></div>
         <div className="ai-chat-info-row"><span>Attached notes</span><span>{data.notes.length > 0 ? data.notes.join(", ") : "None"}</span></div>
         <div className="ai-chat-info-row"><span>Earlier messages</span><span>{data.turns}</span></div>
-        <div className="ai-chat-info-row"><span>Pictures</span><span>{data.pictures}</span></div>
+        <div className="ai-chat-info-row"><span>Pictures and files</span><span>{data.pictures}</span></div>
         <div className="ai-chat-info-row is-total"><span>About</span><span>{`${data.estimate.toLocaleString("en-US")} tokens before any tool`}</span></div>
       </div>
     );
@@ -824,7 +824,7 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert
       <div className="ai-chat-meta">
         <span>{formatTokens(message.usage) || "Tokens not reported"}</span>
         {Number.isFinite(message.noteCount) && <span>{message.noteCount === 1 ? "1 note sent" : `${message.noteCount} notes sent`}</span>}
-        {message.pictures > 0 && <span>{message.pictures === 1 ? "1 picture" : `${message.pictures} pictures`}</span>}
+        {message.pictures > 0 && <span>{message.pictures === 1 ? "1 attachment" : `${message.pictures} attachments`}</span>}
         <span className="ai-chat-meta-actions">
           {words && (
             <button
@@ -1072,7 +1072,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
           turns: Math.min(20, chat.messages.filter((message) => message.role !== "info").length),
           estimate: chat.estimate.tokens,
           pictures: chat.images
-            ? `${chat.estimate.pictures} (sent as they are; text in them is not screened)`
+            ? `${chat.estimate.pictures} (text files are screened; pictures and PDFs go as they are)`
             : "Off (/images on to send them)",
         });
         break;
@@ -1099,8 +1099,8 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         const next = /^off/i.test(args) ? false : /^on/i.test(args) ? true : !chat.images;
         chat.setImages(next);
         notice(next
-          ? "Pictures in notes now go with your messages. Text in them is not screened."
-          : "Pictures in notes are no longer sent; their places are marked in the text.");
+          ? "Pictures and files in notes now go with your messages. Text in pictures and PDFs is not screened."
+          : "Pictures and files in notes are no longer sent; their places are marked in the text.");
         break;
       }
       case "access": {
@@ -1489,7 +1489,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             {chat.pending.pictures > 0 && (
               <div className="ai-box-hidden" role="note">
                 <ImagePlus size={12} aria-hidden="true" />
-                {`${chat.pending.pictures === 1 ? "1 picture goes" : `${chat.pending.pictures} pictures go`} as it is: text in pictures is not screened.`}
+                {`${chat.pending.pictures === 1 ? "1 attachment goes" : `${chat.pending.pictures} attachments go`} with it: text in pictures and PDFs is not screened.`}
               </div>
             )}
             {(() => {
@@ -1702,7 +1702,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             <span className="ai-chat-estimate" title="A rough count of what the next message sends">
               {[
                 chat.sendingNotes.length === 1 ? "1 note" : `${chat.sendingNotes.length} notes`,
-                chat.estimate.pictures > 0 ? (chat.estimate.pictures === 1 ? "1 picture" : `${chat.estimate.pictures} pictures`) : null,
+                chat.estimate.pictures > 0 ? (chat.estimate.pictures === 1 ? "1 attachment" : `${chat.estimate.pictures} attachments`) : null,
                 `about ${chat.estimate.tokens.toLocaleString("en-US")} tokens`,
               ].filter(Boolean).join(" · ")}
             </span>

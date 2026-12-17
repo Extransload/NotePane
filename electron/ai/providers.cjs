@@ -433,13 +433,23 @@ function wholeAnswer(wire, body) {
   }
 }
 
-// A turn's content in a wire's own shape. `content` is text, or parts: { type: "text", text } and
-// { type: "image", mediaType, data (base64) } (AI chat sends pictures from notes that way).
+// A turn's content in a wire's own shape. `content` is text, or parts: { type: "text", text },
+// { type: "image", mediaType, data (base64) } and { type: "file", mediaType, data, name } for a
+// PDF (AI chat sends what notes hold that way).
 function wireContent(wire, role, content) {
   if (!Array.isArray(content)) {
     return content;
   }
   return content.map((part) => {
+    if (part.type === "file") {
+      const url = `data:${part.mediaType};base64,${part.data}`;
+      if (wire === "anthropic") {
+        return { type: "document", source: { type: "base64", media_type: part.mediaType, data: part.data }, title: part.name };
+      }
+      return wire === "responses"
+        ? { type: "input_file", filename: part.name, file_data: url }
+        : { type: "file", file: { filename: part.name, file_data: url } };
+    }
     if (part.type === "image") {
       const url = `data:${part.mediaType};base64,${part.data}`;
       if (wire === "anthropic") {

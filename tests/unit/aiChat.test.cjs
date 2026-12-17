@@ -240,7 +240,7 @@ test("a chat reads as Markdown, with its title, tokens, and blocks as one line e
   assert.match(buildCompactRequest(messages).system, /keep their ids such as n3 exactly/);
 });
 
-test("pictures in a note become numbered markers; web pictures and those past the limit say they were not sent", async () => {
+test("pictures in a note become numbered markers, and those past the limit say they were not sent", async () => {
   const { extractImages, countNoteImages, withImages } = await load();
   let count = 0;
   const next = () => (count < 2 ? (count += 1) : null);
@@ -251,16 +251,18 @@ test("pictures in a note become numbered markers; web pictures and those past th
     "![logo](https://example.com/logo.png)",
     "![third](notepane-asset://local/def.png)",
   ].join("\n"), next);
-  assert.equal(markdown, "# 요금\n[image 1: 표]\n[image 2]\n[image on the web: logo, not sent]\n[image: third, not sent]");
+  assert.equal(markdown, "# 요금\n[image 1: 표]\n[image 2]\n[image: logo, not sent]\n[image: third, not sent]");
   assert.deepEqual(images, [
-    { number: 1, url: "notepane-asset://local/abc.png", alt: "표" },
-    { number: 2, url: "data:image/png;base64,AAAA", alt: "" },
+    { number: 1, url: "notepane-asset://local/abc.png", alt: "표", kind: "image", name: "표" },
+    { number: 2, url: "data:image/png;base64,AAAA", alt: "", kind: "image", name: "" },
   ]);
   assert.equal(countNoteImages([
     { type: "image", props: { url: "notepane-asset://local/a.png" }, children: [] },
     { type: "paragraph", children: [{ type: "image", props: { url: "data:image/png;base64,A" }, children: [] }] },
     { type: "image", props: { url: "https://example.com/x.png" }, children: [] },
-  ]), 2);
+    { type: "file", props: { url: "notepane-asset://local/b.pdf" }, children: [] },
+    { type: "file", props: { url: "notepane-asset://local/c.mp4" }, children: [] },
+  ]), 4);
   assert.equal(withImages("hi", []), "hi");
   assert.deepEqual(withImages("hi", [{ label: "Image 1", mediaType: "image/jpeg", data: "QQ" }]), [
     { type: "text", text: "hi" },
@@ -276,6 +278,35 @@ test("a captioned picture, written as an HTML figure, reads as a picture with it
     "B2C는 1.5배.\n<figure><img alt=\"price.png\" src=\"notepane-asset://local/abc.png\"><figcaption>요금 &amp; 할인</figcaption></figure>\n<img src=\"https://example.com/a.png\" alt=\"a\">",
     () => (count += 1),
   );
-  assert.equal(markdown, "B2C는 1.5배.\n[image 1: 요금 & 할인]\n[image on the web: a, not sent]");
-  assert.deepEqual(images, [{ number: 1, url: "notepane-asset://local/abc.png", alt: "요금 & 할인" }]);
+  assert.equal(markdown, "B2C는 1.5배.\n[image 1: 요금 & 할인]\n[image 2: a]");
+  assert.deepEqual(images.map((image) => image.url), ["notepane-asset://local/abc.png", "https://example.com/a.png"]);
+});
+
+test("attached files become numbered file markers; video and sound are marked as not read", async () => {
+  const { extractImages, withImages } = await load();
+  let count = 0;
+  const { markdown, images } = extractImages([
+    "[usd_krw_source.html](notepane-asset://local/aaa.html)",
+    "[report.pdf](notepane-asset://local/bbb.pdf)",
+    "![clip.mp4](notepane-asset://local/ccc.mp4)",
+    "<audio src=\"notepane-asset://local/ddd.mp3\" controls></audio>",
+    "[a web page](https://example.com/page)",
+  ].join("\n"), () => (count += 1));
+  assert.equal(markdown, [
+    "[file 1: usd_krw_source.html]",
+    "[file 2: report.pdf]",
+    "[video or sound: clip.mp4, not read]",
+    "[sound: ddd.mp3, not read]",
+    "[a web page](https://example.com/page)",
+  ].join("\n"));
+  assert.deepEqual(images.map((image) => [image.kind, image.name]), [["file", "usd_krw_source.html"], ["file", "report.pdf"]]);
+  assert.deepEqual(withImages("q", [
+    { label: "File 1", text: "body" },
+    { label: "File 2", document: { mediaType: "application/pdf", data: "UERG", name: "report.pdf" } },
+  ]), [
+    { type: "text", text: "q" },
+    { type: "text", text: "File 1\nbody" },
+    { type: "text", text: "File 2" },
+    { type: "file", mediaType: "application/pdf", data: "UERG", name: "report.pdf" },
+  ]);
 });

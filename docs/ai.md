@@ -202,18 +202,24 @@ answer and the operations are `src/model/aiChat.js`.
   folder names and the last 20 messages. Sensitive text is held back as in the AI box, in tool
   results too. The field gives a rough token estimate before sending; each answer shows the
   tokens the provider reported over all its rounds and how many notes were attached.
-- **Pictures.** A picture in a note the chat sends (attached, or read with `read_notes`) becomes
-  a marker in the note text (`[image 1: caption]`), and the picture itself goes with the user
-  turn after it, led by a line naming its number and note, as an image part (`{ type: "image",
-  mediaType, data }`, which `electron/ai/providers.cjs` writes in each wire's own shape). Pictures
-  the person pastes, drops or picks with the picture button go with that message alone, labelled
-  "Pasted picture". A picture is scaled to 1568 px on its longer side and sent as JPEG (PNG when
-  it has see-through parts; `src/editor/aiImages.js`). Only NotePane's own pictures
-  (`notepane-asset://`, `data:`) are read; a picture on the web is not fetched and its marker says
-  so. One answer sends at most 10 pictures; the rest are marked as not sent. Text inside a picture
-  cannot be screened for sensitive information, and the panel says so while it answers.
-  `/images off` stops sending a chat's note pictures (kept with the chat). The chat file keeps a
-  pasted picture's small preview, never the picture.
+- **Pictures and files.** A picture or an attached file in a note the chat sends (attached, or
+  read with `read_notes`) becomes a marker in the note text (`[image 1: caption]`,
+  `[file 2: name]`), and the thing itself goes with the user turn after it, led by a line naming
+  its number and note: a picture as an image part (`{ type: "image", mediaType, data }`), a PDF as
+  a file part (`{ type: "file", mediaType, data, name }`), and a text, HTML, data or code file as
+  its text (an HTML file as what it shows, without scripts and styles; cut at 100,000
+  characters). `electron/ai/providers.cjs` writes each part in its wire's own shape (Anthropic
+  `image`/`document`, Responses `input_image`/`input_file`, chat completions
+  `image_url`/`file`). Pictures the person pastes, drops or picks with the picture button go with
+  that message alone, labelled "Pasted picture". A picture is scaled to 1568 px on its longer side
+  and sent as JPEG (PNG when it has see-through parts); PDFs over 20 MB are not sent
+  (`src/editor/aiImages.js`). NotePane's own files and `data:` pictures are read in the window; a
+  picture on the web is fetched by the main process (IPC `ai:fetch-file`, at most 25 MB). Video,
+  sound and files that are neither text nor PDF are marked as not read. One answer sends at most
+  50 pictures and files; the rest are marked as not sent. A file's text is screened for sensitive
+  information like the notes; text inside a picture or PDF cannot be, and the panel says so while
+  it answers. `/images off` stops sending a chat's note pictures and files (kept with the chat).
+  The chat file keeps a pasted picture's small preview, never the picture.
 - **Looking through notes.** With access set to **All notes** (the default, the button under the
   field), the model may call tools before it answers, as text blocks it writes and stops after:
   `list_notes` (every note's id, title, folder, tags, last edit and length, or one folder's),

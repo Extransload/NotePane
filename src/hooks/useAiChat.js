@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { electronApi } from "../constants.js";
 import { markdownToBlocksJSON, noteToMarkdown } from "../editor/noteConversion.js";
-import { loadImageForAi } from "../editor/aiImages.js";
+import { loadFileForAi, loadImageForAi } from "../editor/aiImages.js";
 import {
   buildChatRequest,
   buildCompactRequest,
@@ -245,18 +245,41 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
       const ref = book.refFor(note.id);
       const title = titleOf(note);
       const { markdown, images: found } = extractImages(redactSensitive(await noteToMarkdown(note), redaction), nextNumber);
-      queued.push(...found.map((image) => ({ ...image, label: `Image ${image.number} (in note ${ref}, "${title}")` })));
+      queued.push(...found.map((image) => ({
+        ...image,
+        label: image.kind === "file"
+          ? `File ${image.number}, ${image.name} (in note ${ref}, "${title}")`
+          : `Image ${image.number} (in note ${ref}, "${title}")`,
+      })));
       return markdown;
     };
-    // The queued pictures, read and ready to send; one that cannot be read says so instead.
+    // The queued pictures and files, read and ready to send; one that cannot be read says why.
+    // A file read as text is screened for sensitive text like the notes; pictures and PDFs go as
+    // they are.
     const takeQueued = async () => {
       const taking = queued;
       queued = [];
-      const loaded = await Promise.all(taking.map(async (image) => ({ image, picture: await loadImageForAi(image.url) })));
-      sentPictures += loaded.filter((entry) => entry.picture).length;
-      return loaded.map(({ image, picture }) => (picture
-        ? { label: image.label, mediaType: picture.mediaType, data: picture.data }
-        : { label: `${image.label} could not be read, so it was not sent.`, missing: true }));
+      const loaded = await Promise.all(taking.map(async (item) => {
+        if (item.kind !== "file") {
+          const picture = await loadImageForAi(item.url);
+          return picture
+            ? { label: item.label, mediaType: picture.mediaType, data: picture.data }
+            : { label: `${item.label} could not be read, so it was not sent.`, missing: true };
+        }
+        const file = await loadFileForAi(item.url, item.name);
+        if (file.kind === "text") {
+          return { label: item.label, text: redactSensitive(file.text, redaction) };
+        }
+        if (file.kind === "pdf") {
+          return { label: item.label, document: { mediaType: file.mediaType, data: file.data, name: item.name || "document.pdf" } };
+        }
+        if (file.kind === "image") {
+          return { label: item.label, mediaType: file.mediaType, data: file.data };
+        }
+        return { label: `${item.label} was not sent: ${file.reason}.`, missing: true };
+      }));
+      sentPictures += loaded.filter((entry) => !entry.missing).length;
+      return loaded;
     };
     const parts = (text, pictures) => {
       const sent = pictures.filter((picture) => !picture.missing);

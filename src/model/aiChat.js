@@ -80,7 +80,7 @@ export function estimateTokens(text) {
 const INTRO_RULES = [
   "You are the AI chat inside NotePane, a note-taking app. You help the person with their notes: answer questions, find notes, summarize, compare, and propose changes.",
   "Unless they ask for another language, answer in the language they write in. Keep names, numbers, links and code exactly as written. Use Markdown where it helps.",
-  "Pictures in notes show in the note text as [image 1], [image 2] and so on. The pictures themselves come with the message after the text, each led by its number, so you can read them. A marker that says \"not sent\" is a picture you did not get: say so if it matters. The person can also paste pictures into the chat; those come labelled \"Pasted picture\". Pasting pictures is the only way to add files.",
+  "Pictures and attached files in notes show in the note text as [image 1], [file 2] and so on. The pictures and files themselves come with the message after the text, each led by its number, so you can read them: a text, HTML or data file as its text, a PDF as a document. A marker that says \"not sent\" or \"not read\" is something you did not get: say so if it matters. The person can also paste pictures into the chat; those come labelled \"Pasted picture\".",
 ];
 
 const ATTACHED_ONLY_RULES = [
@@ -335,16 +335,28 @@ export async function runChatTool(call, { notes, folders, book, titleOf, textOf,
 }
 
 // ---------------------------------------------------------------------------
-// Pictures.
+// Pictures and attached files.
 
-// Pictures one answer may send in all; past that, a picture's marker says it was not sent.
-export const CHAT_IMAGE_LIMIT = 10;
-// A rough token count for one picture, for the estimate (a picture is scaled to 1568 px at most).
+// Pictures and files one answer may send in all (providers take about 100 pictures a request);
+// past that, a marker says it was not sent.
+export const CHAT_IMAGE_LIMIT = 50;
+// A rough token count for one picture or file, for the estimate (a picture is scaled to 1568 px).
 export const IMAGE_TOKENS = 1500;
 
-// A picture as the note's Markdown writes it: `![alt](url)`, or, with a caption, the HTML figure
-// BlockNote writes (`<figure><img alt src><figcaption>…</figcaption></figure>`), or a bare <img>.
-const MARKDOWN_IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<figure>\s*(<img\b[^>]*>)\s*(?:<figcaption>([\s\S]*?)<\/figcaption>)?\s*<\/figure>|(<img\b[^>]*>)/g;
+// How a note's Markdown writes what it holds besides text: a picture `![alt](url)`, or, with a
+// caption, the HTML figure BlockNote writes (`<figure><img alt src><figcaption>…</figcaption>
+// </figure>`), or a bare <img>; an attached file `[name](notepane-asset://…)`; a sound <audio>.
+const MARKDOWN_IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<figure>\s*(<img\b[^>]*>)\s*(?:<figcaption>([\s\S]*?)<\/figcaption>)?\s*<\/figure>|(<img\b[^>]*>)|(?<!!)\[([^\]\n]*)\]\((notepane-asset:\/\/[^)\s]+)\)|(<(?:audio|video)\b[^>]*>(?:\s*<\/(?:audio|video)>)?)/g;
+
+// Video and sound cannot be read; a picture block's file with one of these endings is a video.
+const MEDIA_EXTENSION = /\.(mp4|mov|m4v|webm|mkv|avi|mp3|m4a|wav|aac|ogg|flac)$/i;
+
+function fileName(url) {
+  if (/^data:/.test(url)) {
+    return "";
+  }
+  return decodeURIComponent(String(url).split(/[?#]/)[0].split("/").pop() ?? "");
+}
 
 function htmlAttribute(tag, name) {
   return tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, "i"))?.[1] ?? "";
@@ -355,43 +367,53 @@ function plainCaption(html) {
   return String(html ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").trim();
 }
 
-// Pictures NotePane can read itself: its own stored files and pictures held in the note.
+// What NotePane can fetch to send: its own stored files, pictures held in the note, and the web.
 export function isReadableImageUrl(url) {
-  return /^notepane-asset:\/\//.test(url) || /^data:image\//.test(url);
+  return /^(notepane-asset:\/\/|data:image\/|https?:\/\/)/.test(url);
 }
 
 /**
- * A note's Markdown with each picture replaced by a marker, and the pictures to send.
- * `next(url)` gives the next picture's number, or null when no more may be sent (the limit, or
- * pictures turned off); a picture on the web is not fetched and says so.
- * Returns { markdown, images: [{ number, url, alt }] }.
+ * A note's Markdown with each picture and attached file replaced by a marker, and what to send.
+ * `next(url)` gives the next number, or null when no more may be sent (the limit, or pictures and
+ * files turned off). Video and sound are marked as not read.
+ * Returns { markdown, images: [{ number, url, alt, kind: "image" | "file", name }] }.
  */
 export function extractImages(markdown, next) {
   const images = [];
-  const text = String(markdown ?? "").replace(MARKDOWN_IMAGE, (_, markdownAlt, markdownUrl, figureTag, figcaption, bareTag) => {
+  const text = String(markdown ?? "").replace(MARKDOWN_IMAGE, (_, markdownAlt, markdownUrl, figureTag, figcaption, bareTag, fileLabel, fileUrl, mediaTag) => {
+    if (mediaTag) {
+      const name = fileName(htmlAttribute(mediaTag, "src"));
+      return `[${/^<audio/i.test(mediaTag) ? "sound" : "video"}${name ? `: ${name}` : ""}, not read]`;
+    }
+    const isFile = Boolean(fileUrl);
     const tag = figureTag ?? bareTag;
-    const url = tag ? htmlAttribute(tag, "src") : markdownUrl;
-    const alt = tag ? plainCaption(figcaption) || htmlAttribute(tag, "alt") : markdownAlt;
-    const caption = alt.trim() ? `: ${alt.trim()}` : "";
+    const url = isFile ? fileUrl : tag ? htmlAttribute(tag, "src") : markdownUrl;
+    const alt = (isFile ? fileLabel : tag ? plainCaption(figcaption) || htmlAttribute(tag, "alt") : markdownAlt).trim();
+    const caption = alt ? `: ${alt}` : "";
+    if (MEDIA_EXTENSION.test(fileName(url)) || MEDIA_EXTENSION.test(alt)) {
+      return `[video or sound${caption}, not read]`;
+    }
+    const kind = isFile ? "file" : "image";
     if (!isReadableImageUrl(url)) {
-      return `[image on the web${caption}, not sent]`;
+      return `[${kind}${caption}, not sent]`;
     }
     const number = next(url);
     if (number === null) {
-      return `[image${caption}, not sent]`;
+      return `[${kind}${caption}, not sent]`;
     }
-    images.push({ number, url, alt: alt.trim() });
-    return `[image ${number}${caption}]`;
+    images.push({ number, url, alt, kind, name: alt || fileName(url) });
+    return `[${kind} ${number}${caption}]`;
   });
   return { markdown: text, images };
 }
 
-// How many pictures NotePane could send from a note, for the estimate.
+// How many pictures and files NotePane could send from a note, for the estimate.
 export function countNoteImages(blocks) {
   let count = 0;
   const walk = (list) => {
     for (const block of Array.isArray(list) ? list : []) {
-      if (block?.type === "image" && isReadableImageUrl(block.props?.url ?? "")) {
+      const url = block?.props?.url ?? "";
+      if ((block?.type === "image" || block?.type === "file") && isReadableImageUrl(url) && !MEDIA_EXTENSION.test(fileName(url))) {
         count += 1;
       }
       walk(block?.children);
@@ -402,8 +424,9 @@ export function countNoteImages(blocks) {
 }
 
 /**
- * A user turn with pictures: its text, then each picture led by a line saying which it is.
- * `images`: [{ label, mediaType, data }] already loaded. Text alone when there are none.
+ * A user turn with pictures and files: its text, then each led by a line saying which it is.
+ * `images`: [{ label, mediaType, data }] for a picture, { label, document: { mediaType, data,
+ * name } } for a PDF, { label, text } for a file read as text. Text alone when there are none.
  */
 export function withImages(text, images) {
   if (images.length === 0) {
@@ -411,10 +434,15 @@ export function withImages(text, images) {
   }
   return [
     { type: "text", text },
-    ...images.flatMap((image) => [
-      { type: "text", text: image.label },
-      { type: "image", mediaType: image.mediaType, data: image.data },
-    ]),
+    ...images.flatMap((image) => {
+      if (typeof image.text === "string") {
+        return [{ type: "text", text: `${image.label}\n${image.text}` }];
+      }
+      if (image.document) {
+        return [{ type: "text", text: image.label }, { type: "file", ...image.document }];
+      }
+      return [{ type: "text", text: image.label }, { type: "image", mediaType: image.mediaType, data: image.data }];
+    }),
   ];
 }
 
@@ -575,7 +603,7 @@ export const CHAT_COMMANDS = [
   { name: "model", args: "[name]", kind: "local", description: "Pick the model" },
   { name: "effort", args: "[level]", kind: "local", description: "How long the model thinks before answering" },
   { name: "access", args: "all | attached", kind: "local", description: "Let it read every note, or only the attached ones" },
-  { name: "images", args: "on | off", kind: "local", description: "Send the pictures in notes, or not" },
+  { name: "images", args: "on | off", kind: "local", description: "Send the pictures and files in notes, or not" },
   { name: "add", args: "<note or folder>", kind: "local", description: "Attach a note or folder" },
   { name: "retry", kind: "local", description: "Ask the last message again" },
   { name: "compact", kind: "local", description: "Sum up this chat so far, so later messages send less" },

@@ -198,6 +198,7 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
     }),
     cancel: (requestId) => ipcRenderer.invoke("ai:cancel", requestId),
     chatLoad: () => ipcRenderer.invoke("ai:chat-load"),
+    fetchFile: (url) => ipcRenderer.invoke("ai:fetch-file", url),
     chatSave: (chat) => ipcRenderer.invoke("ai:chat-save", chat),
     onStatus: (callback) => {
       const listener = (_event, status) => callback(status);

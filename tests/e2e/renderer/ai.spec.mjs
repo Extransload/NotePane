@@ -1094,7 +1094,7 @@ test("pictures in an attached note go to the model as pictures, pasted ones too,
   const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
   await input.fill("/add Public API");
   await page.keyboard.press("Enter");
-  await expect(chatPanel(page)).toContainText("1 picture · about");
+  await expect(chatPanel(page)).toContainText("1 attachment · about");
 
   await input.fill("이 페이지 요약 가능?");
   await page.keyboard.press("Enter");
@@ -1109,9 +1109,9 @@ test("pictures in an attached note go to the model as pictures, pasted ones too,
   expect(parts[2]).toMatchObject({ type: "image", mediaType: "image/jpeg" });
   expect(parts[2].data.length).toBeGreaterThan(20);
   // While it is answered, the panel says the picture goes unscreened.
-  await expect(chatPanel(page)).toContainText("1 picture goes as it is");
+  await expect(chatPanel(page)).toContainText("1 attachment goes with it");
   await page.evaluate(() => window.fakeAi.supply(["요금표에는 빨간 칸 하나가 있어요."]));
-  await expect(chatPanel(page).locator(".ai-chat-message.is-assistant").last()).toContainText("1 picture");
+  await expect(chatPanel(page).locator(".ai-chat-message.is-assistant").last()).toContainText("1 attachment");
 
   // A pasted picture goes with the next message alone, shown in the bubble.
   await input.focus();
@@ -1136,11 +1136,64 @@ test("pictures in an attached note go to the model as pictures, pasted ones too,
 
   await input.fill("/images off");
   await page.keyboard.press("Enter");
-  await expect(chatPanel(page)).toContainText("Pictures in notes are no longer sent");
+  await expect(chatPanel(page)).toContainText("Pictures and files in notes are no longer sent");
   await input.fill("다시");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await asks(page)).length).toBe(3);
   const third = (await asks(page))[2];
   expect(typeof third.messages.at(-1).content).toBe("string");
   expect(third.system).toContain("[image: 요금표, not sent]");
+});
+
+test("attached files go too: HTML as its screened text, a PDF as a document, a web picture fetched; video is marked", async ({ page }) => {
+  const props = { backgroundColor: "default", textAlignment: "left" };
+  await page.addInitScript(() => {
+    // NotePane's own files as the asset protocol would give them.
+    const assets = {
+      "notepane-asset://local/aaa.html": ["text/html", "<html><head><title>USD KRW</title><style>p{}</style><script>alert(1)</script></head><body><p>1 USD = 1,380 KRW</p><p>password: hunter22</p></body></html>"],
+      "notepane-asset://local/bbb.pdf": ["application/pdf", "%PDF-1.4 fake"],
+    };
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (url, ...rest) => {
+      const entry = assets[String(url).replace(/\?original$/, "")];
+      return entry ? Promise.resolve(new Response(entry[1], { headers: { "content-type": entry[0] } })) : realFetch(url, ...rest);
+    };
+  });
+  await page.addInitScript(installFakeBridge, { enabled: true, workspace: { folders: [], notes: [{ id: "files", title: "Rates", blocksJSON: JSON.stringify([
+    { id: "a", type: "file", props: { ...props, url: "notepane-asset://local/aaa.html", name: "usd_krw_source.html", caption: "" }, children: [] },
+    { id: "b", type: "file", props: { ...props, url: "notepane-asset://local/bbb.pdf", name: "report.pdf", caption: "" }, children: [] },
+    { id: "c", type: "video", props: { ...props, url: "notepane-asset://local/ccc.mp4", name: "clip.mp4", caption: "", showPreview: true, previewWidth: 300 }, children: [] },
+    { id: "d", type: "image", props: { ...props, url: "https://example.com/chart.png", name: "chart.png", caption: "Chart", showPreview: true, previewWidth: 200 }, children: [] },
+  ]) }] } });
+  await page.addInitScript((pixel) => {
+    window.blocknoteSticky.ai.fetchFile = async (url) => {
+      window.fakeAi.calls.push(["fetchFile", url]);
+      return { ok: true, value: { mediaType: "image/png", data: pixel.replace(/^data:[^,]*,/, "") } };
+    };
+  }, RED_PIXEL);
+  await page.goto("/");
+  await expect(blockText(page, "p1")).toBeVisible();
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await input.fill("/add Rates");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("3 attachments · about");
+  await input.fill("환율이 얼마야?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const [request] = await asks(page);
+  expect(request.system).toContain("[file 1: usd_krw_source.html]");
+  expect(request.system).toContain("[file 2: report.pdf]");
+  expect(request.system).toMatch(/\[video or sound: clip\.mp4, not read\]|\[video: .*not read\]/);
+  expect(request.system).toContain("[image 3: Chart]");
+  const parts = request.messages.at(-1).content;
+  const html = parts.find((part) => part.type === "text" && part.text.startsWith("File 1, usd_krw_source.html"));
+  expect(html.text).toContain("USD KRW");
+  expect(html.text).toContain("1 USD = 1,380 KRW");
+  expect(html.text).not.toContain("alert(1)");
+  // A file's text is screened like the notes.
+  expect(html.text).not.toContain("hunter22");
+  expect(parts.find((part) => part.type === "file")).toMatchObject({ mediaType: "application/pdf", name: "report.pdf" });
+  expect(parts.filter((part) => part.type === "image")).toHaveLength(1);
+  expect(await calls(page)).toContainEqual(["fetchFile", "https://example.com/chart.png"]);
 });

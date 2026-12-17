@@ -67,7 +67,7 @@ const { createGoogleAuth, createSecretsStore } = require("./sync/googleAuth.cjs"
 const { createSyncEngine } = require("./sync/syncEngine.cjs");
 const { createAiService } = require("./ai/aiService.cjs");
 const { createChatGpt, headerWindows } = require("./ai/chatgpt.cjs");
-const { serializeAiError } = require("./ai/errors.cjs");
+const { AiError, serializeAiError } = require("./ai/errors.cjs");
 const { applyNoteBatch } = require("./noteBatch.cjs");
 const packageInfo = require("../package.json");
 
@@ -143,6 +143,8 @@ let syncEngine = null;
 let aiService = null;
 // The answers on their way, by the request ID the renderer gave, so `ai:cancel` can stop one.
 const aiRequests = new Map();
+// The largest picture or file from the web AI chat fetches to send (ai:fetch-file).
+const AI_FETCH_LIMIT = 25 * 1024 * 1024;
 // How long a quit waits for the last sync round before it goes on (design 3.3: upload on quit).
 const SYNC_QUIT_FLUSH_TIMEOUT_MS = 5000;
 let quitting = false;
@@ -2578,9 +2580,15 @@ function installIpcHandlers() {
     };
     try {
       // A turn is text, or text and picture parts (AI chat): anything else in a part is dropped.
-      const partOf = (part) => (part?.type === "image" && /^image\/[\w.+-]+$/.test(part.mediaType ?? "") && typeof part.data === "string"
-        ? { type: "image", mediaType: part.mediaType, data: part.data }
-        : { type: "text", text: String(part?.text ?? "") });
+      const partOf = (part) => {
+        if (part?.type === "image" && /^image\/[\w.+-]+$/.test(part.mediaType ?? "") && typeof part.data === "string") {
+          return { type: "image", mediaType: part.mediaType, data: part.data };
+        }
+        if (part?.type === "file" && part.mediaType === "application/pdf" && typeof part.data === "string") {
+          return { type: "file", mediaType: part.mediaType, data: part.data, name: String(part.name ?? "document.pdf") };
+        }
+        return { type: "text", text: String(part?.text ?? "") };
+      };
       const messages = Array.isArray(payload?.messages)
         ? payload.messages
           .filter((message) => message?.role === "user" || message?.role === "assistant")
@@ -2607,6 +2615,26 @@ function installIpcHandlers() {
   ipcMain.handle("ai:cancel", (_event, requestId) => {
     aiRequests.get(String(requestId ?? ""))?.abort();
   });
+  // A picture or file on the web that a note shows, for AI chat to send (the renderer's own fetch
+  // would be stopped by the site's CORS rules). One request, at most AI_FETCH_LIMIT bytes.
+  ipcMain.handle("ai:fetch-file", (_event, url) => runAiAction(async () => {
+    const address = String(url ?? "");
+    if (!/^https?:\/\//i.test(address)) {
+      throw new AiError("ai_fetch_failed", "Only web addresses can be fetched");
+    }
+    const response = await net.fetch(address, { redirect: "follow" });
+    if (!response.ok) {
+      throw new AiError("ai_fetch_failed", `The site answered ${response.status}`);
+    }
+    if (Number(response.headers.get("content-length") ?? 0) > AI_FETCH_LIMIT) {
+      throw new AiError("ai_fetch_failed", "The file is too large to send");
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > AI_FETCH_LIMIT) {
+      throw new AiError("ai_fetch_failed", "The file is too large to send");
+    }
+    return { mediaType: (response.headers.get("content-type") ?? "").split(";")[0].trim(), data: bytes.toString("base64") };
+  }));
   // The AI chat panel's conversation, kept on this device (local/ai-chat.json).
   ipcMain.handle("ai:chat-load", () => runAiAction(() => aiService.loadChat()));
   ipcMain.handle("ai:chat-save", (_event, chat) => runAiAction(() => aiService.saveChat(chat)));
