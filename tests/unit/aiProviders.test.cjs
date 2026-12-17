@@ -307,3 +307,25 @@ test("a conversation goes as its turns in each wire's own shape, after the instr
   assert.equal(responses.calls[0].body.instructions, "rules");
   assert.deepEqual(responses.calls[0].body.input, messages);
 });
+
+test("a turn with pictures goes in each wire's own picture shape", async () => {
+  const content = [{ type: "text", text: "Read this" }, { type: "image", mediaType: "image/jpeg", data: "QUJD" }];
+  const messages = [{ role: "user", content }];
+  const anthropic = requestBody({ wire: "anthropic", model: "m", system: "s", messages });
+  assert.deepEqual(anthropic.messages[0].content, [
+    { type: "text", text: "Read this" },
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "QUJD" } },
+  ]);
+  const responses = requestBody({ wire: "responses", model: "m", system: "s", messages });
+  assert.deepEqual(responses.input[0].content, [
+    { type: "input_text", text: "Read this" },
+    { type: "input_image", image_url: "data:image/jpeg;base64,QUJD" },
+  ]);
+  const chat = requestBody({ wire: "chat", model: "m", system: "s", messages });
+  assert.deepEqual(chat.messages[1].content, [
+    { type: "text", text: "Read this" },
+    { type: "image_url", image_url: { url: "data:image/jpeg;base64,QUJD" } },
+  ]);
+  // Text turns stay plain text.
+  assert.equal(requestBody({ wire: "chat", model: "m", system: "s", messages: [{ role: "user", content: "plain" }] }).messages[1].content, "plain");
+});

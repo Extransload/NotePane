@@ -239,3 +239,43 @@ test("a chat reads as Markdown, with its title, tokens, and blocks as one line e
   ].join("\n"));
   assert.match(buildCompactRequest(messages).system, /keep their ids such as n3 exactly/);
 });
+
+test("pictures in a note become numbered markers; web pictures and those past the limit say they were not sent", async () => {
+  const { extractImages, countNoteImages, withImages } = await load();
+  let count = 0;
+  const next = () => (count < 2 ? (count += 1) : null);
+  const { markdown, images } = extractImages([
+    "# 요금",
+    "![표](notepane-asset://local/abc.png)",
+    "![](data:image/png;base64,AAAA)",
+    "![logo](https://example.com/logo.png)",
+    "![third](notepane-asset://local/def.png)",
+  ].join("\n"), next);
+  assert.equal(markdown, "# 요금\n[image 1: 표]\n[image 2]\n[image on the web: logo, not sent]\n[image: third, not sent]");
+  assert.deepEqual(images, [
+    { number: 1, url: "notepane-asset://local/abc.png", alt: "표" },
+    { number: 2, url: "data:image/png;base64,AAAA", alt: "" },
+  ]);
+  assert.equal(countNoteImages([
+    { type: "image", props: { url: "notepane-asset://local/a.png" }, children: [] },
+    { type: "paragraph", children: [{ type: "image", props: { url: "data:image/png;base64,A" }, children: [] }] },
+    { type: "image", props: { url: "https://example.com/x.png" }, children: [] },
+  ]), 2);
+  assert.equal(withImages("hi", []), "hi");
+  assert.deepEqual(withImages("hi", [{ label: "Image 1", mediaType: "image/jpeg", data: "QQ" }]), [
+    { type: "text", text: "hi" },
+    { type: "text", text: "Image 1" },
+    { type: "image", mediaType: "image/jpeg", data: "QQ" },
+  ]);
+});
+
+test("a captioned picture, written as an HTML figure, reads as a picture with its caption", async () => {
+  const { extractImages } = await load();
+  let count = 0;
+  const { markdown, images } = extractImages(
+    "B2C는 1.5배.\n<figure><img alt=\"price.png\" src=\"notepane-asset://local/abc.png\"><figcaption>요금 &amp; 할인</figcaption></figure>\n<img src=\"https://example.com/a.png\" alt=\"a\">",
+    () => (count += 1),
+  );
+  assert.equal(markdown, "B2C는 1.5배.\n[image 1: 요금 & 할인]\n[image on the web: a, not sent]");
+  assert.deepEqual(images, [{ number: 1, url: "notepane-asset://local/abc.png", alt: "요금 & 할인" }]);
+});

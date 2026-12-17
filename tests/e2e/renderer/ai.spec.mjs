@@ -1073,3 +1073,74 @@ test("with a ChatGPT model picked, the panel shows what is left of the plan; an 
   await page.keyboard.press("Enter");
   await expect(chatPanel(page).getByRole("note", { name: "Usage" })).toContainText("5-hour limit: 34% left · resets in 1 h 52 min");
 });
+
+const RED_PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+const PRICES = {
+  folders: [],
+  notes: [{
+    id: "prices",
+    title: "Public API 금액",
+    blocksJSON: JSON.stringify([
+      { id: "pp", type: "paragraph", props: { backgroundColor: "default", textColor: "default", textAlignment: "left" }, content: [{ type: "text", text: "B2C는 1.5배.", styles: {} }], children: [] },
+      { id: "pi", type: "image", props: { url: RED_PIXEL, caption: "요금표", name: "price.png", showPreview: true, previewWidth: 200, backgroundColor: "default", textAlignment: "left" }, children: [] },
+    ]),
+  }],
+};
+
+test("pictures in an attached note go to the model as pictures, pasted ones too, and /images off stops them", async ({ page }) => {
+  await openNote(page, { enabled: true, workspace: PRICES });
+  await answers(page, [{ supplied: true }, { chunks: ["붙여 넣은 그림도 봤어요."] }, { chunks: ["그림 없이 답해요."] }]);
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await input.fill("/add Public API");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("1 picture · about");
+
+  await input.fill("이 페이지 요약 가능?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const [first] = await asks(page);
+  // The note text carries the marker; the picture rides on the message, led by its label.
+  expect(first.system).toContain("[image 1: 요금표]");
+  expect(first.system).not.toContain("base64");
+  const parts = first.messages.at(-1).content;
+  expect(parts[0]).toEqual({ type: "text", text: "이 페이지 요약 가능?" });
+  expect(parts[1].text).toMatch(/^Image 1 \(in note n\d, "Public API 금액"\)$/);
+  expect(parts[2]).toMatchObject({ type: "image", mediaType: "image/jpeg" });
+  expect(parts[2].data.length).toBeGreaterThan(20);
+  // While it is answered, the panel says the picture goes unscreened.
+  await expect(chatPanel(page)).toContainText("1 picture goes as it is");
+  await page.evaluate(() => window.fakeAi.supply(["요금표에는 빨간 칸 하나가 있어요."]));
+  await expect(chatPanel(page).locator(".ai-chat-message.is-assistant").last()).toContainText("1 picture");
+
+  // A pasted picture goes with the next message alone, shown in the bubble.
+  await input.focus();
+  await page.evaluate(async (url) => {
+    const blob = await (await fetch(url)).blob();
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], "shot.png", { type: "image/png" }));
+    document.querySelector('[aria-label="Message AI"]').dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  }, RED_PIXEL);
+  await expect(chatPanel(page).getByRole("group", { name: "Pictures for the next message" }).locator("img")).toHaveCount(1);
+  await page.keyboard.type("이건?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(2);
+  const pasted = (await asks(page))[1].messages.at(-1).content;
+  expect(pasted.map((part) => part.text ?? part.type)).toEqual(["이건?", "Pasted picture 1", "image", expect.stringMatching(/^Image 1 /), "image"]);
+  await expect(chatPanel(page).locator(".ai-chat-message.is-user").last().locator("img")).toHaveCount(1);
+  await expect(chatPanel(page).getByRole("group", { name: "Pictures for the next message" })).toHaveCount(0);
+  // Kept chats hold the small preview, never the picture.
+  const saved = (await page.evaluate(() => window.fakeAi.savedChat)).chats[0].messages.find((message) => message.attachments);
+  expect(saved.attachments[0].data).toBeUndefined();
+  expect(saved.attachments[0].preview).toMatch(/^data:image\/png/);
+
+  await input.fill("/images off");
+  await page.keyboard.press("Enter");
+  await expect(chatPanel(page)).toContainText("Pictures in notes are no longer sent");
+  await input.fill("다시");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(3);
+  const third = (await asks(page))[2];
+  expect(typeof third.messages.at(-1).content).toBe("string");
+  expect(third.system).toContain("[image: 요금표, not sent]");
+});

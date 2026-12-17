@@ -2577,10 +2577,17 @@ function installIpcHandlers() {
       }
     };
     try {
+      // A turn is text, or text and picture parts (AI chat): anything else in a part is dropped.
+      const partOf = (part) => (part?.type === "image" && /^image\/[\w.+-]+$/.test(part.mediaType ?? "") && typeof part.data === "string"
+        ? { type: "image", mediaType: part.mediaType, data: part.data }
+        : { type: "text", text: String(part?.text ?? "") });
       const messages = Array.isArray(payload?.messages)
         ? payload.messages
           .filter((message) => message?.role === "user" || message?.role === "assistant")
-          .map((message) => ({ role: message.role, content: String(message.content ?? "") }))
+          .map((message) => ({
+            role: message.role,
+            content: Array.isArray(message.content) ? message.content.map(partOf) : String(message.content ?? ""),
+          }))
         : null;
       for await (const item of aiService.ask({
         system: String(payload?.system ?? ""),

@@ -80,6 +80,7 @@ export function estimateTokens(text) {
 const INTRO_RULES = [
   "You are the AI chat inside NotePane, a note-taking app. You help the person with their notes: answer questions, find notes, summarize, compare, and propose changes.",
   "Unless they ask for another language, answer in the language they write in. Keep names, numbers, links and code exactly as written. Use Markdown where it helps.",
+  "Pictures in notes show in the note text as [image 1], [image 2] and so on. The pictures themselves come with the message after the text, each led by its number, so you can read them. A marker that says \"not sent\" is a picture you did not get: say so if it matters. The person can also paste pictures into the chat; those come labelled \"Pasted picture\". Pasting pictures is the only way to add files.",
 ];
 
 const ATTACHED_ONLY_RULES = [
@@ -333,6 +334,90 @@ export async function runChatTool(call, { notes, folders, book, titleOf, textOf,
   };
 }
 
+// ---------------------------------------------------------------------------
+// Pictures.
+
+// Pictures one answer may send in all; past that, a picture's marker says it was not sent.
+export const CHAT_IMAGE_LIMIT = 10;
+// A rough token count for one picture, for the estimate (a picture is scaled to 1568 px at most).
+export const IMAGE_TOKENS = 1500;
+
+// A picture as the note's Markdown writes it: `![alt](url)`, or, with a caption, the HTML figure
+// BlockNote writes (`<figure><img alt src><figcaption>…</figcaption></figure>`), or a bare <img>.
+const MARKDOWN_IMAGE = /!\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<figure>\s*(<img\b[^>]*>)\s*(?:<figcaption>([\s\S]*?)<\/figcaption>)?\s*<\/figure>|(<img\b[^>]*>)/g;
+
+function htmlAttribute(tag, name) {
+  return tag.match(new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, "i"))?.[1] ?? "";
+}
+
+// The text of a caption, without tags and with HTML entities read.
+function plainCaption(html) {
+  return String(html ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").trim();
+}
+
+// Pictures NotePane can read itself: its own stored files and pictures held in the note.
+export function isReadableImageUrl(url) {
+  return /^notepane-asset:\/\//.test(url) || /^data:image\//.test(url);
+}
+
+/**
+ * A note's Markdown with each picture replaced by a marker, and the pictures to send.
+ * `next(url)` gives the next picture's number, or null when no more may be sent (the limit, or
+ * pictures turned off); a picture on the web is not fetched and says so.
+ * Returns { markdown, images: [{ number, url, alt }] }.
+ */
+export function extractImages(markdown, next) {
+  const images = [];
+  const text = String(markdown ?? "").replace(MARKDOWN_IMAGE, (_, markdownAlt, markdownUrl, figureTag, figcaption, bareTag) => {
+    const tag = figureTag ?? bareTag;
+    const url = tag ? htmlAttribute(tag, "src") : markdownUrl;
+    const alt = tag ? plainCaption(figcaption) || htmlAttribute(tag, "alt") : markdownAlt;
+    const caption = alt.trim() ? `: ${alt.trim()}` : "";
+    if (!isReadableImageUrl(url)) {
+      return `[image on the web${caption}, not sent]`;
+    }
+    const number = next(url);
+    if (number === null) {
+      return `[image${caption}, not sent]`;
+    }
+    images.push({ number, url, alt: alt.trim() });
+    return `[image ${number}${caption}]`;
+  });
+  return { markdown: text, images };
+}
+
+// How many pictures NotePane could send from a note, for the estimate.
+export function countNoteImages(blocks) {
+  let count = 0;
+  const walk = (list) => {
+    for (const block of Array.isArray(list) ? list : []) {
+      if (block?.type === "image" && isReadableImageUrl(block.props?.url ?? "")) {
+        count += 1;
+      }
+      walk(block?.children);
+    }
+  };
+  walk(blocks);
+  return count;
+}
+
+/**
+ * A user turn with pictures: its text, then each picture led by a line saying which it is.
+ * `images`: [{ label, mediaType, data }] already loaded. Text alone when there are none.
+ */
+export function withImages(text, images) {
+  if (images.length === 0) {
+    return text;
+  }
+  return [
+    { type: "text", text },
+    ...images.flatMap((image) => [
+      { type: "text", text: image.label },
+      { type: "image", mediaType: image.mediaType, data: image.data },
+    ]),
+  ];
+}
+
 // A note as `buildChatRequest` takes it; `titleOf` and `markdown` are already held back.
 export function describeChatNote(note, { ref, title, markdown, folders }) {
   return {
@@ -490,6 +575,7 @@ export const CHAT_COMMANDS = [
   { name: "model", args: "[name]", kind: "local", description: "Pick the model" },
   { name: "effort", args: "[level]", kind: "local", description: "How long the model thinks before answering" },
   { name: "access", args: "all | attached", kind: "local", description: "Let it read every note, or only the attached ones" },
+  { name: "images", args: "on | off", kind: "local", description: "Send the pictures in notes, or not" },
   { name: "add", args: "<note or folder>", kind: "local", description: "Attach a note or folder" },
   { name: "retry", kind: "local", description: "Ask the last message again" },
   { name: "compact", kind: "local", description: "Sum up this chat so far, so later messages send less" },

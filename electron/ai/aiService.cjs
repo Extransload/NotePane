@@ -126,6 +126,8 @@ function normalizeConversation(value, index = 0) {
     attached,
     includeCurrent: source.includeCurrent !== false,
     access: source.access === "attached" ? "attached" : "all",
+    // Whether pictures in notes go with the messages (/images).
+    images: source.images !== false,
   };
 }
 
@@ -381,7 +383,7 @@ function createAiService({
     const next = normalizeChat(chat);
     const [current] = next.chats;
     if (next.chats.length === 1 && current.messages.length === 0 && current.attached.length === 0 &&
-      current.includeCurrent && current.access === "all") {
+      current.includeCurrent && current.access === "all" && current.images) {
       fs.rmSync(chatPath, { force: true });
     } else {
       writeFileAtomic(chatPath, JSON.stringify(next));

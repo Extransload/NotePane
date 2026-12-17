@@ -209,7 +209,7 @@ test("each answer's tokens add up by model for the month, and status carries the
 test("the chat history is kept on this device as it was saved, and an empty one leaves no file", async () => {
   const { directory, service, make } = setup();
   const chatFile = path.join(directory, "ai-chat.json");
-  const empty = { id: "chat-1", updatedAt: 0, messages: [], attached: [], includeCurrent: true, access: "all" };
+  const empty = { id: "chat-1", updatedAt: 0, messages: [], attached: [], includeCurrent: true, access: "all", images: true };
   assert.deepEqual(service.loadChat(), { chats: [empty], currentId: "chat-1" });
   service.saveChat({
     currentId: "b",

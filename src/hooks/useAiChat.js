@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { electronApi } from "../constants.js";
 import { markdownToBlocksJSON, noteToMarkdown } from "../editor/noteConversion.js";
+import { loadImageForAi } from "../editor/aiImages.js";
 import {
   buildChatRequest,
   buildCompactRequest,
+  CHAT_IMAGE_LIMIT,
   CHAT_TOOL_ROUNDS,
+  countNoteImages,
+  extractImages,
+  IMAGE_TOKENS,
+  withImages,
   chatChanges,
   chatChangesToOps,
   chatTitle,
@@ -19,7 +25,7 @@ import {
 } from "../model/aiChat.js";
 import { createRedaction, describeHidden, redactSensitive, restoreHidden } from "../model/aiRedact.js";
 import { isShortcutRecorderTarget } from "../model/keyboardShortcuts.js";
-import { getNoteDisplayTitle } from "../model/notes.js";
+import { getNoteDisplayTitle, parseBlocksJSON } from "../model/notes.js";
 import { noteToPlainText } from "../model/search.js";
 
 // What the rules and the folder list add to every request, for the estimate.
@@ -67,6 +73,13 @@ function conversationTurns(messages) {
   return turns[0]?.role === "assistant"
     ? [{ id: "start", role: "user", content: "Let us go on from this summary of our conversation." }, ...turns]
     : turns;
+}
+
+// A message as the chat file keeps it: pasted pictures keep their small preview, not the picture.
+function keptMessage(message) {
+  return message.attachments
+    ? { ...message, attachments: message.attachments.map(({ name, preview }) => ({ name, preview })) }
+    : message;
 }
 
 function emptyChat() {
@@ -140,6 +153,10 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // "all": the model may list, search and read every note outside Trash; "attached": only the
   // notes in the chips.
   const [access, setAccess] = useState("all");
+  // Whether pictures in notes go with the messages (/images), and the pictures pasted into the
+  // field for the next message ({ name, mediaType, data, preview }).
+  const [images, setImages] = useState(true);
+  const [attachments, setAttachments] = useState([]);
   const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
   const [loaded, setLoaded] = useState(false);
@@ -147,7 +164,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // The answer Stop was pressed for: between rounds no request is running to cancel.
   const stoppedRef = useRef(null);
   const stateRef = useRef(null);
-  stateRef.current = { chatId, pastChats, messages, attached, includeCurrent, access, notes, folders, currentNoteId };
+  stateRef.current = { chatId, pastChats, messages, attached, includeCurrent, access, images, notes, folders, currentNoteId };
 
   useEffect(() => {
     if (!api?.chatLoad) {
@@ -164,6 +181,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         setAttached(current.attached);
         setIncludeCurrent(current.includeCurrent);
         setAccess(current.access === "attached" ? "attached" : "all");
+        setImages(current.images !== false);
       }
       if (active) {
         setLoaded(true);
@@ -177,11 +195,11 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // Saved after each change once the saved chats are in, so loading them does not write them.
   useEffect(() => {
     if (loaded && api?.chatSave) {
-      const kept = messages.filter((message) => message.role !== "info");
-      const current = { id: chatId, updatedAt: kept.at(-1)?.at ?? 0, messages: kept, attached, includeCurrent, access };
+      const kept = messages.filter((message) => message.role !== "info").map(keptMessage);
+      const current = { id: chatId, updatedAt: kept.at(-1)?.at ?? 0, messages: kept, attached, includeCurrent, access, images };
       void api.chatSave({ chats: [current, ...pastChats], currentId: chatId });
     }
-  }, [access, api, attached, chatId, includeCurrent, loaded, messages, pastChats]);
+  }, [access, api, attached, chatId, images, includeCurrent, loaded, messages, pastChats]);
 
   const cancel = useCallback(() => {
     const requestId = requestRef.current;
@@ -199,8 +217,10 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   const estimate = useMemo(() => {
     const noteTokens = sendingNotes.reduce((sum, note) => sum + estimateTokens(noteToPlainText(note)), 0);
     const historyTokens = conversationTurns(messages).slice(-20).reduce((sum, message) => sum + estimateTokens(message.content), 0);
-    return RULES_TOKENS + noteTokens + historyTokens;
-  }, [messages, sendingNotes]);
+    const noteImages = images ? sendingNotes.reduce((sum, note) => sum + countNoteImages(parseBlocksJSON(note.blocksJSON)), 0) : 0;
+    const pictures = Math.min(CHAT_IMAGE_LIMIT, noteImages + attachments.length);
+    return { tokens: RULES_TOKENS + noteTokens + historyTokens + pictures * IMAGE_TOKENS, pictures };
+  }, [attachments.length, images, messages, sendingNotes]);
 
   // Asks with the conversation as it is (its last message is the person's). With access to all
   // notes, an answer that calls tools gets their results and is asked again, up to
@@ -213,19 +233,56 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     const book = createRefBook(conversationRefs(conversation));
     const redaction = createRedaction();
     const titleOf = (note) => redactSensitive(getNoteDisplayTitle(note), redaction);
-    const markdownOf = async (note) => redactSensitive(await noteToMarkdown(note), redaction);
-    const described = await Promise.all(chosen.map(async (note) => describeChatNote(note, {
-      ref: book.refFor(note.id),
-      title: titleOf(note),
-      markdown: await markdownOf(note),
-      folders: state.folders,
-    })));
+    // Pictures: those pasted with the message come first; a note's pictures take numbers as their
+    // notes are read, up to CHAT_IMAGE_LIMIT for the whole answer, and wait in `queued` to go with
+    // the next user turn (the message itself, or a round of tool results).
+    const pasted = (conversation.at(-1)?.attachments ?? []).filter((image) => image.data);
+    let numbered = 0;
+    const nextNumber = () => (state.images && pasted.length + numbered < CHAT_IMAGE_LIMIT ? (numbered += 1) : null);
+    let queued = [];
+    let sentPictures = pasted.length;
+    const markdownOf = async (note) => {
+      const ref = book.refFor(note.id);
+      const title = titleOf(note);
+      const { markdown, images: found } = extractImages(redactSensitive(await noteToMarkdown(note), redaction), nextNumber);
+      queued.push(...found.map((image) => ({ ...image, label: `Image ${image.number} (in note ${ref}, "${title}")` })));
+      return markdown;
+    };
+    // The queued pictures, read and ready to send; one that cannot be read says so instead.
+    const takeQueued = async () => {
+      const taking = queued;
+      queued = [];
+      const loaded = await Promise.all(taking.map(async (image) => ({ image, picture: await loadImageForAi(image.url) })));
+      sentPictures += loaded.filter((entry) => entry.picture).length;
+      return loaded.map(({ image, picture }) => (picture
+        ? { label: image.label, mediaType: picture.mediaType, data: picture.data }
+        : { label: `${image.label} could not be read, so it was not sent.`, missing: true }));
+    };
+    const parts = (text, pictures) => {
+      const sent = pictures.filter((picture) => !picture.missing);
+      const notes = pictures.filter((picture) => picture.missing).map((picture) => picture.label);
+      return withImages([text, ...notes].join("\n\n"), sent);
+    };
+    const described = [];
+    for (const note of chosen) {
+      described.push(describeChatNote(note, {
+        ref: book.refFor(note.id),
+        title: titleOf(note),
+        markdown: await markdownOf(note),
+        folders: state.folders,
+      }));
+    }
     // Notes whose full text went: a rewrite may name only these.
     const readable = new Set(described.map((note) => note.ref));
     const history = conversationTurns(conversation).map((message) => ({
       role: message.role,
       content: redactSensitive(message.content, redaction),
     }));
+    const last = history.at(-1);
+    last.content = parts(last.content, [
+      ...pasted.map((image, index) => ({ label: `Pasted picture ${index + 1}`, mediaType: image.mediaType, data: image.data })),
+      ...await takeQueued(),
+    ]);
     const requestId = `chat-${newId()}`;
     requestRef.current = requestId;
     setError(null);
@@ -234,7 +291,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     let raw = "";
     let result = null;
     const show = (patch) => setPending((current) => ({ ...(current ?? {}), ...patch }));
-    show({ text: "", steps: [], noteCount: described.length, hidden: describeHidden(redaction) });
+    show({ text: "", steps: [], noteCount: described.length, hidden: describeHidden(redaction), pictures: sentPictures });
     const stoppedResult = { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
     for (let round = 0; round <= CHAT_TOOL_ROUNDS; round += 1) {
       if (stoppedRef.current === requestId) {
@@ -288,7 +345,9 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         results.push(ran.result);
         show({ steps: [...steps], text: "", hidden: describeHidden(redaction) });
       }
-      history.push({ role: "assistant", content: raw }, { role: "user", content: results.join("\n\n") });
+      const pictures = await takeQueued();
+      show({ pictures: sentPictures });
+      history.push({ role: "assistant", content: raw }, { role: "user", content: parts(results.join("\n\n"), pictures) });
       raw = "";
     }
     // New chat drops this answer (it clears the request); a Stop keeps what came so far.
@@ -313,6 +372,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         readable: [...readable],
         steps,
         noteCount: described.length,
+        pictures: sentPictures,
         hidden: describeHidden(redaction),
         ...(stopped ? { stopped: true } : {}),
       }]);
@@ -322,12 +382,20 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   }, [api]);
 
   // `display`: what the field showed when that is not what is sent (a prompt command's request).
-  const send = useCallback((text, { display = null } = {}) => {
-    const content = String(text ?? "").trim();
+  // `attachments`: pictures pasted for this message; they go with it alone, not with later ones.
+  const send = useCallback((text, { display = null, attachments: pictures = [] } = {}) => {
+    const content = String(text ?? "").trim() || (pictures.length > 0 ? "Look at the pasted picture." : "");
     if (!content || !api || requestRef.current) {
       return false;
     }
-    const message = { id: newId(), role: "user", content, at: Date.now(), ...(display ? { display } : {}) };
+    const message = {
+      id: newId(),
+      role: "user",
+      content,
+      at: Date.now(),
+      ...(display ? { display } : {}),
+      ...(pictures.length > 0 ? { attachments: pictures } : {}),
+    };
     const conversation = [...stateRef.current.messages, message];
     setMessages(conversation);
     void ask(conversation);
@@ -360,7 +428,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   // The open chat as the history keeps it, or null when it has nothing worth keeping.
   const currentChat = useCallback(() => {
     const state = stateRef.current;
-    const kept = state.messages.filter((message) => message.role !== "info");
+    const kept = state.messages.filter((message) => message.role !== "info").map(keptMessage);
     return kept.length > 0
       ? { id: state.chatId, updatedAt: kept.at(-1)?.at ?? Date.now(), messages: kept, attached: state.attached, includeCurrent: state.includeCurrent, access: state.access }
       : null;
@@ -394,6 +462,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     setAttached(chosen.attached ?? []);
     setIncludeCurrent(chosen.includeCurrent !== false);
     setAccess(chosen.access === "attached" ? "attached" : "all");
+    setImages(chosen.images !== false);
   }, [cancel, currentChat]);
 
   const deleteChat = useCallback((id) => {
@@ -418,6 +487,8 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     }
     setError(null);
     setMessages(current.slice(0, index));
+    // Its pasted pictures come back too, while this session still holds them.
+    setAttachments((current[index].attachments ?? []).filter((image) => image.data));
     return current[index].display ?? current[index].content;
   }, []);
 
@@ -560,6 +631,10 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     setIncludeCurrent,
     access,
     setAccess,
+    images,
+    setImages,
+    attachments,
+    setAttachments,
     sendingNotes,
     estimate,
     pending,

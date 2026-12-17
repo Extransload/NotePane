@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   AtSign,
+  ImagePlus,
   BookOpen,
   CornerDownLeft,
   History,
@@ -32,10 +33,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { electronApi } from "../constants.js";
 import { preventFocusLoss } from "../editor/images.js";
 import { noteToMarkdown } from "../editor/noteConversion.js";
+import { loadImageForAi } from "../editor/aiImages.js";
 import { CHAT_WIDTH } from "../hooks/useAiChat.js";
 import { connectionName, formatTokens, pickerGroups, tokenMonths, windowLeft } from "../model/ai.js";
 import {
   CHAT_COMMANDS,
+  CHAT_IMAGE_LIMIT,
   chatChanges,
   chatTitle,
   chatTranscript,
@@ -692,6 +695,7 @@ function InfoCard({ message }) {
         <div className="ai-chat-info-row"><span>Access</span><span>{data.access}</span></div>
         <div className="ai-chat-info-row"><span>Attached notes</span><span>{data.notes.length > 0 ? data.notes.join(", ") : "None"}</span></div>
         <div className="ai-chat-info-row"><span>Earlier messages</span><span>{data.turns}</span></div>
+        <div className="ai-chat-info-row"><span>Pictures</span><span>{data.pictures}</span></div>
         <div className="ai-chat-info-row is-total"><span>About</span><span>{`${data.estimate.toLocaleString("en-US")} tokens before any tool`}</span></div>
       </div>
     );
@@ -820,6 +824,7 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert
       <div className="ai-chat-meta">
         <span>{formatTokens(message.usage) || "Tokens not reported"}</span>
         {Number.isFinite(message.noteCount) && <span>{message.noteCount === 1 ? "1 note sent" : `${message.noteCount} notes sent`}</span>}
+        {message.pictures > 0 && <span>{message.pictures === 1 ? "1 picture" : `${message.pictures} pictures`}</span>}
         <span className="ai-chat-meta-actions">
           {words && (
             <button
@@ -1065,7 +1070,10 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
           access: chat.access === "all" ? "All notes (it may search and read)" : "Attached notes only",
           notes: chat.sendingNotes.map((note) => getNoteDisplayTitle(note)),
           turns: Math.min(20, chat.messages.filter((message) => message.role !== "info").length),
-          estimate: chat.estimate,
+          estimate: chat.estimate.tokens,
+          pictures: chat.images
+            ? `${chat.estimate.pictures} (sent as they are; text in them is not screened)`
+            : "Off (/images on to send them)",
         });
         break;
       case "model":
@@ -1085,6 +1093,14 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
           void electronApi?.ai?.configure({ effort: { provider: pickedConnection.id, value: args.toLowerCase() } });
           notice(`Reasoning effort set to ${args.toLowerCase()}.`);
         }
+        break;
+      }
+      case "images": {
+        const next = /^off/i.test(args) ? false : /^on/i.test(args) ? true : !chat.images;
+        chat.setImages(next);
+        notice(next
+          ? "Pictures in notes now go with your messages. Text in them is not screened."
+          : "Pictures in notes are no longer sent; their places are marked in the text.");
         break;
       }
       case "access": {
@@ -1145,9 +1161,29 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
       void runCommand(parsed);
       return;
     }
-    if (chat.send(text)) {
+    if (chat.send(text, { attachments: chat.attachments })) {
       clearField();
+      chat.setAttachments([]);
     }
+  };
+
+  // Pictures pasted, dropped or picked go with the next message, read and scaled down here.
+  const fileInputRef = useRef(null);
+  const addPictures = async (files) => {
+    const pictures = [...files].filter((file) => file.type.startsWith("image/"));
+    if (pictures.length === 0) {
+      return false;
+    }
+    const loaded = (await Promise.all(pictures.map(async (file) => {
+      const picture = await loadImageForAi(file);
+      return picture ? { name: file.name || "Pasted picture", mediaType: picture.mediaType, data: picture.data, preview: picture.preview } : null;
+    }))).filter(Boolean);
+    if (loaded.length < pictures.length) {
+      notice("A picture could not be read.");
+    }
+    chat.setAttachments((current) => [...current, ...loaded].slice(0, CHAT_IMAGE_LIMIT));
+    inputRef.current?.focus();
+    return true;
   };
 
   // Picks a command from the list: one that needs something after it waits for it, the rest run.
@@ -1250,7 +1286,24 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
   };
 
   return (
-    <aside className="ai-chat" aria-label="AI chat" data-testid="ai-chat" style={{ width: chat.width, flexBasis: chat.width }}>
+    <aside
+      className="ai-chat"
+      aria-label="AI chat"
+      data-testid="ai-chat"
+      style={{ width: chat.width, flexBasis: chat.width }}
+      onDragOver={(event) => {
+        if (chat.enabled && [...(event.dataTransfer?.items ?? [])].some((item) => item.kind === "file")) {
+          event.preventDefault();
+        }
+      }}
+      onDrop={(event) => {
+        const files = [...(event.dataTransfer?.files ?? [])];
+        if (chat.enabled && files.some((file) => file.type.startsWith("image/"))) {
+          event.preventDefault();
+          void addPictures(files);
+        }
+      }}
+    >
       <ResizeHandle width={chat.width} setWidth={chat.setWidth} />
       <div className="ai-chat-head">
         <span className="ai-box-mark" data-running={running ? "true" : undefined} aria-hidden="true"><Sparkles size={14} /></span>
@@ -1383,6 +1436,15 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         )}
         {chat.messages.map((message) => (message.role === "user" ? (
           <div key={message.id} className="ai-chat-message is-user">
+            {message.attachments?.length > 0 && (
+              <span className="ai-chat-pictures is-sent">
+                {message.attachments.map((picture, index) => (
+                  <span key={index} className="ai-chat-picture">
+                    {picture.preview ? <img src={picture.preview} alt={picture.name} /> : <ImagePlus size={14} aria-label={picture.name} />}
+                  </span>
+                ))}
+              </span>
+            )}
             {message.display ?? message.content}
             <button
               type="button"
@@ -1422,6 +1484,12 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
               <div className="ai-box-hidden" role="note">
                 <Lock size={12} aria-hidden="true" />
                 {`Not sent to the model: ${chat.pending.hidden}.`}
+              </div>
+            )}
+            {chat.pending.pictures > 0 && (
+              <div className="ai-box-hidden" role="note">
+                <ImagePlus size={12} aria-hidden="true" />
+                {`${chat.pending.pictures === 1 ? "1 picture goes" : `${chat.pending.pictures} pictures go`} as it is: text in pictures is not screened.`}
               </div>
             )}
             {(() => {
@@ -1555,7 +1623,32 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={onKeyDown}
+            onPaste={(event) => {
+              const files = [...(event.clipboardData?.files ?? [])];
+              if (files.some((file) => file.type.startsWith("image/"))) {
+                event.preventDefault();
+                void addPictures(files);
+              }
+            }}
           />
+          {chat.attachments.length > 0 && (
+            <div className="ai-chat-pictures" role="group" aria-label="Pictures for the next message">
+              {chat.attachments.map((picture, index) => (
+                <span key={index} className="ai-chat-picture">
+                  <img src={picture.preview} alt={picture.name} />
+                  <button
+                    type="button"
+                    className="ai-chat-picture-remove"
+                    aria-label={`Remove ${picture.name}`}
+                    onMouseDown={preventFocusLoss}
+                    onClick={() => chat.setAttachments((current) => current.filter((_, position) => position !== index))}
+                  >
+                    <X size={10} aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="ai-chat-toolbar">
             <button
               type="button"
@@ -1568,6 +1661,29 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             >
               <AtSign size={14} aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              className="ai-chat-tool has-tooltip"
+              aria-label="Add a picture"
+              data-tooltip="Add a picture (or paste one)"
+              disabled={!chat.enabled}
+              onMouseDown={preventFocusLoss}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ImagePlus size={14} aria-hidden="true" />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              aria-label="Picture file"
+              onChange={(event) => {
+                void addPictures(event.target.files ?? []);
+                event.target.value = "";
+              }}
+            />
             <button
               type="button"
               className="ai-chat-access has-tooltip"
@@ -1584,7 +1700,11 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
               {chat.access === "all" ? "All notes" : "Attached only"}
             </button>
             <span className="ai-chat-estimate" title="A rough count of what the next message sends">
-              {`${chat.sendingNotes.length === 1 ? "1 note" : `${chat.sendingNotes.length} notes`} · about ${chat.estimate.toLocaleString("en-US")} tokens`}
+              {[
+                chat.sendingNotes.length === 1 ? "1 note" : `${chat.sendingNotes.length} notes`,
+                chat.estimate.pictures > 0 ? (chat.estimate.pictures === 1 ? "1 picture" : `${chat.estimate.pictures} pictures`) : null,
+                `about ${chat.estimate.tokens.toLocaleString("en-US")} tokens`,
+              ].filter(Boolean).join(" · ")}
             </span>
             {running ? (
               <button type="button" className="ai-chat-send is-stop" aria-label="Stop" onMouseDown={preventFocusLoss} onClick={chat.stop}>
@@ -1595,7 +1715,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
                 type="button"
                 className="ai-chat-send"
                 aria-label="Send"
-                disabled={!text.trim() || !chat.enabled}
+                disabled={(!text.trim() && chat.attachments.length === 0) || !chat.enabled}
                 onMouseDown={preventFocusLoss}
                 onClick={submit}
               >

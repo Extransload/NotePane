@@ -433,10 +433,32 @@ function wholeAnswer(wire, body) {
   }
 }
 
+// A turn's content in a wire's own shape. `content` is text, or parts: { type: "text", text } and
+// { type: "image", mediaType, data (base64) } (AI chat sends pictures from notes that way).
+function wireContent(wire, role, content) {
+  if (!Array.isArray(content)) {
+    return content;
+  }
+  return content.map((part) => {
+    if (part.type === "image") {
+      const url = `data:${part.mediaType};base64,${part.data}`;
+      if (wire === "anthropic") {
+        return { type: "image", source: { type: "base64", media_type: part.mediaType, data: part.data } };
+      }
+      return wire === "responses" ? { type: "input_image", image_url: url } : { type: "image_url", image_url: { url } };
+    }
+    if (wire === "responses") {
+      return { type: role === "assistant" ? "output_text" : "input_text", text: part.text };
+    }
+    return { type: "text", text: part.text };
+  });
+}
+
 // `messages`: a conversation, [{ role: "user" | "assistant", content }] ending with the user's
 // turn (AI chat); without it, `user` is the one turn.
 function requestBody({ wire, model, system, user, messages = null, effort }) {
-  const turns = messages ?? [{ role: "user", content: user }];
+  const turns = (messages ?? [{ role: "user", content: user }])
+    .map((turn) => ({ role: turn.role, content: wireContent(wire, turn.role, turn.content) }));
   if (wire === "anthropic") {
     const budget = ANTHROPIC_THINKING_BUDGETS[effort] ?? null;
     const body = {
