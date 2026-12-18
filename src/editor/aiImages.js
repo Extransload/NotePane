@@ -1,12 +1,14 @@
 // Pictures and files for AI chat (docs/ai.md, "AI chat"): what a note holds, or a pasted picture,
 // read and made ready to send. A picture is scaled down so its longer side is at most 1568 px,
 // the size the providers read best, and sent as JPEG (PNG for a picture with see-through parts,
-// which JPEG would turn black). A file is sent as its text (text, HTML, data and code files) or
-// as a document (PDF). NotePane's own files are read here; a file on the web is fetched by the
-// main process, since the site's CORS rules would stop a fetch from this page.
+// which JPEG would turn black). A file is sent as its text (text, HTML, data and code files, and
+// Word, Excel and PowerPoint files) or as a document (PDF). NotePane's own files are read here; a
+// file on the web is fetched by the main process, since the site's CORS rules would stop a fetch
+// from this page.
 
 import { electronApi } from "../constants.js";
 import { originalImageUrl } from "./images.js";
+import { OFFICE_EXTENSIONS, OFFICE_TYPES, officeText } from "./officeText.js";
 
 const MAX_SIDE = 1568;
 const JPEG_QUALITY = 0.88;
@@ -78,6 +80,11 @@ export async function loadImageForAi(source) {
   }
 }
 
+const cutText = (text) => ({
+  kind: "text",
+  text: text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}\n[cut: ${text.length - TEXT_LIMIT} more characters]` : text,
+});
+
 // An HTML file's readable text: what a browser would show, without scripts and styles.
 function htmlText(html) {
   const document = new DOMParser().parseFromString(html, "text/html");
@@ -112,13 +119,16 @@ export async function loadFileForAi(url, name = "") {
         ? { kind: "unreadable", reason: "the PDF is larger than 20 MB" }
         : { kind: "pdf", mediaType: "application/pdf", data: await base64Of(blob) };
     }
+    const office = OFFICE_TYPES[type] ?? label.match(OFFICE_EXTENSIONS)?.[1]?.toLowerCase();
+    if (office) {
+      return cutText(await officeText(blob, office));
+    }
     if (type.startsWith("text/") || /json|xml|javascript|csv|yaml|sql/.test(type) || TEXT_EXTENSIONS.test(label)) {
       const raw = await blob.text();
-      const text = /html/.test(type) || /\.x?html?$/i.test(label) ? htmlText(raw) : raw;
-      return {
-        kind: "text",
-        text: text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}\n[cut: ${text.length - TEXT_LIMIT} more characters]` : text,
-      };
+      return cutText(/html/.test(type) || /\.x?html?$/i.test(label) ? htmlText(raw) : raw);
+    }
+    if (type.startsWith("video/") || type.startsWith("audio/")) {
+      return { kind: "unreadable", reason: `the connected models cannot take ${type.startsWith("video/") ? "video" : "sound"}` };
     }
     return { kind: "unreadable", reason: `a ${type || "binary"} file cannot be read as text` };
   } catch (error) {

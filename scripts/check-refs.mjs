@@ -35,6 +35,7 @@ const GLOBALS = new Set([
   "getComputedStyle", "matchMedia", "DataTransfer", "ClipboardItem", "OffscreenCanvas",
   "crypto", "performance", "localStorage", "sessionStorage", "alert", "confirm", "prompt",
   "CSS", "customElements", "devicePixelRatio", "createImageBitmap", "atob", "btoa",
+  "TextEncoder", "TextDecoder", "DecompressionStream", "CompressionStream",
   "process",
 ]);
 

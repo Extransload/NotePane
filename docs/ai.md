@@ -207,18 +207,22 @@ answer and the operations are `src/model/aiChat.js`.
   `[file 2: name]`), and the thing itself goes with the user turn after it, led by a line naming
   its number and note: a picture as an image part (`{ type: "image", mediaType, data }`), a PDF as
   a file part (`{ type: "file", mediaType, data, name }`), and a text, HTML, data or code file as
-  its text (an HTML file as what it shows, without scripts and styles; cut at 100,000
-  characters). `electron/ai/providers.cjs` writes each part in its wire's own shape (Anthropic
+  its text (an HTML file as what it shows, without scripts and styles; a Word, Excel or PowerPoint
+  file as its paragraphs, sheets or slides, read from its ZIP parts in `src/editor/officeText.js`;
+  cut at 100,000 characters). `electron/ai/providers.cjs` writes each part in its wire's own shape (Anthropic
   `image`/`document`, Responses `input_image`/`input_file`, chat completions
   `image_url`/`file`). Pictures the person pastes, drops or picks with the picture button go with
   that message alone, labelled "Pasted picture". A picture is scaled to 1568 px on its longer side
   and sent as JPEG (PNG when it has see-through parts); PDFs over 20 MB are not sent
   (`src/editor/aiImages.js`). NotePane's own files and `data:` pictures are read in the window; a
-  picture on the web is fetched by the main process (IPC `ai:fetch-file`, at most 25 MB). Video,
-  sound and files that are neither text nor PDF are marked as not read. One answer sends at most
+  picture on the web is fetched by the main process (IPC `ai:fetch-file`, at most 25 MB). Each
+  picture and file is read once per chat and kept in memory for its later messages, so a web
+  picture is fetched from its site once, not with every message; one that could not be read is
+  tried again with the next message. Video, sound and other files that are not text, Office
+  files or PDFs are marked as not read, with the reason. One answer sends at most
   50 pictures and files; the rest are marked as not sent. A file's text is screened for sensitive
-  information like the notes; text inside a picture or PDF cannot be, and the panel says so while
-  it answers. `/images off` stops sending a chat's note pictures and files (kept with the chat).
+  information like the notes; text inside a picture or PDF cannot be, and each answer says how
+  many pictures and PDFs went unscreened. `/images off` stops sending a chat's note pictures and files (kept with the chat).
   The chat file keeps a pasted picture's small preview, never the picture.
 - **Looking through notes.** With access set to **All notes** (the default, the button under the
   field), the model may call tools before it answers, as text blocks it writes and stops after:
