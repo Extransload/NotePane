@@ -277,7 +277,9 @@ import { useEditorSurfaceShortcuts } from "./hooks/useEditorSurfaceShortcuts.js"
 import { useSmoothCaret } from "./hooks/useSmoothCaret.js";
 import { useMountWithoutFades } from "./hooks/useMountWithoutFades.js";
 import { useLaunchIntro } from "./hooks/useLaunchIntro.js";
+import { useWhatsNew } from "./hooks/useWhatsNew.js";
 import { LaunchIntro } from "./ui/LaunchIntro.jsx";
+import { WhatsNewCard } from "./ui/WhatsNewCard.jsx";
 import { useAppUpdate } from "./hooks/useAppUpdate.js";
 import { UpdatePill } from "./ui/UpdatePill.jsx";
 import { useSync } from "./hooks/useSync.js";
@@ -640,6 +642,7 @@ function App({ bindTestThemeSetter }) {
   const launchIntro = isLaunchIntroVisible && (
     <LaunchIntro key="launch-intro" onDone={finishLaunchIntro} />
   );
+  const { whatsNew, dismissWhatsNew } = useWhatsNew(Boolean(note) && !isLaunchIntroVisible);
 
   if (!note) {
     return (
@@ -717,6 +720,9 @@ function App({ bindTestThemeSetter }) {
             onClose={syncRemovalNotice.closeWindow}
           />
         )}
+      </Presence>
+      <Presence when={whatsNew}>
+        {(value) => <WhatsNewCard whatsNew={value} onClose={dismissWhatsNew} />}
       </Presence>
       {launchIntro}
     </>

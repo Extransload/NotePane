@@ -56,6 +56,7 @@ const {
   startAppUpdates,
 } = require("./appUpdates.cjs");
 const { createMacSelfUpdater } = require("./macSelfUpdate.cjs");
+const { fetchReleaseNotes, takeVersionChange } = require("./whatsNew.cjs");
 const {
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
@@ -125,6 +126,10 @@ const hiddenTestWindows = quietTestMode && process.env.NOTEPANE_SHOW_TEST_WINDOW
 const launchIntroInTests = process.env.BLOCKNOTE_STICKY_LAUNCH_INTRO === "1";
 // The launch intro plays once per launch, in the first window that asks (src/hooks/useLaunchIntro.js).
 let launchIntroTaken = false;
+// What's new after an update (electron/whatsNew.cjs): the version change found at launch with its
+// release notes on the way, handed once to the first window that asks. A test run reads no
+// release from GitHub; BLOCKNOTE_STICKY_TEST_RELEASES gives it the releases as JSON instead.
+let whatsNewPending = null;
 const MAX_BACKUP_FILE_SIZE = 512 * 1024 * 1024;
 // A background picture is decoded and kept in memory by every window, so a camera original is
 // fine but anything larger is almost certainly the wrong file.
@@ -726,6 +731,33 @@ function startSync() {
       }
     }, 0);
   });
+}
+
+function startWhatsNew() {
+  const change = takeVersionChange({
+    filePath: path.join(app.getPath("userData"), "local", "last-version.json"),
+    version: app.getVersion(),
+  });
+  if (!change) {
+    return;
+  }
+  let releases;
+  if (quietTestMode) {
+    let given = [];
+    try {
+      given = JSON.parse(process.env.BLOCKNOTE_STICKY_TEST_RELEASES ?? "[]");
+    } catch {
+      // No releases, as when GitHub cannot be reached.
+    }
+    releases = Promise.resolve(Array.isArray(given) ? given : []);
+  } else {
+    releases = fetchReleaseNotes({
+      ...change,
+      fetch: (url, init) => net.fetch(url, init),
+      userAgent: `NotePane/${app.getVersion()}`,
+    });
+  }
+  whatsNewPending = { change, releases };
 }
 
 // Connect your own AI (docs/ai.md). Its secrets file is its own: a sync disconnect clears sync's.
@@ -1744,6 +1776,17 @@ function installIpcHandlers() {
     if (typeof version === "string" && /^\d+\.\d+\.\d+/.test(version)) {
       openReleasePage(version);
     }
+  });
+
+  // The release notes since the version this device last ran, once per launch, to the first
+  // window that asks; a sticky window opened from the tabs layout gets nothing.
+  ipcMain.handle("app:take-whats-new", async (event) => {
+    if (!whatsNewPending || getDetachedStickyEntry(event.sender)) {
+      return null;
+    }
+    const { change, releases } = whatsNewPending;
+    whatsNewPending = null;
+    return { ...change, releases: await releases, url: `${RELEASES_URL}/tag/v${change.to}` };
   });
 
   // Yes once per launch, to the first window that asks, when the app opens in Tabs mode with
@@ -3279,6 +3322,7 @@ app.whenReady().then(() => {
   });
   startSync();
   startAi();
+  startWhatsNew();
   installIpcHandlers();
   buildMenu();
   // Before any window opens, so none loads a picture larger than the displays.

@@ -3626,6 +3626,48 @@ test("a note open on the second instance takes in an edit from the first without
   }
 });
 
+// What's new after an update (electron/whatsNew.cjs, src/ui/WhatsNewCard.jsx).
+test("the first launch of a newer version shows its release notes once, without taking the focus", async () => {
+  const version = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8")).version;
+  const userDataDirectory = createTemporaryDirectory("notepane-whats-new-");
+  writeInitialNotes(userDataDirectory, [
+    { id: "first-note", title: "First note", markdown: "Words", createdAt: 1, updatedAt: 1 },
+  ]);
+  fs.mkdirSync(path.join(userDataDirectory, "local"), { recursive: true });
+  fs.writeFileSync(path.join(userDataDirectory, "local", "last-version.json"), JSON.stringify({ version: "0.0.1" }));
+  const releases = JSON.stringify([
+    { version, notes: "## Notes kept away from AI\n- A tab menu switch keeps a note away from AI.", url: null },
+  ]);
+
+  let electronApp = await launchApp(userDataDirectory, null, { BLOCKNOTE_STICKY_TEST_RELEASES: releases });
+  try {
+    const page = await electronApp.firstWindow();
+    await expect(page.getByTestId("sticky-editor-surface")).toBeVisible();
+    await expectStartupCaretPlaced(page);
+    const card = page.getByRole("dialog", { name: `Updated to NotePane ${version}` });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Notes kept away from AI");
+    await expect(card).toContainText("A tab menu switch keeps a note away from AI.");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest(".bn-editor") !== null)).toBe(true);
+    await card.getByRole("button", { name: "Close what's new" }).click();
+    await expect(card).toHaveCount(0);
+  } finally {
+    await electronApp.close();
+  }
+  expect(JSON.parse(fs.readFileSync(path.join(userDataDirectory, "local", "last-version.json"), "utf8"))).toEqual({ version });
+
+  electronApp = await launchApp(userDataDirectory, null, { BLOCKNOTE_STICKY_TEST_RELEASES: releases });
+  try {
+    const page = await electronApp.firstWindow();
+    await expect(page.getByTestId("sticky-editor-surface")).toBeVisible();
+    await expectStartupCaretPlaced(page);
+    await page.waitForTimeout(500);
+    await expect(page.locator(".whats-new")).toHaveCount(0);
+  } finally {
+    await electronApp.close();
+  }
+});
+
 // Connect your own AI (docs/ai.md) through the real main process: off at first, a local server
 // (a stand-in for LM Studio on a loopback port) found at the address typed in Settings › AI, and
 // one answer streamed back to the page piece by piece, with nothing secret written to ai.json.

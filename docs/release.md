@@ -80,6 +80,13 @@ Preferences > About has **Check for updates**, which runs the same check at once
 failed. In development, test builds and the browser preview the page says "Update checks run in the installed app".
 Versions are compared by their numbers (`compareVersions`), so 0.10.0 is newer than 0.9.2.
 
+The first launch of a newer version shows **What's new**: a card in the tabs window's bottom right corner with the
+published release notes of every version since the one this device last ran (at most five, newest first), read from
+GitHub's releases API once at that launch (`electron/whatsNew.cjs`, `src/ui/WhatsNewCard.jsx`). It takes no focus
+and closes with its button or Escape. The last version run is this device's own, in `local/last-version.json`; the
+first run ever and a downgrade show nothing. When GitHub cannot be reached the card says so and links to the release
+page. So the notes written in step 4 are what people see after updating.
+
 ## Signing
 
 Without signing, both systems warn on first launch:

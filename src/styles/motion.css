@@ -202,6 +202,23 @@ div:has(> .bn-link-toolbar) {
   animation: notepaneMenuIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
+/* What's new after an update rises from the bottom corner and sinks back when closed. */
+.whats-new {
+  --notepane-menu-from-y: calc(var(--notepane-motion-shift) * 2);
+  animation: notepaneMenuIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+  transition: translate var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+}
+
+/* A toast at the bottom edge, or the sync notice in the same corner, lifts the card clear of it
+   while it shows. */
+body:has(.sticky-toast:not([data-state="closing"])) .whats-new {
+  translate: 0 -52px;
+}
+
+body:has(.sync-update-notice) .whats-new {
+  translate: 0 -76px;
+}
+
 /* A reloaded window's app fades in over the paint public/boot.js put under it
    (src/hooks/useReloadReveal.js). */
 html[data-boot="revealing"] #root {
@@ -265,6 +282,7 @@ html[data-boot="revealing"] #root {
   .export-dialog-backdrop,
   .find-bar,
   .search-palette,
+  .whats-new,
   html[data-boot="revealing"] #root,
   .layout-transition-overlay {
     animation: none !important;
@@ -401,7 +419,8 @@ body.is-exporting .color-panel {
   .export-format-menu,
   .notepane-dropdown-menu,
   .color-panel,
-  .find-bar
+  .find-bar,
+  .whats-new
 )[data-state="closing"] {
   animation: notepaneMenuOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
 }
@@ -595,7 +614,8 @@ button svg {
     animation: none !important;
   }
 
-  .sticky-toast::before {
+  .sticky-toast::before,
+  .whats-new {
     transition: none !important;
   }
 

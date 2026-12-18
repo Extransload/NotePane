@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
   checkForUpdates: () => ipcRenderer.invoke("app:check-for-updates"),
   // Synchronous, so the renderer knows before its first frame whether the intro covers it.
   takeLaunchIntro: () => ipcRenderer.sendSync("app:take-launch-intro"),
+  takeWhatsNew: () => ipcRenderer.invoke("app:take-whats-new"),
   getAppUpdateState: () => ipcRenderer.invoke("app-update:get-state"),
   downloadAppUpdate: () => ipcRenderer.invoke("app-update:download"),
   installAppUpdate: () => ipcRenderer.invoke("app-update:install"),
