@@ -16,6 +16,7 @@ export function usePaletteCommands({
   openAiBox,
   openAiChat,
   openOrganizeNotes,
+  setNoteAiExcluded,
   createFolderAndRename,
   duplicateSessionNote,
   exportNote,
@@ -108,6 +109,15 @@ export function usePaletteCommands({
 
     // AI commands show only while Settings › AI has AI on (docs/ai.md); until then, a way there.
     group = "AI";
+    // Offered whether AI is on or off, so a note can be kept away before AI is turned on.
+    if (aiAvailable) {
+      add(
+        "ai-exclude-note",
+        note.aiExcluded ? "AI: Let AI read this note" : "AI: Keep this note away from AI",
+        () => void setNoteAiExcluded(note.id, !note.aiExcluded),
+        { keywords: "private secret keys env password hide exclude privacy block" },
+      );
+    }
     if (!aiEnabled && aiAvailable && isTabsLayout) {
       add("ai-set-up", "AI: Set up…", () => openPreferencesPage("ai"), { keywords: "chatgpt claude gemini ollama connect model summarize" });
     }
@@ -179,6 +189,7 @@ export function usePaletteCommands({
     openAiBox,
     openAiChat,
     openOrganizeNotes,
+    setNoteAiExcluded,
     createFolderAndRename,
     duplicateSessionNote,
     exportNote,

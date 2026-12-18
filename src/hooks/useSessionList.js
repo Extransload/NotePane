@@ -701,6 +701,19 @@ export function useSessionList({
     return updated ?? null;
   }, [updateNoteInList]);
 
+  // Keeps a note away from AI, or lets AI read it again (docs/ai.md).
+  const setNoteAiExcluded = useCallback(async (noteId, excluded) => {
+    const updated = electronApi?.setNoteAiExcluded
+      ? await electronApi.setNoteAiExcluded({ noteId, excluded })
+      : null;
+    // Written as false rather than left out, since the list merges the returned note into the
+    // one it holds, and a field left out would keep its old value.
+    if (updated) {
+      updateNoteInList({ ...updated, aiExcluded: updated.aiExcluded === true });
+    }
+    return updated;
+  }, [updateNoteInList]);
+
   return {
     createFolder,
     createSidebarNote,
@@ -720,6 +733,7 @@ export function useSessionList({
     selectNote,
     sessionUndoToast,
     sessionUndoToastTimer,
+    setNoteAiExcluded,
     setNoteTags,
     showSessionMovedToTrashToast,
     toggleFolderCollapsed,

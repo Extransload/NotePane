@@ -46,6 +46,12 @@ const NOTHING_TO_READ = {
   ask: "This note is empty.",
 };
 
+// What the box says in a note kept away from AI (docs/ai.md), instead of reading it.
+const EXCLUDED_ERROR = {
+  code: "ai_excluded",
+  message: "This note is kept away from AI. Turn that off from its tab menu or the command palette to use AI here.",
+};
+
 /**
  * The AI box in the open note (docs/ai.md, "Commands"): Mod+J opens it at the cursor with the four
  * commands; a command streams its answer into the box, and only Insert (or Replace) puts it into
@@ -58,14 +64,17 @@ const NOTHING_TO_READ = {
  * replaced by markers before sending (src/model/aiRedact.js) and put back in the answer here.
  * The menu holds each command's target as read when it opened
  * (`targets`), so what it says it will read is what a command then reads, whatever happens to
- * the selection while the box has the focus.
+ * the selection while the box has the focus. `aiExcluded`: the open note is kept away from AI,
+ * so no command reads it, and a box still open closes when it turns on.
  */
-export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut }) {
+export function useAiCommands({ editor, aiStatus, aiExcluded = false, matchesEnabledKeyboardShortcut }) {
   const api = electronApi?.ai ?? null;
   const [box, setBox] = useState(null);
   const requestRef = useRef(null);
   const boxRef = useRef(null);
   boxRef.current = box;
+  const excludedRef = useRef(aiExcluded);
+  excludedRef.current = aiExcluded;
 
   const cancelRequest = useCallback(() => {
     const requestId = requestRef.current;
@@ -93,12 +102,20 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
       setBox({ phase: "error", anchorId, answer: "", error });
       return;
     }
+    if (excludedRef.current) {
+      setBox({ phase: "error", anchorId, answer: "", error: EXCLUDED_ERROR });
+      return;
+    }
     const targets = Object.fromEntries([...AI_COMMAND_IDS, AI_ASK].map((commandId) => [commandId, readAiTarget(editor, commandId)]));
     setBox({ phase: "menu", anchorId, targets });
   }, [aiStatus.enabled, aiStatus.model, editor]);
 
   const start = useCallback((commandId, target) => {
     cancelRequest();
+    if (excludedRef.current) {
+      setBox({ phase: "error", commandId, target, anchorId: target.anchorId, answer: "", error: EXCLUDED_ERROR });
+      return;
+    }
     if (!target.text.trim()) {
       setBox({ phase: "error", commandId, target, anchorId: target.anchorId, answer: "", error: { code: "ai_nothing", message: NOTHING_TO_READ[commandId] } });
       return;
@@ -194,10 +211,10 @@ export function useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut
   // A switch to another note drops a box still open; turning AI off closes it.
   useEffect(() => () => cancelRequest(), [cancelRequest]);
   useEffect(() => {
-    if (!aiStatus.enabled && boxRef.current) {
+    if ((!aiStatus.enabled || aiExcluded) && boxRef.current) {
       close({ focus: false });
     }
-  }, [aiStatus.enabled, close]);
+  }, [aiExcluded, aiStatus.enabled, close]);
 
   // From the command palette or the slash menu: runs one command at once, without the menu.
   const runNow = useCallback((commandId) => {

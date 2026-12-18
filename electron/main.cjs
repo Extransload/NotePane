@@ -2204,6 +2204,14 @@ function installIpcHandlers() {
     return note;
   });
 
+  ipcMain.handle("notes:set-ai-excluded", (_event, payload) => {
+    const note = store.setNoteAiExcluded(payload);
+    if (note) {
+      broadcastNotesChanged({ activeNote: note });
+    }
+    return note;
+  });
+
   ipcMain.handle("notes:versions:list", (event, noteId) => {
     const resolvedNoteId = noteId || getNoteIdForWebContents(event.sender);
     return resolvedNoteId ? store.listNoteVersions(resolvedNoteId) : [];

@@ -1788,6 +1788,26 @@ test("keeps folders, a note's folder and its tags across a restart", () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(directory, "notes.json"), "utf8")).version, 12);
 });
 
+test("keeps a note away from AI across a restart, and turning it off leaves the note file as before", () => {
+  const directory = createTemporaryDirectory();
+  const store = new StickyStore(directory);
+  const note = store.createNote({ width: 900, height: 700 });
+  const readFile = () => JSON.parse(fs.readFileSync(noteFilePath(directory, note.id), "utf8"));
+  const before = readFile();
+  assert.equal("aiExcluded" in before, false);
+
+  assert.equal(store.setNoteAiExcluded({ noteId: note.id, excluded: true }).aiExcluded, true);
+  assert.equal(readFile().aiExcluded, true);
+  assert.equal(new StickyStore(directory).getNote(note.id).aiExcluded, true);
+
+  assert.equal("aiExcluded" in store.setNoteAiExcluded({ noteId: note.id, excluded: false }), false);
+  const after = readFile();
+  assert.equal("aiExcluded" in after, false);
+  assert.equal(after.hash, before.hash);
+  assert.equal(new StickyStore(directory).getNote(note.id).aiExcluded, undefined);
+  assert.equal(store.setNoteAiExcluded({ noteId: "missing", excluded: true }), null);
+});
+
 test("loads a notes file from before folders with every note ungrouped and untagged", () => {
   const directory = createTemporaryDirectory();
   const notes = [

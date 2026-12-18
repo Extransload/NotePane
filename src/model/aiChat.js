@@ -29,8 +29,11 @@ function day(time) {
   return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : "";
 }
 
-function isLiveNote(note) {
-  return Boolean(note) && !note.trashedAt && !note.versionOf;
+// A note AI chat may see: not in Trash, not a version note, and not kept away from AI (the
+// note's own switch, docs/ai.md). Every note the chat sends, lists, searches, reads or changes
+// passes through here.
+export function isAiReadable(note) {
+  return Boolean(note) && !note.trashedAt && !note.versionOf && !note.aiExcluded;
 }
 
 /**
@@ -39,7 +42,7 @@ function isLiveNote(note) {
  * note or folder that is gone is skipped.
  */
 export function resolveChatNotes({ notes, attached, includeCurrent, currentNoteId }) {
-  const live = notes.filter(isLiveNote);
+  const live = notes.filter(isAiReadable);
   const byId = new Map(live.map((note) => [note.id, note]));
   const chosen = new Map();
   const add = (note) => {
@@ -231,7 +234,7 @@ function snippetAround(text, words) {
  * ids whose full text went, which a rewrite may then name) }.
  */
 export async function runChatTool(call, { notes, folders, book, titleOf, textOf, markdownOf }) {
-  const live = notes.filter(isLiveNote);
+  const live = notes.filter(isAiReadable);
   const wrap = (body, extra = "") => `<tool-result name="${call.name}"${extra}>\n${body}\n</tool-result>`;
   const step = (label, detail = "") => ({ name: call.name, label, detail });
   if (call.name === "list_notes") {
@@ -549,7 +552,7 @@ export function markdownTitle(markdown) {
  * left out.
  */
 export function chatChangesToOps(changes, { notes, folders, toBlocksJSON }) {
-  const byId = new Map(notes.filter(isLiveNote).map((note) => [note.id, note]));
+  const byId = new Map(notes.filter(isAiReadable).map((note) => [note.id, note]));
   const folderByName = new Map(folders.map((folder) => [folder.name.trim().toLocaleLowerCase(), folder.id]));
   const created = new Map();
   const folderOps = [];

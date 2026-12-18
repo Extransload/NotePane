@@ -1827,6 +1827,23 @@ class StickyStore {
     return note;
   }
 
+  // A note kept away from AI (docs/ai.md, "Notes kept away from AI"): no AI feature reads it.
+  // The field is written only while it is on, so turning it off leaves the note file as before.
+  setNoteAiExcluded(payload = {}) {
+    const note = this.getNote(payload?.noteId);
+    if (!note) {
+      return null;
+    }
+
+    if (payload.excluded === true) {
+      note.aiExcluded = true;
+    } else {
+      delete note.aiExcluded;
+    }
+    this.writeNote(note);
+    return note;
+  }
+
   createBackup(options = {}) {
     return {
       format: NOTE_PANE_BACKUP_FORMAT,
@@ -2494,13 +2511,19 @@ function normalizeNote(value, options = {}) {
     order: isOrderKey(source.order) ? source.order : null,
     createdAt: Number.isFinite(source.createdAt) ? source.createdAt : now,
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : now,
+    ...(source.aiExcluded === true ? { aiExcluded: true } : {}),
   };
   if (!options.keepUnknownFields) {
     return normalized;
   }
   const unknown = {};
   for (const [key, fieldValue] of Object.entries(source)) {
-    if (!Object.hasOwn(normalized, key) && key !== "unreadableBlocksJSON" && fieldValue !== undefined) {
+    if (
+      !Object.hasOwn(normalized, key) &&
+      key !== "unreadableBlocksJSON" &&
+      key !== "aiExcluded" &&
+      fieldValue !== undefined
+    ) {
       unknown[key] = fieldValue;
     }
   }

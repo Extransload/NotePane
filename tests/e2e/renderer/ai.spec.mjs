@@ -101,6 +101,18 @@ function installFakeBridge(options = {}) {
     listTrash: async () => (options.workspace?.trash ?? []).map((extra) => ({ ...note, ...extra })),
     listFolders: async () => options.workspace?.folders ?? [],
     activateNote: async () => ({ ...note }),
+    setNoteAiExcluded: async ({ noteId, excluded }) => {
+      calls.push(["setNoteAiExcluded", noteId, excluded]);
+      if (noteId !== note.id) {
+        return null;
+      }
+      if (excluded) {
+        note.aiExcluded = true;
+      } else {
+        delete note.aiExcluded;
+      }
+      return { ...note };
+    },
     applyNoteBatch: async (ops) => {
       calls.push(["applyNoteBatch", ops]);
       return { undo: [{ type: "undo-of", count: ops.length }], created: [], activeNote: { ...note } };
@@ -856,6 +868,73 @@ test("the chat says when AI is off, and a follow-up sends the conversation so fa
   await page.evaluate(() => window.fakeAi.set("anthropic", {}));
   await expect(chatPanel(page).getByRole("alert")).toContainText("AI is off.");
   await expect(chatPanel(page).getByRole("textbox", { name: "Message AI" })).toBeDisabled();
+});
+
+test("a note kept away from AI is never sent, listed, searched or read, and Mod+J says so in it", async ({ page }) => {
+  await openNote(page, {
+    enabled: true,
+    workspace: {
+      folders: MEETINGS.folders,
+      notes: [
+        MEETINGS.notes[0],
+        { id: "keys", title: "Keys", folderId: "f-meet", aiExcluded: true, blocksJSON: paragraphJSON("DB_PASSWORD=supersecret9") },
+      ],
+    },
+  });
+  await expect(page.getByRole("tab", { name: "Keys" }).getByRole("img", { name: "Kept away from AI" })).toBeVisible();
+
+  // The open note is kept away from the palette; its tab menu then offers it back.
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("keep this note away");
+  await page.getByRole("option", { name: /AI: Keep this note away from AI/ }).click();
+  expect(await calls(page)).toContainEqual(["setNoteAiExcluded", "todo", true]);
+  const tab = page.getByRole("tab", { name: "Launch plan" });
+  await expect(tab.getByRole("img", { name: "Kept away from AI" })).toBeVisible();
+  await tab.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Let AI read this note" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Mod+J in it says so and sends nothing.
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".ai-box")).toContainText("This note is kept away from AI.");
+  await page.keyboard.press("Escape");
+
+  // The chat shows it as kept back, and with the folder attached sends only the other note.
+  await answers(page, [
+    { chunks: ["<tool name=\"list_notes\">{}</tool>"] },
+    { chunks: ["<tool name=\"search_notes\">{\"query\": \"supersecret9\"}</tool>"] },
+    { chunks: ["찾지 못했어요."] },
+  ]);
+  await page.keyboard.press("Meta+l");
+  const context = chatPanel(page).getByRole("group", { name: "Notes sent with each message" });
+  await expect(context).toContainText("kept from AI");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await page.keyboard.type("@회");
+  await expect(chatPanel(page).getByRole("listbox", { name: "Add to the chat" })).toContainText("1 notes");
+  await page.keyboard.press("Enter");
+  await input.fill("키 노트 찾아줘");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(3);
+  const [first, second, third] = await asks(page);
+  expect(first.system).toContain('title="20261214"');
+  expect(first.system).not.toContain("Launch plan");
+  expect(first.system).not.toContain("Mina");
+  expect(second.messages.at(-1).content).not.toContain("Keys");
+  expect(second.messages.at(-1).content).not.toContain("Launch plan");
+  expect(third.messages.at(-1).content).toContain("No note matches.");
+  expect(JSON.stringify([first, second, third])).not.toContain("DB_PASSWORD=");
+
+  // Let back in, Mod+J offers its commands again.
+  await input.focus();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+p");
+  await page.keyboard.type("let ai read");
+  await page.getByRole("option", { name: /AI: Let AI read this note/ }).click();
+  await expect(tab.getByRole("img", { name: "Kept away from AI" })).toHaveCount(0);
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".ai-box")).toContainText("Summarize");
 });
 
 test("asked about a folder it was not given, the chat searches and reads notes on its own before proposing", async ({ page }) => {

@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  EyeOff,
   FileText,
   Folder,
   FolderInput,
@@ -45,6 +46,7 @@ import {
   chatTranscript,
   chatUsage,
   expandPromptCommand,
+  isAiReadable,
   markdownTitle,
   matchChatCommands,
   parseChatAnswer,
@@ -1102,7 +1104,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
   const panelRef = useRef(null);
   const { rootProps } = usePresenceContext();
   const rootRef = useMergedRefs(panelRef, rootProps.ref);
-  const liveNotes = useMemo(() => notes.filter((note) => !note.trashedAt && !note.versionOf), [notes]);
+  const liveNotes = useMemo(() => notes.filter(isAiReadable), [notes]);
   const notesById = useMemo(() => new Map(liveNotes.map((note) => [note.id, note])), [liveNotes]);
   const mention = mentionClosed ? null : mentionAt(text, caret);
   const options = useMentionOptions(mention ? mention.query : null, { notes: liveNotes, folders, attached: chat.attached });
@@ -1764,7 +1766,11 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         </Presence>
         <div className="ai-chat-box" data-disabled={chat.enabled ? undefined : "true"}>
           <div className="ai-chat-context" role="group" aria-label="Notes sent with each message">
-            {currentNote && (chat.includeCurrent ? (
+            {currentNote?.aiExcluded ? (
+              <span title="This note is kept away from AI. Turn that off from its tab menu or the command palette.">
+                <Chip Icon={EyeOff} label={currentTitle} detail="kept from AI" muted />
+              </span>
+            ) : currentNote && (chat.includeCurrent ? (
               <Chip
                 Icon={FileText}
                 label={currentTitle}

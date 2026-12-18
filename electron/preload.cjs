@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("blocknoteSticky", {
   moveFolder: (payload) => ipcRenderer.invoke("folders:move", payload),
   setNoteFolder: (payload) => ipcRenderer.invoke("notes:set-folder", payload),
   setNoteTags: (payload) => ipcRenderer.invoke("notes:set-tags", payload),
+  setNoteAiExcluded: (payload) => ipcRenderer.invoke("notes:set-ai-excluded", payload),
   restoreNote: (noteId) => ipcRenderer.invoke("trash:restore", noteId),
   // Organize notes (electron/noteBatch.cjs): applies the ops and answers { undo, created, activeNote };
   // `undo` applied the same way puts everything back.

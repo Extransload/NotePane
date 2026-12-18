@@ -249,6 +249,8 @@ export function SessionTabContextMenu({
   onRename,
   onDuplicate,
   onOpenAsSticky,
+  canKeepFromAi = false,
+  onToggleAiExcluded,
   onPickColor,
   onOpenColor,
   onMoveToFolder,
@@ -279,6 +281,15 @@ export function SessionTabContextMenu({
           Open as sticky
         </MenuItem>
       )}
+      {canKeepFromAi && (sessionNote.aiExcluded ? (
+        <MenuItem icon={<Eye {...MENU_ICON_PROPS} />} onSelect={onToggleAiExcluded}>
+          Let AI read this note
+        </MenuItem>
+      ) : (
+        <MenuItem icon={<EyeOff {...MENU_ICON_PROPS} />} onSelect={onToggleAiExcluded}>
+          Keep away from AI
+        </MenuItem>
+      ))}
       <MenuSeparator />
       <div className="context-menu-swatches" role="group" aria-label="Tab color">
         <button

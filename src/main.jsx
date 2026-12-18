@@ -35,6 +35,7 @@ import {
 } from "@tiptap/pm/view";
 import {
   Check,
+  EyeOff,
   History,
   Plus,
   X,
@@ -393,6 +394,7 @@ function App({ bindTestThemeSetter }) {
     toggleFolderCollapsed,
     trashedNotes,
     undoSessionMoveToTrash,
+    setNoteAiExcluded,
     setNoteTags,
     updateNoteInList,
   } = useSessionList({
@@ -684,6 +686,7 @@ function App({ bindTestThemeSetter }) {
         onMoveNoteToFolder={moveNoteToFolder}
         onPreviewNoteFolder={previewNoteFolder}
         onSetNoteTags={setNoteTags}
+        onSetNoteAiExcluded={setNoteAiExcluded}
         onSessionMovedToTrash={showSessionMovedToTrashToast}
         installedFontFamilies={installedFontFamilies}
         editorPreferences={editorPreferences}
@@ -750,6 +753,7 @@ function StickyEditor({
   onMoveNoteToFolder,
   onPreviewNoteFolder,
   onSetNoteTags,
+  onSetNoteAiExcluded,
   onSessionMovedToTrash,
   installedFontFamilies,
   editorPreferences,
@@ -889,7 +893,12 @@ function StickyEditor({
         : "",
     [keyboardShortcutEnabled, keyboardShortcuts],
   );
-  const aiCommands = useAiCommands({ editor, aiStatus, matchesEnabledKeyboardShortcut });
+  const aiCommands = useAiCommands({
+    editor,
+    aiStatus,
+    aiExcluded: note.aiExcluded === true,
+    matchesEnabledKeyboardShortcut,
+  });
   const editorFontOptions = useMemo(
     () => getEditorFontFamilyOptions(installedFontFamilies, editorFontFamily),
     [editorFontFamily, installedFontFamilies],
@@ -2523,6 +2532,7 @@ function StickyEditor({
     runAiCommand: aiCommands.runNow,
     openAiBox: aiCommands.open,
     openAiChat: aiChat.open,
+    setNoteAiExcluded: onSetNoteAiExcluded,
     focusEditor,
     isPinned,
     moveCurrentSessionNote,
@@ -2764,6 +2774,15 @@ function StickyEditor({
               <span className="session-name">
                 {getSessionDisplayTitle(sessionNote)}
               </span>
+              {sessionNote.aiExcluded && (
+                <EyeOff
+                  className="session-ai-excluded"
+                  size={12}
+                  strokeWidth={2}
+                  role="img"
+                  aria-label="Kept away from AI"
+                />
+              )}
               {getVersionNoteDeviceName(sync.status, sessionNote) && (
                 <span className="session-version-tag">{getVersionNoteDeviceName(sync.status, sessionNote)}</span>
               )}
@@ -3331,6 +3350,11 @@ function StickyEditor({
             onOpenAsSticky={() => {
               closeOverlay("sessionTabMenu");
               void openSessionAsSticky(menuNote);
+            }}
+            canKeepFromAi={aiStatus.available}
+            onToggleAiExcluded={() => {
+              closeOverlay("sessionTabMenu");
+              void onSetNoteAiExcluded(menuNote.id, !menuNote.aiExcluded);
             }}
             onPickColor={(color) => {
               closeOverlay("sessionTabMenu");

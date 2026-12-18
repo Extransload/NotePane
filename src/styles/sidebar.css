@@ -432,6 +432,13 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   font-weight: 800;
 }
 
+/* A note kept away from AI (docs/ai.md) carries a small closed eye after its name. */
+.session-ai-excluded {
+  flex: none;
+  margin-inline-start: -2px;
+  color: var(--sticky-panel-muted);
+}
+
 .session-name {
   display: block;
   min-width: 0;
@@ -449,6 +456,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
 }
 
 .session-sidebar.is-compact .session-name,
+.session-sidebar.is-compact .session-ai-excluded,
 .session-sidebar.is-compact .session-tab-trailing {
   display: none;
 }

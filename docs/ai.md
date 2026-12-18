@@ -80,7 +80,26 @@ tells the model to keep the markers where they belong and not to guess them. The
 memory on this computer; the AI box and Organize notes' combine step put them back into the answer
 before it is shown or goes into a note. The box says what it held back ("Not sent to the model:
 1 password"), and Organize notes says so before sending and with its suggestions. The same value
-gets the same marker in every text of one request or one Organize run.
+gets the same marker in every text of one request or one Organize run. Screening matches the
+labels above only: a `.env` line such as `DB_PASSWORD=…` is not caught, which is what keeping a
+note away from AI (below) is for.
+
+## Notes kept away from AI
+
+A note can be kept away from AI from its tab menu (**Keep away from AI**) or the command palette
+(**AI: Keep this note away from AI**), whether AI is on or off. The note then carries
+`aiExcluded: true` in its file (written only while on, so turning it off leaves the file as it
+was), which syncs to other devices like its tags, and its tab shows a closed eye. No AI feature
+reads it:
+
+- AI chat sends, lists, searches, reads and changes only notes that pass `isAiReadable`
+  (`src/model/aiChat.js`): not in Trash, not a version note, not kept away. Its @ list and folder
+  counts leave it out, and the field shows the open note as "kept from AI" instead of attaching it.
+- The AI box (Mod+J, the slash menu, the toolbar's Ask AI, the palette's AI commands) says the
+  note is kept away and sends nothing; a box still open closes when the note is kept away.
+- Organize notes leaves it out of the notes and Trash it reads.
+
+Store: `setNoteAiExcluded` (`electron/store.cjs`), IPC `notes:set-ai-excluded`.
 
 ## Tokens
 

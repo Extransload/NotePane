@@ -8,6 +8,7 @@ import {
   parseOrganizePlan,
   suggestionsToOps,
 } from "../model/aiOrganize.js";
+import { isAiReadable } from "../model/aiChat.js";
 import { cleanAiAnswer } from "../model/aiCommands.js";
 import { createRedaction, describeHidden, redactSensitive, restoreHidden } from "../model/aiRedact.js";
 import { getNoteDisplayTitle } from "../model/notes.js";
@@ -74,8 +75,8 @@ export function useOrganizeNotes({ notes, trashedNotes, folders, initialFolderId
   // The lists as the dialog opened, so suggestions keep naming the notes they were made for.
   const opened = useRef(null);
   opened.current ??= {
-    notes: notes.filter((note) => !note.trashedAt && !note.versionOf),
-    trash: trashedNotes,
+    notes: notes.filter(isAiReadable),
+    trash: trashedNotes.filter((note) => !note.aiExcluded),
     folders,
   };
   // What is organized: every note and Trash, or one folder's notes.
