@@ -7,6 +7,9 @@ import {
   preventFocusLoss,
 } from "../editor/images.js";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
 import {
@@ -157,11 +160,8 @@ export function MoveToTrashConfirmDialog({
     onConfirm();
   }, [onConfirm]);
 
-  useEffect(() => {
-    window.requestAnimationFrame(() => {
-      confirmButtonRef.current?.focus();
-    });
-  }, []);
+  // Focus starts on Yes and goes back to the editor (or what held it) when the dialog closes.
+  useModalFocus(rootProps.ref, () => confirmButtonRef.current);
 
   useEffect(() => {
     if (isClosing) {
@@ -169,6 +169,15 @@ export function MoveToTrashConfirmDialog({
     }
     const handleKeyDown = (event) => {
       if (event.key !== "Escape" && event.key !== "Enter") {
+        return;
+      }
+      // Enter on another focused button (Cancel) presses that button, not Yes.
+      if (
+        event.key === "Enter" &&
+        event.target instanceof Element &&
+        event.target.closest("button") &&
+        event.target !== confirmButtonRef.current
+      ) {
         return;
       }
 

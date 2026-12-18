@@ -125,6 +125,10 @@ test("replaces and crops an image from its menu", async ({ page }) => {
     .locator(".crop-image-canvas img")
     .getAttribute("src");
   const cropImage = cropDialog.locator(".crop-image-canvas img");
+  // The panel floats up and grows into place as it opens; measure it at rest.
+  await cropDialog.evaluate((dialog) =>
+    Promise.all(dialog.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+  );
   const cropImageBox = await cropImage.boundingBox();
   expect(cropImageBox).not.toBeNull();
   await expect.poll(async () => (

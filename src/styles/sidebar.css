@@ -3,10 +3,12 @@
 .session-sidebar {
   display: flex;
   position: relative;
-  flex: 0 0 var(--session-sidebar-width, 204px);
+  /* One width property sizes it (and slides it, src/styles/motion.css); no flex basis or minimum
+     to keep in step, and min-width 0 so its content never holds it wider than the rail. */
+  flex: none;
   flex-direction: column;
   width: var(--session-sidebar-width, 204px);
-  min-width: var(--session-sidebar-width, 204px);
+  min-width: 0;
   min-height: 0;
   overflow: visible;
   border-right: 1px solid var(--sticky-border-color);
@@ -232,7 +234,6 @@
 .sidebar-reopen-button:hover {
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
-  transform: translateY(-1px);
 }
 
 .session-tab-row {
@@ -309,9 +310,10 @@
   cursor: default;
 }
 
+/* Hover only colours the row: a shift would move its edge out from under a pointer resting on
+   it, and the row would shake between hovered and not. */
 .session-tab-row:hover {
   background: var(--session-tab-hover-bg);
-  --session-tab-offset-x: 1px;
 }
 
 .session-tab-row.active {
@@ -587,7 +589,6 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
 .session-add-button:hover {
   background: var(--sticky-control-hover-bg);
   color: var(--sticky-text-color);
-  transform: translateY(-1px);
 }
 
 .session-sidebar.is-compact .session-add-button {
@@ -611,6 +612,11 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
 
 .session-folder-body {
   padding-left: 12px;
+}
+
+/* An opening folder fades in the tabs it reveals (is-revealed, src/main.jsx); the open note's
+   tab, which the closed folder kept, was showing already and stays still. */
+.session-folder-body > .session-tab-row.is-revealed {
   animation: notepaneMenuFadeIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
@@ -724,8 +730,17 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
     transition: none;
   }
 
-  .session-folder-body {
+  .session-folder-body > .session-tab-row.is-revealed,
+  .session-tab-row:is(.is-entering, .is-leaving) {
     animation: none;
+  }
+
+  /* No slide on reorder (animateSessionTabReorder also skips) and no glide of the indent. */
+  .session-tab-row {
+    transition:
+      background 140ms ease,
+      color 140ms ease,
+      border-color 140ms ease;
   }
 }
 

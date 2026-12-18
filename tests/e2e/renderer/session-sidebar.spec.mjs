@@ -700,6 +700,20 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
   await expect(moveConfirmDialog).toHaveCount(0);
   await expect(page.getByRole("tab")).toHaveCount(2);
 
+  // Enter on a focused Cancel cancels, and focus goes back to the editor.
+  await secondDeleteButton.click();
+  moveConfirmDialog = page.getByRole("dialog", {
+    name: "Move session to trash confirmation",
+  });
+  await expect(moveConfirmDialog).toBeVisible();
+  const cancelButton = moveConfirmDialog.getByRole("button", { name: "Cancel" });
+  await cancelButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(moveConfirmDialog).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".bn-editor"))))
+    .toBe(true);
+
   await secondDeleteButton.click();
   moveConfirmDialog = page.getByRole("dialog", {
     name: "Move session to trash confirmation",
@@ -1108,16 +1122,16 @@ test("colours a tab in one click from its menu and clears it again", async ({ pa
   await expect(row).toHaveClass(/\bis-plain\b/);
 
   await row.click({ button: "right" });
-  await expect(menu.getByRole("button", { name: "No color" })).toHaveAttribute("aria-pressed", "true");
-  await menu.getByRole("button", { name: "Pastel color 3" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "No color" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: "Pastel color 3" }).click();
   await expect(menu).toHaveCount(0);
   await expect(row).not.toHaveClass(/\bis-plain\b/);
   const colouredBackground = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(colouredBackground).not.toBe("rgba(0, 0, 0, 0)");
 
   await row.click({ button: "right" });
-  await expect(menu.getByRole("button", { name: "Pastel color 3" })).toHaveAttribute("aria-pressed", "true");
-  await menu.getByRole("button", { name: "No color" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "Pastel color 3" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: "No color" }).click();
   await expect(row).toHaveClass(/\bis-plain\b/);
 });
 

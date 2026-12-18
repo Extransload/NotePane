@@ -3,7 +3,6 @@
 .image-tools button:hover,
 .crop-actions button:hover {
   background: var(--sticky-control-hover-bg);
-  transform: translateY(-1px);
 }
 
 .image-tools button,
@@ -23,9 +22,7 @@
   scrollbar-color: transparent transparent;
   scrollbar-width: none;
   -webkit-app-region: no-drag;
-  transition:
-    background 160ms ease,
-    margin 160ms ease;
+  transition: background 160ms ease;
 }
 
 .sticky-editor-surface::-webkit-scrollbar {
@@ -333,9 +330,13 @@
   box-shadow: none;
 }
 
+.editor-toc-entry:focus-visible {
+  outline: 2px solid var(--notepane-focus-outline);
+  outline-offset: -2px;
+}
+
 .editor-toc-entry:hover,
 .editor-toc-entry:focus-visible {
-  outline: none;
   background: color-mix(in srgb, var(--sticky-note-accent-color, var(--sticky-panel-text)) 5%, transparent);
   color: var(--sticky-note-accent-text, var(--sticky-panel-text));
 }
@@ -715,33 +716,40 @@
   font-weight: 500 !important;
 }
 
+/* A tab grows from nothing to its row height (the tab height preference, the rail's 34px) and its
+   gap with it (.session-tabs gap: 6px), so neither jumps at either end. `translate` leaves the
+   row's own transform (its indent and reorder offset) alone. */
 @keyframes sessionTabEnterVertical {
   from {
     opacity: 0;
     max-height: 0;
-    transform: translateY(-8px);
+    margin-block-start: -6px;
+    translate: 0 -8px;
   }
   60% {
     opacity: 1;
-    max-height: 31px;
+    max-height: var(--session-tab-row-height);
   }
   to {
     opacity: 1;
-    max-height: 31px;
-    transform: translateY(0);
+    max-height: var(--session-tab-row-height);
+    margin-block-start: 0;
+    translate: 0 0;
   }
 }
 
 @keyframes sessionTabLeaveVertical {
   from {
     opacity: 1;
-    max-height: 31px;
-    transform: translateY(0);
+    max-height: var(--session-tab-row-height);
+    margin-block-start: 0;
+    translate: 0 0;
   }
   to {
     opacity: 0;
     max-height: 0;
-    transform: translateY(-8px);
+    margin-block-start: -6px;
+    translate: 0 -8px;
   }
 }
 
@@ -874,6 +882,13 @@
   border-top-color: var(--sticky-text-color);
   border-radius: 999px;
   animation: layoutTransitionSpin 720ms linear infinite;
+}
+
+/* The ring stays, still; the panel's text says it is loading. */
+@media (prefers-reduced-motion: reduce) {
+  .layout-transition-spinner {
+    animation: none;
+  }
 }
 
 .layout-transition-copy {

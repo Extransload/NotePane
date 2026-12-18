@@ -2,6 +2,9 @@ import {
   preventFocusLoss,
 } from "../editor/images.js";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
 import {
@@ -18,6 +21,7 @@ export function ColorPanel({
 }) {
   const isStickyVariant = variant === "sticky";
   const { rootProps } = usePresenceContext();
+  useModalFocus(rootProps.ref);
 
   return (
     <div
@@ -25,6 +29,7 @@ export function ColorPanel({
       className="preferences-panel color-panel editor-floating-menu"
       role="dialog"
       aria-label={isStickyVariant ? "Sticky color panel" : "Session color panel"}
+      tabIndex={-1}
     >
       <div className="preferences-panel-header">
         <div>

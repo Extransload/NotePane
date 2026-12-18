@@ -29,12 +29,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { electronApi } from "../constants.js";
 import { preventFocusLoss } from "../editor/images.js";
 import { noteToMarkdown } from "../editor/noteConversion.js";
 import { loadImageForAi } from "../editor/aiImages.js";
 import { CHAT_WIDTH } from "../hooks/useAiChat.js";
+import { Presence, useMergedRefs, usePresenceContext } from "../hooks/usePresence.js";
 import { connectionName, formatTokens, pickerGroups, tokenMonths, windowLeft } from "../model/ai.js";
 import {
   CHAT_COMMANDS,
@@ -60,6 +61,12 @@ import { alignVersions, foldSameRows } from "../model/versionDiff.js";
 const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out"]);
 const MENTION_LIMIT = 8;
 const RESIZE_STEP = 16;
+// The share of the window the panel may take; ai-chat.css caps `.ai-chat` at the same.
+const CHAT_MAX_SHARE = 0.62;
+// How close to the bottom the conversation counts as following the newest message.
+const STICK_DISTANCE = 24;
+// How long Copy says Copied.
+const COPIED_MS = 1500;
 const EXAMPLES = [
   "Summarize these notes",
   "What is still open across these notes?",
@@ -117,9 +124,26 @@ function Inline({ text }) {
   return parts;
 }
 
+// `copied` is true for a moment after `copy()`.
+function useCopied() {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = useCallback((text) => {
+    void navigator.clipboard?.writeText(text);
+    setCopied(true);
+  }, []);
+  return [copied, copy];
+}
+
 // A code block in an answer, with a button that copies it.
 function CodeBlock({ code }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   return (
     <div className="ai-chat-md-code-wrap">
       <pre className="ai-chat-md-code"><code>{code}</code></pre>
@@ -128,10 +152,7 @@ function CodeBlock({ code }) {
         className="ai-chat-md-code-copy"
         aria-label="Copy code"
         onMouseDown={preventFocusLoss}
-        onClick={() => {
-          void navigator.clipboard?.writeText(code);
-          setCopied(true);
-        }}
+        onClick={() => copy(code)}
       >
         {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
       </button>
@@ -142,7 +163,7 @@ function CodeBlock({ code }) {
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
 
-function ChatMarkdown({ text, streaming = false }) {
+function markdownBlocks(text) {
   const lines = text.split("\n");
   const blocks = [];
   for (let index = 0; index < lines.length; index += 1) {
@@ -227,10 +248,21 @@ function ChatMarkdown({ text, streaming = false }) {
     }
     blocks.push(<p key={key} className="ai-chat-md-p"><Inline text={line} /></p>);
   }
+  return blocks;
+}
+
+const CARET = <span className="ai-box-caret" aria-hidden="true" />;
+// Blocks that end in a line of text, where the caret goes right after the last word.
+const TEXT_BLOCK = /\bai-chat-md-(p|heading|item|quote)\b/;
+
+function ChatMarkdown({ text, streaming = false }) {
+  const blocks = useMemo(() => markdownBlocks(text), [text]);
+  const last = blocks.at(-1);
+  const caretInLast = streaming && last && TEXT_BLOCK.test(last.props.className ?? "");
   return (
     <div className="ai-chat-md">
-      {blocks}
-      {streaming && <span className="ai-box-caret" aria-hidden="true" />}
+      {caretInLast ? [...blocks.slice(0, -1), cloneElement(last, undefined, last.props.children, CARET)] : blocks}
+      {streaming && !caretInLast && CARET}
     </div>
   );
 }
@@ -242,13 +274,27 @@ function ChatMarkdown({ text, streaming = false }) {
 
 const effortLabel = (value) => value[0].toUpperCase() + value.slice(1);
 
+const optionKey = (option) => `${option.custom ? "custom" : "model"}:${option.provider}/${option.model}`;
+
+// Keeps the option the arrows reach in view inside `listRef`'s list.
+function useSelectedInView(listRef, index) {
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [listRef, index]);
+}
+
 function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
   const api = electronApi?.ai ?? null;
   const [models, setModels] = useState({});
   const [query, setQuery] = useState(initialQuery);
-  const [index, setIndex] = useState(0);
+  // The highlighted option by its key, so models arriving above it do not move the highlight.
+  // It starts on the picked model.
+  const [activeKey, setActiveKey] = useState(() => (status.model ? optionKey({ ...status.model, custom: false }) : null));
   const menuRef = useRef(null);
+  const listRef = useRef(null);
   const inputRef = useRef(null);
+  const { rootProps, isClosing } = usePresenceContext();
+  const rootRef = useMergedRefs(menuRef, rootProps.ref);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -272,6 +318,9 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
   }, [api, status.connections, status.providers]);
 
   useEffect(() => {
+    if (isClosing) {
+      return undefined;
+    }
     const handlePointerDown = (event) => {
       if (!menuRef.current?.contains(event.target) && !event.target.closest?.(".ai-chat-model")) {
         onClose();
@@ -279,13 +328,28 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [onClose]);
+  }, [isClosing, onClose]);
 
+  // The rows in connection order: a connection still listing its models holds a loading row where
+  // its group will be; the models typed by hand come last.
   const { groups, custom } = pickerGroups(status, models, query);
-  const options = [
-    ...groups.flatMap((group) => group.models.map((model) => ({ provider: group.provider, model: model.id, name: model.name || model.id, group: group.label }))),
-    ...custom.map((entry) => ({ provider: entry.provider, model: entry.model, name: `Use “${entry.model}”`, group: entry.label })),
-  ];
+  const rows = [];
+  const listed = new Set();
+  const addGroup = (group) => {
+    listed.add(group);
+    rows.push(...group.models.map((model) => ({ provider: group.provider, model: model.id, name: model.name || model.id, group: group.label })));
+  };
+  for (const connection of status.connections) {
+    if (status.providers[connection.id]?.ready !== false && !models[connection.id]) {
+      rows.push({ loading: connection.id, group: connectionName(status, connection.id) });
+    }
+    groups.filter((group) => group.provider === connection.id).forEach(addGroup);
+  }
+  groups.filter((group) => !listed.has(group)).forEach(addGroup);
+  rows.push(...custom.map((entry) => ({ provider: entry.provider, model: entry.model, name: `Use “${entry.model}”`, group: entry.label, custom: true })));
+  const options = rows.filter((row) => !row.loading);
+  const index = Math.max(0, options.findIndex((option) => optionKey(option) === activeKey));
+  useSelectedInView(listRef, index);
   const current = status.model;
   const connection = status.connections.find((entry) => entry.id === current?.provider);
   const efforts = connection?.efforts ?? [];
@@ -297,7 +361,7 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
   };
 
   return (
-    <div ref={menuRef} className="ai-chat-menu" role="dialog" aria-label="Model and effort">
+    <div {...rootProps} ref={rootRef} className="ai-chat-menu" role="dialog" aria-label="Model and effort">
       <input
         ref={inputRef}
         className="ai-chat-menu-search"
@@ -306,7 +370,7 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
-          setIndex(0);
+          setActiveKey(null);
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -315,20 +379,32 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
             onClose();
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            setIndex((value) => (options.length ? (value + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length : 0));
+            if (options.length) {
+              setActiveKey(optionKey(options[(index + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length]));
+            }
           } else if (event.key === "Enter" && options[index]) {
             event.preventDefault();
             choose(options[index]);
           }
         }}
       />
-      <div className="ai-chat-menu-list" role="listbox" aria-label="Models">
-        {options.length === 0 && <div className="ai-chat-menu-empty">{Object.keys(models).length === 0 ? "Listing models…" : "No model matches."}</div>}
-        {options.map((option, optionIndex) => {
+      <div ref={listRef} className="ai-chat-menu-list" role="listbox" aria-label="Models">
+        {rows.length === 0 && <div className="ai-chat-menu-empty">No model matches.</div>}
+        {rows.map((row, rowIndex) => {
+          const head = rowIndex === 0 || rows[rowIndex - 1].group !== row.group;
+          if (row.loading) {
+            return (
+              <Fragment key={`loading:${row.loading}`}>
+                {head && <div className="ai-chat-menu-group">{row.group}</div>}
+                <div className="ai-chat-menu-loading" role="status">Listing models…</div>
+              </Fragment>
+            );
+          }
+          const option = row;
+          const optionIndex = options.indexOf(option);
           const picked = current?.provider === option.provider && current?.model === option.model;
-          const head = optionIndex === 0 || options[optionIndex - 1].group !== option.group;
           return (
-            <Fragment key={`${option.provider}/${option.model}/${optionIndex}`}>
+            <Fragment key={`${optionKey(option)}/${rowIndex}`}>
               {head && <div className="ai-chat-menu-group">{option.group}</div>}
               <button
                 type="button"
@@ -337,7 +413,7 @@ function ModelMenu({ status, initialQuery = "", onClose, onOpenSettings }) {
                 className="ai-chat-menu-option"
                 data-picked={picked ? "true" : undefined}
                 onMouseDown={preventFocusLoss}
-                onMouseEnter={() => setIndex(optionIndex)}
+                onMouseEnter={() => setActiveKey(optionKey(option))}
                 onClick={() => choose(option)}
               >
                 <span className="ai-chat-menu-option-name">{option.name}</span>
@@ -573,7 +649,7 @@ function ChangeCards({ message, changes, notesById, chat, applyKey }) {
                 />
               )}
               <span className="ai-chat-change-kind"><Icon size={12} aria-hidden="true" />{KIND_LABELS[change.kind]}</span>
-              <span className="ai-chat-change-title">{changeTitle(change, notesById)}</span>
+              <span className="ai-chat-change-title" title={changeTitle(change, notesById)}>{changeTitle(change, notesById)}</span>
               {changeDetail(change) && <span className="ai-chat-change-detail">{changeDetail(change)}</span>}
               {canCompare && (
                 <button
@@ -731,9 +807,17 @@ function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const menuRef = useRef(null);
+  const listRef = useRef(null);
   const inputRef = useRef(null);
+  const { rootProps, isClosing } = usePresenceContext();
+  const rootRef = useMergedRefs(menuRef, rootProps.ref);
   useEffect(() => {
     inputRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (isClosing) {
+      return undefined;
+    }
     const handlePointerDown = (event) => {
       if (!menuRef.current?.contains(event.target) && !event.target.closest?.(".ai-chat-history-button")) {
         onClose();
@@ -741,11 +825,12 @@ function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [onClose]);
+  }, [isClosing, onClose]);
   const needle = query.trim().toLocaleLowerCase();
   const shown = chats.filter((chat) => !needle || chatTitle(chat.messages).toLocaleLowerCase().includes(needle));
+  useSelectedInView(listRef, index);
   return (
-    <div ref={menuRef} className="ai-chat-menu" role="dialog" aria-label="Chat history">
+    <div {...rootProps} ref={rootRef} className="ai-chat-menu" role="dialog" aria-label="Chat history">
       <input
         ref={inputRef}
         className="ai-chat-menu-search"
@@ -770,7 +855,7 @@ function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
           }
         }}
       />
-      <div className="ai-chat-menu-list" role="listbox" aria-label="Earlier chats">
+      <div ref={listRef} className="ai-chat-menu-list" role="listbox" aria-label="Earlier chats">
         {shown.length === 0 && <div className="ai-chat-menu-empty">{chats.length === 0 ? "No earlier chats yet." : "No chat matches."}</div>}
         {shown.map((chat, chatIndex) => (
           <div key={chat.id} className="ai-chat-history-row">
@@ -791,7 +876,11 @@ function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
               className="ai-chat-history-delete"
               aria-label={`Delete ${chatTitle(chat.messages)}`}
               onMouseDown={preventFocusLoss}
-              onClick={() => onDelete(chat.id)}
+              onClick={() => {
+                onDelete(chat.id);
+                // The highlight stays on a row that is still there, so Enter still opens one.
+                setIndex((value) => Math.max(0, Math.min(value, shown.length - 2)));
+              }}
             >
               <Trash2 size={12} aria-hidden="true" />
             </button>
@@ -802,14 +891,16 @@ function HistoryMenu({ chats, onOpen, onDelete, onClose }) {
   );
 }
 
-function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert }) {
+// Memoized: a streaming answer re-renders the panel every frame, and the answers before it stay
+// as they are. `chat` is the stable part of the chat (apply, undo, retry).
+const AssistantMessage = memo(function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert }) {
   const parts = useMemo(
     () => parseChatAnswer(message.content, message.refs ?? {}, message.readable ?? null),
     [message.content, message.readable, message.refs],
   );
   const changes = useMemo(() => chatChanges(parts), [parts]);
   const words = parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   return (
     <div className="ai-chat-message is-assistant">
       {message.steps?.length > 0 && <ToolSteps steps={message.steps} />}
@@ -825,16 +916,21 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert
         <span>{formatTokens(message.usage) || "Tokens not reported"}</span>
         {Number.isFinite(message.noteCount) && <span>{message.noteCount === 1 ? "1 note sent" : `${message.noteCount} notes sent`}</span>}
         {message.pictures > 0 && <span>{message.pictures === 1 ? "1 attachment" : `${message.pictures} attachments`}</span>}
+        {message.unscreened > 0 && (
+          <span
+            className="ai-chat-meta-warn"
+            title="Passwords, keys and ID numbers are held back from note text and text files, but not from the text inside pictures and PDFs."
+          >
+            {message.unscreened === 1 ? "1 picture or PDF not screened" : `${message.unscreened} pictures or PDFs not screened`}
+          </span>
+        )}
         <span className="ai-chat-meta-actions">
           {words && (
             <button
               type="button"
-              className="ai-chat-meta-button"
+              className="ai-chat-meta-button ai-chat-meta-copy"
               onMouseDown={preventFocusLoss}
-              onClick={() => {
-                void navigator.clipboard?.writeText(words);
-                setCopied(true);
-              }}
+              onClick={() => copy(words)}
             >
               {copied ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
               {copied ? "Copied" : "Copy"}
@@ -862,6 +958,17 @@ function AssistantMessage({ message, notesById, chat, applyKey, isLast, onInsert
       </div>
     </div>
   );
+});
+
+// The command or @ list over the field, fading out as it closes.
+function MentionList({ listRef = null, label, children }) {
+  const { rootProps } = usePresenceContext();
+  const rootRef = useMergedRefs(listRef, rootProps.ref);
+  return (
+    <div {...rootProps} ref={rootRef} className="ai-chat-mentions" role="listbox" aria-label={label}>
+      {children}
+    </div>
+  );
 }
 
 function Chip({ Icon, label, detail = "", onRemove, removeLabel, muted = false, onClick = null }) {
@@ -870,12 +977,12 @@ function Chip({ Icon, label, detail = "", onRemove, removeLabel, muted = false, 
       {onClick ? (
         <button type="button" className="ai-chat-chip-main" onMouseDown={preventFocusLoss} onClick={onClick}>
           <Icon size={12} aria-hidden="true" />
-          <span className="ai-chat-chip-label">{label}</span>
+          <span className="ai-chat-chip-label" title={label}>{label}</span>
         </button>
       ) : (
         <>
           <Icon size={12} aria-hidden="true" />
-          <span className="ai-chat-chip-label">{label}</span>
+          <span className="ai-chat-chip-label" title={label}>{label}</span>
           {detail && <span className="ai-chat-chip-detail">{detail}</span>}
         </>
       )}
@@ -888,28 +995,55 @@ function Chip({ Icon, label, detail = "", onRemove, removeLabel, muted = false, 
   );
 }
 
+// The widths the panel can take in its window now: its own bounds, and at most the share
+// ai-chat.css allows, so what is set is what shows.
+function clampPanelWidth(panel, value) {
+  const max = Math.max(CHAT_WIDTH.min, Math.min(CHAT_WIDTH.max, (panel.parentElement?.clientWidth ?? Infinity) * CHAT_MAX_SHARE));
+  return Math.round(Math.min(max, Math.max(CHAT_WIDTH.min, value)));
+}
+
 // The left edge: drag to resize, double-click for the default width, arrow keys when focused.
-function ResizeHandle({ width, setWidth }) {
+// While dragging, the panel follows the pointer on its own (once a frame); the width is set once,
+// where the drag ends, so the window does not re-render on every move.
+function ResizeHandle({ width, setWidth, panelRef }) {
   const start = (event) => {
+    const panel = panelRef.current;
+    if (event.button !== 0 || !panel) {
+      return;
+    }
     event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
     const startX = event.clientX;
-    const startWidth = width;
-    let latest = width;
+    const startWidth = panel.getBoundingClientRect().width;
+    let latest = clampPanelWidth(panel, startWidth);
+    let frame = 0;
     document.documentElement.dataset.aiChatResizing = "true";
     const move = (pointerEvent) => {
-      latest = startWidth - (pointerEvent.clientX - startX);
-      setWidth(latest, { persist: false });
+      latest = clampPanelWidth(panel, startWidth - (pointerEvent.clientX - startX));
+      if (!frame) {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          panel.style.width = `${latest}px`;
+          panel.style.flexBasis = `${latest}px`;
+        });
+      }
     };
     const stop = () => {
+      window.cancelAnimationFrame(frame);
       delete document.documentElement.dataset.aiChatResizing;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      handle.removeEventListener("lostpointercapture", stop);
+      panel.style.width = `${latest}px`;
+      panel.style.flexBasis = `${latest}px`;
       setWidth(latest);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+    handle.addEventListener("lostpointercapture", stop);
   };
   return (
     <div
@@ -925,9 +1059,11 @@ function ResizeHandle({ width, setWidth }) {
       onPointerDown={start}
       onDoubleClick={() => setWidth(CHAT_WIDTH.default)}
       onKeyDown={(event) => {
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        const panel = panelRef.current;
+        if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && panel) {
           event.preventDefault();
-          setWidth(width + (event.key === "ArrowLeft" ? RESIZE_STEP : -RESIZE_STEP));
+          const shown = panel.getBoundingClientRect().width;
+          setWidth(clampPanelWidth(panel, shown + (event.key === "ArrowLeft" ? RESIZE_STEP : -RESIZE_STEP)));
         }
       }}
     />
@@ -963,6 +1099,9 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
   const [mentionClosed, setMentionClosed] = useState(false);
   const inputRef = useRef(null);
   const listRef = useRef(null);
+  const panelRef = useRef(null);
+  const { rootProps } = usePresenceContext();
+  const rootRef = useMergedRefs(panelRef, rootProps.ref);
   const liveNotes = useMemo(() => notes.filter((note) => !note.trashedAt && !note.versionOf), [notes]);
   const notesById = useMemo(() => new Map(liveNotes.map((note) => [note.id, note])), [liveNotes]);
   const mention = mentionClosed ? null : mentionAt(text, caret);
@@ -970,6 +1109,17 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
   const commands = mentionClosed ? [] : matchChatCommands(text);
   const applyKey = getShortcutLabel("Mod+Enter");
   const running = Boolean(chat.pending);
+  // What an answer needs of the chat, kept the same between renders so answers already shown
+  // are not drawn again while a new one streams in.
+  const messageActions = useMemo(
+    () => ({ apply: chat.apply, undo: chat.undo, retry: chat.retry }),
+    [chat.apply, chat.undo, chat.retry],
+  );
+  const insertRef = useRef(onInsert);
+  useLayoutEffect(() => {
+    insertRef.current = onInsert;
+  });
+  const insert = useCallback((markdown) => insertRef.current?.(markdown), []);
   const sentByPerson = chat.messages.filter((message) => message.role === "user").map((message) => message.display ?? message.content);
 
   useEffect(() => {
@@ -986,14 +1136,35 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
     inputRef.current?.focus({ preventScroll: true });
   }, [chat.focusRequest]);
 
-  // The newest message stays in view as it comes in.
+  // The newest message stays in view as it comes in, while the conversation is scrolled to its
+  // bottom: scrolled up to read, it stays where it is. A message just sent brings it back down.
+  const stickRef = useRef(true);
   const lastLength = chat.pending?.text.length ?? 0;
-  useEffect(() => {
+  const stepCount = chat.pending?.steps?.length ?? 0;
+  const sentLast = chat.messages.at(-1)?.role === "user";
+  useLayoutEffect(() => {
     const list = listRef.current;
-    if (list) {
+    if (sentLast) {
+      stickRef.current = true;
+    }
+    if (list && stickRef.current) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [chat.messages.length, lastLength, chat.error]);
+  }, [chat.messages.length, sentLast, lastLength, stepCount, chat.error]);
+  // A field grown taller (more lines, pictures) or a window resized keeps the bottom in view.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) {
+        list.scrollTop = list.scrollHeight;
+      }
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     setMentionIndex(0);
@@ -1284,9 +1455,16 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
     setMentionClosed(false);
     placeCaret(next.length);
   };
+  const estimate = [
+    `~${chat.estimate.tokens.toLocaleString("en-US")} tokens`,
+    chat.sendingNotes.length === 1 ? "1 note" : `${chat.sendingNotes.length} notes`,
+    chat.estimate.pictures > 0 ? (chat.estimate.pictures === 1 ? "1 attachment" : `${chat.estimate.pictures} attachments`) : null,
+  ].filter(Boolean).join(" · ");
 
   return (
     <aside
+      {...rootProps}
+      ref={rootRef}
       className="ai-chat"
       aria-label="AI chat"
       data-testid="ai-chat"
@@ -1304,7 +1482,7 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         }
       }}
     >
-      <ResizeHandle width={chat.width} setWidth={chat.setWidth} />
+      <ResizeHandle width={chat.width} setWidth={chat.setWidth} panelRef={panelRef} />
       <div className="ai-chat-head">
         <span className="ai-box-mark" data-running={running ? "true" : undefined} aria-hidden="true"><Sparkles size={14} /></span>
         <span className="ai-chat-title">AI chat</span>
@@ -1366,7 +1544,8 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
       {status?.model?.provider === "chatgpt" && status.chatgptUsage?.windows?.length > 0 && (
         <PlanMeter usage={status.chatgptUsage} />
       )}
-      {isHistoryOpen && (
+      <Presence when={isHistoryOpen}>
+        {() => (
         <HistoryMenu
           chats={chat.pastChats}
           onOpen={(id) => {
@@ -1380,10 +1559,12 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             inputRef.current?.focus();
           }}
         />
-      )}
-      {isModelMenuOpen && status && (
+        )}
+      </Presence>
+      <Presence when={isModelMenuOpen && status}>
+        {(menuStatus) => (
         <ModelMenu
-          status={status}
+          status={menuStatus}
           initialQuery={modelQuery}
           onClose={() => {
             setIsModelMenuOpen(false);
@@ -1396,8 +1577,17 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
               }
             : null}
         />
-      )}
-      <div ref={listRef} className="ai-chat-list" aria-live="polite">
+        )}
+      </Presence>
+      <div
+        ref={listRef}
+        className="ai-chat-list"
+        aria-live="polite"
+        onScroll={(event) => {
+          const list = event.currentTarget;
+          stickRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < STICK_DISTANCE;
+        }}
+      >
         {!chat.enabled && (
           <div className="ai-chat-empty">
             <span className="ai-chat-empty-mark" aria-hidden="true"><Sparkles size={20} /></span>
@@ -1471,10 +1661,10 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
             key={message.id}
             message={message}
             notesById={notesById}
-            chat={chat}
+            chat={messageActions}
             applyKey={message === lastAssistant ? applyKey : null}
             isLast={message === lastMessage && !running}
-            onInsert={onInsert}
+            onInsert={onInsert ? insert : null}
           />
         )))}
         {chat.pending && (
@@ -1526,9 +1716,10 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
       </div>
 
       <div className="ai-chat-composer">
-        {commands.length > 0 && (
-          <div ref={commandListRef} className="ai-chat-mentions" role="listbox" aria-label="Commands">
-            {commands.map((command, index) => (
+        <Presence when={commands.length > 0 ? commands : null}>
+          {(shownCommands) => (
+          <MentionList listRef={commandListRef} label="Commands">
+            {shownCommands.map((command, index) => (
               <button
                 key={command.name}
                 type="button"
@@ -1544,11 +1735,13 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
                 <span className="ai-box-option-scope">{command.description}</span>
               </button>
             ))}
-          </div>
-        )}
-        {options.length > 0 && (
-          <div className="ai-chat-mentions" role="listbox" aria-label="Add to the chat">
-            {options.map((option, index) => (
+          </MentionList>
+          )}
+        </Presence>
+        <Presence when={options.length > 0 ? options : null}>
+          {(shownOptions) => (
+          <MentionList label="Add to the chat">
+            {shownOptions.map((option, index) => (
               <button
                 key={`${option.kind}-${option.id}`}
                 type="button"
@@ -1566,8 +1759,9 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
                 <span className="ai-box-option-scope">{option.detail}</span>
               </button>
             ))}
-          </div>
-        )}
+          </MentionList>
+          )}
+        </Presence>
         <div className="ai-chat-box" data-disabled={chat.enabled ? undefined : "true"}>
           <div className="ai-chat-context" role="group" aria-label="Notes sent with each message">
             {currentNote && (chat.includeCurrent ? (
@@ -1699,12 +1893,8 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
               {chat.access === "all" ? <Library size={13} aria-hidden="true" /> : <Paperclip size={13} aria-hidden="true" />}
               {chat.access === "all" ? "All notes" : "Attached only"}
             </button>
-            <span className="ai-chat-estimate" title="A rough count of what the next message sends">
-              {[
-                chat.sendingNotes.length === 1 ? "1 note" : `${chat.sendingNotes.length} notes`,
-                chat.estimate.pictures > 0 ? (chat.estimate.pictures === 1 ? "1 attachment" : `${chat.estimate.pictures} attachments`) : null,
-                `about ${chat.estimate.tokens.toLocaleString("en-US")} tokens`,
-              ].filter(Boolean).join(" · ")}
+            <span className="ai-chat-estimate" title={`About what the next message sends: ${estimate}`}>
+              {estimate}
             </span>
             {running ? (
               <button type="button" className="ai-chat-send is-stop" aria-label="Stop" onMouseDown={preventFocusLoss} onClick={chat.stop}>

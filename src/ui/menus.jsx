@@ -148,7 +148,7 @@ const MENU_ICON_PROPS = {
   "aria-hidden": "true",
 };
 
-const MENU_ITEM_SELECTOR = "[role='menuitem']:not(:disabled)";
+const MENU_ITEM_SELECTOR = ":is([role='menuitem'], [role='menuitemradio']):not(:disabled)";
 
 // Arrow keys move between the items of an open menu, wrapping at both ends; Home and End go to
 // the first and last.
@@ -285,7 +285,8 @@ export function SessionTabContextMenu({
           type="button"
           className="context-menu-swatch is-none"
           aria-label="No color"
-          aria-pressed={!storedColor}
+          role="menuitemradio"
+          aria-checked={!storedColor}
           onMouseDown={preventFocusLoss}
           onClick={() => onPickColor(null)}
         />
@@ -295,7 +296,8 @@ export function SessionTabContextMenu({
             type="button"
             className="context-menu-swatch"
             aria-label={`Pastel color ${index + 1}`}
-            aria-pressed={storedColor === color}
+            role="menuitemradio"
+            aria-checked={storedColor === color}
             style={{ "--context-menu-swatch-color": toneMatch(color, activeTheme, "fill") }}
             onMouseDown={preventFocusLoss}
             onClick={() => onPickColor(color)}

@@ -104,27 +104,52 @@ div:has(> .bn-link-toolbar) {
   }
 }
 
-/* The sidebar slides between its width and the compact rail. A drag on the resize handle sets
-   the width on every pointer move, so the width follows the pointer while the handle is held. */
+/* The sidebar slides its width between the full sidebar and the compact rail. A drag on the
+   resize handle sets the width on every pointer move, so the width follows the pointer while the
+   handle is held.
+
+   data-sidebar-stage (src/hooks/useSidebarStage.js) keeps the structure from switching on the
+   first frame: collapsing fades the labels out while the width shrinks and lays the rail out once
+   it settles; expanding lays the full sidebar out at once, labels hidden, and fades them in once
+   the width has grown. While it slides the sidebar clips what does not fit yet. */
 .session-sidebar {
   transition:
     background 160ms ease,
-    flex-basis var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out),
-    width var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out),
-    min-width var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+    width var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
 .sticky-body:has(.sidebar-resize-handle:active) .session-sidebar {
   transition: background 160ms ease;
 }
 
-.session-sidebar:not(.is-compact) :is(
+.session-sidebar:is([data-sidebar-stage="collapsing"], [data-sidebar-stage="expanding"]) {
+  overflow: clip;
+}
+
+.session-sidebar :is(
   .brand-wordmark,
   .session-name,
   .session-tab-trailing,
-  .session-add-button span:last-child
+  .session-add-button span:last-child,
+  .session-folder-chevron,
+  .session-folder-name,
+  .session-folder-count,
+  .session-sidebar-footer-row
 ) {
-  animation: notepaneMenuFadeIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+  transition: opacity var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
+}
+
+.session-sidebar:is([data-sidebar-stage="collapsing"], [data-sidebar-stage="expanding"]) :is(
+  .brand-wordmark,
+  .session-name,
+  .session-tab-trailing,
+  .session-add-button span:last-child,
+  .session-folder-chevron,
+  .session-folder-name,
+  .session-folder-count,
+  .session-sidebar-footer-row
+) {
+  opacity: 0;
 }
 
 /* The dim behind Settings and the search palette fades by its colour, never its opacity: an
@@ -148,11 +173,29 @@ div:has(> .bn-link-toolbar) {
   animation: notepaneScrimIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
+/* Every overlay that leaves with an exit (below) also enters: a backdrop fades, the dialog on it
+   floats up. The media preview is itself the full-window frosted backdrop, so it only fades (its
+   own opacity keeps its blur); its bar and media float up inside it. */
 .preferences-window,
 .markdown-import-dialog,
 .export-dialog,
-.media-preview {
+.trash-confirm-dialog,
+.version-history-panel,
+.crop-panel,
+.media-preview > * {
   animation: notepaneDialogIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+}
+
+.media-preview,
+.trash-confirm-backdrop,
+.version-history-backdrop,
+.crop-dialog,
+.export-dialog-backdrop {
+  animation: notepaneMenuFadeIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+}
+
+.find-bar {
+  animation: notepaneMenuIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
 }
 
 .search-palette {
@@ -179,7 +222,17 @@ html[data-boot="revealing"] #root {
   .mantine-Popover-dropdown,
   .code-block-tools,
   .media-block-tools,
-  .session-sidebar {
+  .session-sidebar,
+  .session-sidebar :is(
+    .brand-wordmark,
+    .session-name,
+    .session-tab-trailing,
+    .session-add-button span:last-child,
+    .session-folder-chevron,
+    .session-folder-name,
+    .session-folder-count,
+    .session-sidebar-footer-row
+  ) {
     transition: none !important;
   }
 
@@ -196,17 +249,23 @@ html[data-boot="revealing"] #root {
   .adaptive-tooltip,
   .app-zoom-gauge,
   .sticky-toast,
-  .session-sidebar :is(
-    .brand-wordmark,
-    .session-name,
-    .session-tab-trailing,
-    .session-add-button span:last-child
-  ),
   .preferences-backdrop,
   .search-palette-backdrop,
   .preferences-window,
   .markdown-import-dialog,
+  .export-dialog,
+  .trash-confirm-dialog,
+  .version-history-panel,
+  .crop-panel,
+  .media-preview,
+  .media-preview > *,
+  .trash-confirm-backdrop,
+  .version-history-backdrop,
+  .crop-dialog,
+  .export-dialog-backdrop,
+  .find-bar,
   .search-palette,
+  html[data-boot="revealing"] #root,
   .layout-transition-overlay {
     animation: none !important;
   }
@@ -345,6 +404,23 @@ body.is-exporting .color-panel {
   .find-bar
 )[data-state="closing"] {
   animation: notepaneMenuOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
+}
+
+/* A context menu and the export menu shrink back into the point they grew out of. */
+@keyframes notepaneMenuPopOut {
+  to {
+    opacity: 0;
+    scale: var(--notepane-motion-pop-scale);
+  }
+}
+
+:is(.notepane-context-menu, .export-format-menu)[data-state="closing"] {
+  animation-name: notepaneMenuPopOut;
+}
+
+/* The layout switch's loading cover fades away rather than vanishing in one frame. */
+.layout-transition-overlay[data-state="closing"] {
+  animation: notepaneFadeOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
 }
 
 .adaptive-tooltip[data-state="closing"] {

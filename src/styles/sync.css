@@ -428,7 +428,6 @@
 }
 
 .sync-primary-button:hover {
-  transform: translateY(-1px);
   box-shadow: 0 10px 22px -8px var(--notepane-control-accent);
 }
 
@@ -624,7 +623,6 @@
 
 .sync-device:hover {
   border-color: color-mix(in srgb, var(--notepane-control-accent) 40%, var(--sticky-border-color));
-  transform: translateY(-1px);
 }
 
 .sync-device[data-this="true"] {
@@ -1382,7 +1380,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bn-editor .bn-block-outer.is-remote-change > .bn-block {
+  .bn-editor .bn-block-outer.is-remote-change > .bn-block,
+  .bn-editor .bn-block-outer.is-remote-reveal > .bn-block {
     animation-timing-function: steps(1, end);
     animation-delay: 0ms;
   }

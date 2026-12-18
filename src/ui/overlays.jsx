@@ -32,6 +32,9 @@ import {
   schema,
 } from "../editor/schema.jsx";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   useExitAnimation,
   usePresence,
   usePresenceContext,
@@ -195,6 +198,8 @@ export function AppZoomGauge({ zoom }) {
 
 export function VersionHistoryPanel({ versions, isBusy, scheme, onClose, onRestore }) {
   const { rootProps } = usePresenceContext();
+  const panelRef = useRef(null);
+  useModalFocus(panelRef);
   const [selectedVersionId, setSelectedVersionId] = useState(versions[0]?.id ?? null);
   const selectedVersion = versions.find((version) => version.id === selectedVersionId) ?? versions[0];
   const previewContent = useMemo(
@@ -214,8 +219,10 @@ export function VersionHistoryPanel({ versions, isBusy, scheme, onClose, onResto
   return createPortal(
     <div {...rootProps} className="version-history-backdrop" role="presentation" onMouseDown={onClose}>
       <section
+        ref={panelRef}
         className="version-history-panel"
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="version-history-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -289,6 +296,7 @@ export function LayoutTransitionOverlay({ transition }) {
     ? Math.max(0, transition.noteCount)
     : 0;
   const isStickyTarget = targetMode === "sticky";
+  const { rootProps } = usePresenceContext();
   const title = isStickyTarget ? "Opening sticky windows" : "Switching to tabs";
   const detail = isStickyTarget
     ? `Preparing ${noteCount || "your"} sticky ${noteCount === 1 ? "window" : "windows"}...`
@@ -296,6 +304,7 @@ export function LayoutTransitionOverlay({ transition }) {
 
   return (
     <div
+      {...rootProps}
       className="layout-transition-overlay"
       data-testid="layout-transition-overlay"
       role="status"

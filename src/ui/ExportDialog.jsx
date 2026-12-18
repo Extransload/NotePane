@@ -7,11 +7,15 @@ import {
   X,
 } from "lucide-react";
 import {
+  useRef,
   useState,
 } from "react";
 import {
   preventFocusLoss,
 } from "../editor/images.js";
+import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
 import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
@@ -57,6 +61,8 @@ export function ExportDialog({
   onClose,
 }) {
   const { rootProps } = usePresenceContext();
+  const dialogRef = useRef(null);
+  useModalFocus(dialogRef);
   const [scope, setScope] = useState("note");
   const [format, setFormat] = useState("pdf");
   const [options, setOptions] = useState(DEFAULT_EXPORT_OPTIONS);
@@ -92,7 +98,14 @@ export function ExportDialog({
         }
       }}
     >
-      <div className="export-dialog" role="dialog" aria-modal="true" aria-label="Export">
+      <div
+        ref={dialogRef}
+        className="export-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Export"
+        tabIndex={-1}
+      >
         <header className="export-dialog-header">
           <h2>Export</h2>
           <button

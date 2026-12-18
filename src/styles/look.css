@@ -124,7 +124,12 @@ html[data-backdrop] .sticky-shell:has(:is(
   .search-palette-backdrop,
   .export-dialog-backdrop,
   .crop-dialog,
-  .media-preview
+  .media-preview,
+  .trash-confirm-backdrop,
+  .notepane-context-menu,
+  .export-format-menu,
+  .color-panel,
+  .layout-transition-overlay
 )) {
   z-index: 60;
 }

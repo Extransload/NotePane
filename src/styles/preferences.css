@@ -326,7 +326,6 @@
 
 .theme-card:hover {
   background: var(--sticky-control-hover-bg);
-  transform: translateY(-1px);
 }
 
 .theme-card[aria-checked="true"] {
@@ -428,7 +427,6 @@
 .preference-data-button:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--sticky-text-color) 18%, transparent);
   background: var(--sticky-control-hover-bg);
-  transform: translateY(-1px);
 }
 
 .preference-data-button:focus-visible {
@@ -565,7 +563,6 @@
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
   color: var(--icon-chrome-active-color);
-  transform: translateY(-1px);
 }
 
 .trash-selection-control {
@@ -695,7 +692,6 @@
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
   color: var(--icon-chrome-active-color);
-  transform: translateY(-1px);
 }
 
 .trash-action-button:disabled,
@@ -1067,7 +1063,6 @@
 .pastel-preset-row button:hover,
 .pastel-preset-row button[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--notepane-pastel-swatch-ink) 38%, var(--pastel-color));
-  transform: translateY(-1px);
 }
 
 /* "No color" for a session tab: an empty swatch crossed out. */
@@ -1158,7 +1153,6 @@
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
   color: var(--icon-chrome-color) !important;
-  transform: translateY(-1px);
 }
 
 .preferences-icon-button[aria-pressed="true"]:hover,
@@ -1172,6 +1166,12 @@
 
 .sticky-pin-button[aria-pressed="true"] {
   animation: pinButtonPop 190ms cubic-bezier(0.2, 0.9, 0.2, 1.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-pin-button[aria-pressed="true"] {
+    animation: none;
+  }
 }
 
 /* Settings, laid out like Tern's: a floating window centred over the app, a sidebar (brand,
@@ -1367,7 +1367,15 @@ html[data-backdrop] .is-two-pane .preferences-window-sidebar {
   border-radius: 8px;
 }
 
-.preferences-window:focus {
+/* Overlays take focus on their own frame when they open (useModalFocus); the frame shows no ring. */
+:is(
+  .preferences-window,
+  .color-panel,
+  .export-dialog,
+  .version-history-panel,
+  .media-preview,
+  .crop-dialog
+):focus {
   outline: none;
 }
 

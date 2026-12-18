@@ -32,6 +32,9 @@ import {
   preventFocusLoss,
 } from "../editor/images.js";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
 import {
@@ -497,6 +500,17 @@ export function PreferencesWindow({
   const isSearching = searchQuery.trim() !== "";
   const searchResults = useMemo(() => searchSettings(searchQuery), [searchQuery]);
   const activeResult = searchResults[Math.min(activeResultIndex, searchResults.length - 1)];
+  const activeResultId = isSearching ? activeResult?.id : undefined;
+
+  useModalFocus(windowRef);
+
+  // Arrow keys move the active result; keep it in view as it leaves the list's visible part.
+  useEffect(() => {
+    if (activeResultId === undefined) {
+      return;
+    }
+    document.getElementById(`${resultsId}-${activeResultId}`)?.scrollIntoView({ block: "nearest" });
+  }, [activeResultId, resultsId]);
 
   const setKeyRow = useCallback((row) => {
     keyRowRef.current?.removeAttribute("data-key-focused");

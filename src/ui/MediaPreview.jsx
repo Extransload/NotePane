@@ -7,6 +7,9 @@ import {
   preventFocusLoss,
 } from "../editor/images.js";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
 
@@ -18,6 +21,7 @@ const ICON_PROPS = { size: 15, strokeWidth: 2, "aria-hidden": "true" };
  */
 export function MediaPreview({ block, name, onOpen, onSave, onClose }) {
   const { rootProps } = usePresenceContext();
+  useModalFocus(rootProps.ref);
   const closeOnBackdrop = (event) => {
     if (event.target === event.currentTarget) {
       onClose();
@@ -30,6 +34,8 @@ export function MediaPreview({ block, name, onOpen, onSave, onClose }) {
       className="media-preview"
       role="dialog"
       aria-label={`Preview of ${name}`}
+      aria-modal="true"
+      tabIndex={-1}
       onMouseDown={closeOnBackdrop}
     >
       <div className="media-preview-bar">

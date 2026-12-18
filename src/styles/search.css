@@ -98,9 +98,11 @@
 /* Size and text from Settings › Search › Search palette (useLookStyles sets the --look-palette-*
    variables); without them the palette keeps its original 560px and 13px. Rows are measured in
    em, so they grow with the text. */
+/* Centred: the palette's top edge sits where a full-height palette would start, so the input
+   stays still while the result list grows and shrinks under it. */
 html[data-palette-position="center"] .search-palette-backdrop {
-  align-items: center;
-  padding-top: 0;
+  align-items: flex-start;
+  padding-top: max(16px, calc((100vh - var(--look-palette-max-height, min(70vh, 520px))) / 2));
 }
 
 .search-palette {

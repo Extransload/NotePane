@@ -265,6 +265,7 @@ export function SearchPalette({
   const inputRef = useRef(null);
   const noteMarkColor = (result) => resolveNoteMarkColor(result.note.theme, activeTheme);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const lastPointerRef = useRef(null);
   const { rootProps } = usePresenceContext();
   const folderById = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder])),
@@ -282,9 +283,14 @@ export function SearchPalette({
     inputRef.current?.focus();
   }, []);
 
-  useEffect(() => {
+  // A new query or scope starts on the first row. Reset while rendering, so the row that was
+  // selected in the old list never paints highlighted in the new one.
+  const selectionKey = `${currentScope.id}\u0000${query}`;
+  const [selectionKeyShown, setSelectionKeyShown] = useState(selectionKey);
+  if (selectionKeyShown !== selectionKey) {
+    setSelectionKeyShown(selectionKey);
     setSelectedIndex(0);
-  }, [query, currentScope.id]);
+  }
 
   // Results can shrink while the palette is open, for example when the stored
   // notes arrive, so the selection is clamped to the current list.
@@ -437,7 +443,18 @@ export function SearchPalette({
       id: itemId(item),
       role: "option",
       "aria-selected": selected,
-      onMouseEnter: () => setSelectedIndex(index),
+      // Moving the pointer selects, not a row scrolling under a still pointer as the keys move.
+      // A move event whose pointer did not move (sent after a scroll) is ignored.
+      onMouseMove: (event) => {
+        const last = lastPointerRef.current;
+        lastPointerRef.current = { x: event.clientX, y: event.clientY };
+        if (last && last.x === event.clientX && last.y === event.clientY) {
+          return;
+        }
+        if (index !== activeIndex) {
+          setSelectedIndex(index);
+        }
+      },
       onMouseDown: (event) => {
         event.preventDefault();
         choose(item, { alternate: event.metaKey || event.ctrlKey });

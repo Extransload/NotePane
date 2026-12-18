@@ -37,6 +37,10 @@ import {
 import {
   diffInline,
 } from "../model/versionDiff.js";
+import {
+  useMergedRefs,
+  usePresenceContext,
+} from "../hooks/usePresence.js";
 
 // The AI box (docs/ai.md, "Commands"), under the line it works on: first the four commands (and
 // Organize notes, where the window has it), then the answer as it streams, with Insert (Replace
@@ -58,6 +62,10 @@ const ORGANIZE = { id: "organize", label: "Organize notes…", Icon: FolderTree,
 const SETTINGS_ERRORS = new Set(["ai_off", "ai_no_model", "ai_no_key", "ai_signed_out"]);
 const BOX_GAP = 8;
 const BOX_MARGIN = 12;
+// The least height the box keeps on its side, scrolling its answer inside when that is short.
+const BOX_MIN_HEIGHT = 160;
+// What the box wants of a side before it would rather open on the other one.
+const BOX_WANTED_HEIGHT = 220;
 
 function commandById(id) {
   return id === AI_ASK ? ASK : COMMANDS.find((command) => command.id === id);
@@ -73,10 +81,13 @@ function scopeLabel(target) {
   }[target?.scope] ?? "";
 }
 
-// Places the box under the anchor block (over it when there is no room below), as wide as the
-// note's text column.
+// Places the box under the anchor block (over it when there is more room there), as wide as the
+// note's text column. The side is picked once for the anchor and kept as the answer grows: over
+// the line, the box's bottom edge stays by the line and it grows upward; either way it takes at
+// most the room on its side and scrolls its answer inside.
 function useBoxPosition(editor, anchorId, boxRef) {
   const [style, setStyle] = useState(null);
+  const sideRef = useRef(null);
   const update = useCallback(() => {
     const anchor = editor.domElement?.querySelector(`.bn-block-outer[data-id="${CSS.escape(anchorId ?? "")}"]`);
     const column = editor.domElement?.getBoundingClientRect();
@@ -87,28 +98,38 @@ function useBoxPosition(editor, anchorId, boxRef) {
     const rect = anchor.getBoundingClientRect();
     const width = Math.max(300, Math.min(600, column.width - 24));
     const left = Math.min(Math.max(BOX_MARGIN, column.left + 12), window.innerWidth - width - BOX_MARGIN);
-    const height = boxRef.current?.offsetHeight ?? 220;
-    const below = rect.bottom + BOX_GAP;
-    const top = below + height > window.innerHeight - BOX_MARGIN && rect.top - BOX_GAP - height > BOX_MARGIN
-      ? rect.top - BOX_GAP - height
-      : Math.min(below, window.innerHeight - height - BOX_MARGIN);
-    setStyle({ top: Math.max(BOX_MARGIN, top), left, width });
+    // The box's own cap in ai.css: min(60vh, 520px).
+    const cap = Math.min(window.innerHeight * 0.6, 520);
+    const roomBelow = window.innerHeight - BOX_MARGIN - (rect.bottom + BOX_GAP);
+    const roomAbove = rect.top - BOX_GAP - BOX_MARGIN;
+    if (sideRef.current === null) {
+      const wanted = Math.min(cap, Math.max(boxRef.current?.offsetHeight ?? 0, BOX_WANTED_HEIGHT));
+      sideRef.current = roomBelow >= wanted || roomBelow >= roomAbove ? "below" : "above";
+    }
+    if (sideRef.current === "below") {
+      const maxHeight = Math.min(cap, Math.max(BOX_MIN_HEIGHT, roomBelow));
+      const top = Math.min(rect.bottom + BOX_GAP, window.innerHeight - BOX_MARGIN - maxHeight);
+      setStyle({ top: Math.max(BOX_MARGIN, top), left, width, maxHeight });
+    } else {
+      const maxHeight = Math.min(cap, Math.max(BOX_MIN_HEIGHT, roomAbove));
+      const bottom = Math.min(window.innerHeight - rect.top + BOX_GAP, window.innerHeight - BOX_MARGIN - maxHeight);
+      setStyle({ bottom: Math.max(BOX_MARGIN, bottom), left, width, maxHeight });
+    }
   }, [anchorId, boxRef, editor]);
+
+  useLayoutEffect(() => {
+    sideRef.current = null;
+  }, [anchorId]);
 
   useLayoutEffect(() => {
     update();
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update, true);
-    const observer = new ResizeObserver(update);
-    if (boxRef.current) {
-      observer.observe(boxRef.current);
-    }
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
-      observer.disconnect();
     };
-  }, [boxRef, update]);
+  }, [update]);
   return style;
 }
 
@@ -191,8 +212,9 @@ function useElapsedSeconds(running) {
   return seconds;
 }
 
-export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganizeNotes = null }) {
-  const { box } = ai;
+// `box` is the box's state while it is open and its last state while it fades out (Presence).
+export function AiCommandBox({ editor, ai, box, modelName, onOpenSettings, onOrganizeNotes = null }) {
+  const { rootProps, isClosing } = usePresenceContext();
   const entries = onOrganizeNotes ? [...COMMANDS, ORGANIZE] : COMMANDS;
   const choose = (entry) => {
     if (entry === ORGANIZE) {
@@ -203,6 +225,7 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
     }
   };
   const boxRef = useRef(null);
+  const rootRef = useMergedRefs(boxRef, rootProps.ref);
   const askRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [request, setRequest] = useState("");
@@ -232,7 +255,7 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
   // does not throw it away.
   const isMenu = box.phase === "menu";
   useEffect(() => {
-    if (!isMenu) {
+    if (!isMenu || isClosing) {
       return undefined;
     }
     const handlePointerDown = (event) => {
@@ -242,7 +265,7 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
     };
     document.addEventListener("pointerdown", handlePointerDown, true);
     return () => document.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [ai, isMenu]);
+  }, [ai, isClosing, isMenu]);
 
   const onKeyDown = (event) => {
     const mod = event.metaKey || event.ctrlKey;
@@ -292,7 +315,8 @@ export function AiCommandBox({ editor, ai, modelName, onOpenSettings, onOrganize
 
   return createPortal(
     <div
-      ref={boxRef}
+      {...rootProps}
+      ref={rootRef}
       className="ai-box"
       data-phase={box.phase}
       role="dialog"

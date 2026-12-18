@@ -15,11 +15,15 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 import {
   preventFocusLoss,
 } from "../editor/images.js";
+import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
 import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
@@ -70,7 +74,7 @@ function useElapsedSeconds(running) {
 function NoteChips({ noteIds, titleOf }) {
   return (
     <span className="organize-chips">
-      {noteIds.map((noteId) => <span key={noteId} className="organize-chip">{titleOf(noteId)}</span>)}
+      {noteIds.map((noteId) => <span key={noteId} className="organize-chip" title={titleOf(noteId)}>{titleOf(noteId)}</span>)}
     </span>
   );
 }
@@ -123,6 +127,7 @@ function FooterButton({ primary = false, Icon, children, ...props }) {
 // `initialFolderId`: opened from a folder's menu, it starts on that folder's notes.
 export function OrganizeNotesDialog({ notes, trashedNotes, folders, initialFolderId = null, modelName, onOpenSettings, onClose }) {
   const { rootProps } = usePresenceContext();
+  const dialogRef = useRef(null);
   const organize = useOrganizeNotes({ notes, trashedNotes, folders, initialFolderId });
   const tokens = formatTokens(organize.usage);
   const { phase, input, suggestions, checked, merged } = organize;
@@ -135,6 +140,25 @@ export function OrganizeNotesDialog({ notes, trashedNotes, folders, initialFolde
   };
   const chosen = suggestions.filter((suggestion) => checked.has(suggestion.key));
 
+  // Focus moves into the dialog as it opens (on Organize) and back to where it was as it closes.
+  useModalFocus(dialogRef, (dialog) => dialog?.querySelector(".export-dialog-primary"));
+
+  // While the changes are being applied the dialog stays: closing now would lose Undo all.
+  const applying = phase === "applying";
+  useEffect(() => {
+    if (!applying) {
+      return undefined;
+    }
+    const holdEscape = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", holdEscape, true);
+    return () => window.removeEventListener("keydown", holdEscape, true);
+  }, [applying]);
+
   return (
     <div
       {...rootProps}
@@ -146,7 +170,7 @@ export function OrganizeNotesDialog({ notes, trashedNotes, folders, initialFolde
         }
       }}
     >
-      <div className="export-dialog organize-dialog" role="dialog" aria-modal="true" aria-label="Organize notes" data-phase={phase}>
+      <div ref={dialogRef} className="export-dialog organize-dialog" role="dialog" aria-modal="true" aria-label="Organize notes" data-phase={phase} tabIndex={-1}>
         <header className="export-dialog-header">
           <span className="organize-mark" aria-hidden="true"><Sparkles size={15} /></span>
           <h2>Organize notes</h2>
@@ -155,6 +179,7 @@ export function OrganizeNotesDialog({ notes, trashedNotes, folders, initialFolde
             type="button"
             className="export-dialog-close"
             aria-label="Close organize notes"
+            disabled={applying}
             onMouseDown={preventFocusLoss}
             onClick={onClose}
           >

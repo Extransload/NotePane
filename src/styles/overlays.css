@@ -7,7 +7,9 @@
   right: 0;
   left: 0;
   bottom: 14px;
-  z-index: 30;
+  /* Above every dialog backdrop (Settings at 70, so a backup's progress shows over it), below the
+     version history (100). */
+  z-index: 90;
   display: flex;
   width: max-content;
   min-height: 30px;
@@ -90,7 +92,6 @@
 .sticky-toast-action:hover {
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
-  transform: translateY(-1px);
 }
 
 /* Export (src/ui/ExportDialog.jsx): a window like Settings, its rows built from the same

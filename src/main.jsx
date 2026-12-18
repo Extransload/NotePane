@@ -300,6 +300,7 @@ import { RemoteHighlight, highlightRemoteBlocks } from "./editor/remoteHighlight
 import { NoteSyncChip } from "./ui/NoteSyncChip.jsx";
 import { FindBar } from "./ui/FindBar.jsx";
 import { useNoteSearchPalette } from "./hooks/useNoteSearchPalette.js";
+import { useSidebarStage } from "./hooks/useSidebarStage.js";
 import { useSidebarVisibility } from "./hooks/useSidebarVisibility.js";
 import { SearchPalette } from "./ui/SearchPalette.jsx";
 import {
@@ -961,6 +962,7 @@ function StickyEditor({
     isColorPanelOpen,
     isExportDialogOpen,
     isMarkdownImportOpen,
+    isModalOpen: isModalOverlayOpen,
     organizeNotes,
     mediaMenu,
     mediaPreviewBlockId,
@@ -984,6 +986,7 @@ function StickyEditor({
     );
   const [isEditorActive, setIsEditorActive] = useState(false);
   const [enteringSessionIds, setEnteringSessionIds] = useState(() => new Set());
+  const [revealedSessionIds, setRevealedSessionIds] = useState(() => new Set());
   const [draggingSessionNoteId, setDraggingSessionNoteId] = useState(null);
   const [isPinned, setIsPinned] = useState(Boolean(note.alwaysOnTop));
   const [activeImageBlockId, setActiveImageBlockId] = useState(null);
@@ -1032,6 +1035,10 @@ function StickyEditor({
   }
   const isSidebarCompact = normalizedLayoutMode === "tabs" && !isSidebarOpen;
   const sidebarState = isSidebarCompact ? "compact" : "expanded";
+  // The width follows isSidebarCompact at once; the rail's structure only once the width settles.
+  const sidebarRef = useRef(null);
+  const sidebarStage = useSidebarStage(isSidebarCompact, sidebarRef);
+  const isSidebarRailLayout = sidebarStage === "compact";
   const sidebarStyle = {
     "--session-sidebar-width": `${
       isSidebarCompact ? SIDEBAR_COMPACT_WIDTH : sidebarWidth
@@ -1891,7 +1898,7 @@ function StickyEditor({
         event.isComposing ||
         isShortcutRecorderTarget(event.target) ||
         document.querySelector(
-          ":is(.trash-confirm-backdrop, .notepane-dropdown-menu, .crop-dialog):not([data-state='closing'])",
+          ":is(.trash-confirm-backdrop, .markdown-import-backdrop, .notepane-dropdown-menu, .crop-dialog):not([data-state='closing'])",
         )
       ) {
         return;
@@ -2207,6 +2214,39 @@ function StickyEditor({
     return () => window.clearTimeout(timerId);
   }, [notes]);
 
+  // A folder that opens fades in only the rows it reveals: sessions that existed but were hidden.
+  // The open note's tab, which a closed folder keeps, was showing already, so it never fades. Set
+  // before paint, so a revealed row never shows a frame at full opacity first.
+  const previousSessionVisibilityRef = useRef(null);
+  useLayoutEffect(() => {
+    const visibleIds = new Set(sessionGrouping.visibleNotes.map((sessionNote) => sessionNote.id));
+    const knownIds = new Set(notes.map((sessionNote) => sessionNote.id));
+    const previous = previousSessionVisibilityRef.current;
+    previousSessionVisibilityRef.current = { visibleIds, knownIds };
+    if (!previous) {
+      return undefined;
+    }
+
+    const revealedIds = [...visibleIds].filter(
+      (id) => !previous.visibleIds.has(id) && previous.knownIds.has(id),
+    );
+    if (revealedIds.length === 0) {
+      return undefined;
+    }
+
+    // The timer is not cleared by the next change, so a row's class always goes and a later
+    // reveal of the same row fades again.
+    setRevealedSessionIds((currentIds) => new Set([...currentIds, ...revealedIds]));
+    window.setTimeout(() => {
+      setRevealedSessionIds((currentIds) => {
+        const nextIds = new Set(currentIds);
+        revealedIds.forEach((id) => nextIds.delete(id));
+        return nextIds;
+      });
+    }, SESSION_TAB_ENTER_MS);
+    return undefined;
+  }, [notes, sessionGrouping]);
+
   const {
     cancelSessionRename,
     changeDraftSessionTitle,
@@ -2257,6 +2297,7 @@ function StickyEditor({
         resolveSessionTabAccentColor(sessionNote.theme) ? "" : "is-plain",
         sessionNote.id === note.id ? "active" : "",
         enteringSessionIds.has(sessionNote.id) ? "is-entering" : "",
+        revealedSessionIds.has(sessionNote.id) ? "is-revealed" : "",
         removingSessionIds.has(sessionNote.id) ? "is-leaving" : "",
         draggingSessionNoteId === sessionNote.id ? "is-dragging" : "",
         sessionNote.versionOf ? "is-sync-version" : "",
@@ -2264,7 +2305,14 @@ function StickyEditor({
       ]
         .filter(Boolean)
         .join(" "),
-    [draggingSessionNoteId, enteringSessionIds, note.id, removingSessionIds, syncArrivals?.unseen],
+    [
+      draggingSessionNoteId,
+      enteringSessionIds,
+      note.id,
+      removingSessionIds,
+      revealedSessionIds,
+      syncArrivals?.unseen,
+    ],
   );
 
   const setSessionTabRowRef = useCallback((noteId, element) => {
@@ -2616,7 +2664,7 @@ function StickyEditor({
         onDragOver={(event) => handleSessionTabDragOver(sessionNote, event)}
         onDrop={(event) => void dropSessionTab(event)}
       >
-        {isSidebarCompact ? (
+        {isSidebarRailLayout ? (
           <button
             type="button"
             role="tab"
@@ -2880,19 +2928,21 @@ function StickyEditor({
         </div>
         </header>
       )}
-      <div className="sticky-body">
+      <div className="sticky-body" inert={isModalOverlayOpen || cropState !== null}>
         {normalizedLayoutMode === "tabs" && (
           <aside
-            className={`session-sidebar ${isSidebarCompact ? "is-compact" : ""}`}
+            ref={sidebarRef}
+            className={`session-sidebar ${isSidebarRailLayout ? "is-compact" : ""}`}
             data-testid="session-sidebar"
             data-sidebar-state={sidebarState}
+            data-sidebar-stage={sidebarStage}
             style={sidebarStyle}
           >
             <div className="session-sidebar-topbar">
               <NotePaneWordmark />
               {/* Windows draws no header in the tabs layout, so the sync state sits here. */}
               {sync.available && !shouldRenderChromeHeader && (
-                <SyncStatusPill status={sync.status} glyph={syncGlyph} compact={isSidebarCompact} onOpen={openSyncFromPill} />
+                <SyncStatusPill status={sync.status} glyph={syncGlyph} compact={isSidebarRailLayout} onOpen={openSyncFromPill} />
               )}
               <button
                 type="button"
@@ -2937,7 +2987,7 @@ function StickyEditor({
                     <SessionFolderHeader
                       folder={folder}
                       count={folderNotes.length}
-                      isCompact={isSidebarCompact}
+                      isCompact={isSidebarRailLayout}
                       isDropTarget={folderDropTargetId === folder.id}
                       isRenaming={editingFolderId === folder.id}
                       draftName={draftFolderName}
@@ -2948,11 +2998,9 @@ function StickyEditor({
                       onContextMenu={(event) => openFolderMenu(folder, event)}
                     />
                     {visibleNotes.length > 0 && (
-                      <div
-                        // Remounted when the folder opens or closes, so its tabs fade in.
-                        key={folder.collapsed ? "collapsed" : "expanded"}
-                        className="session-folder-body"
-                      >
+                      // Stays mounted as the folder opens or closes, so the open note's tab that
+                      // a closed folder keeps never fades; only the rows it reveals do.
+                      <div className="session-folder-body">
                         {visibleNotes.map(renderSessionTabRow)}
                       </div>
                     )}
@@ -3013,7 +3061,7 @@ function StickyEditor({
                 />
                 <LayoutModeSwitch
                   mode={normalizedLayoutMode}
-                  compact={isSidebarCompact}
+                  compact={isSidebarRailLayout}
                   shortcut={getEnabledShortcut("toggleLayoutMode")}
                   onChange={toggleLayoutMode}
                 />
@@ -3221,19 +3269,21 @@ function StickyEditor({
             onCloseMenu={() => closeOverlay("mediaMenu")}
           />
         </section>
-        {normalizedLayoutMode === "tabs" && aiChat.isOpen && (
-          <AiChatPanel
-            chat={aiChat}
-            notes={notes}
-            folders={folders}
-            currentNote={note}
-            aiStatus={aiStatus}
-            shortcut={getEnabledShortcut("aiChat")}
-            onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
-            onFocusEditor={() => editor.focus()}
-            onInsert={(markdown) => insertAnswerAtCursor(editor, markdown)}
-          />
-        )}
+        <Presence when={normalizedLayoutMode === "tabs" && aiChat.isOpen}>
+          {() => (
+            <AiChatPanel
+              chat={aiChat}
+              notes={notes}
+              folders={folders}
+              currentNote={note}
+              aiStatus={aiStatus}
+              shortcut={getEnabledShortcut("aiChat")}
+              onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
+              onFocusEditor={() => editor.focus()}
+              onInsert={(markdown) => insertAnswerAtCursor(editor, markdown)}
+            />
+          )}
+        </Presence>
         {/* The tabs layout has the header (or sidebar) pill; a sticky window has no pill, so its
             note's sync state shows in the corner instead. */}
         {sync.available && normalizedLayoutMode === "sticky" && (
@@ -3251,9 +3301,9 @@ function StickyEditor({
           />
         )}
       </Presence>
-      {layoutTransition && (
-        <LayoutTransitionOverlay transition={layoutTransition} />
-      )}
+      <Presence when={layoutTransition}>
+        {(transition) => <LayoutTransitionOverlay transition={transition} />}
+      </Presence>
       <Presence
         when={sessionTabMenu && sessionTabMenuNote
           ? { menu: sessionTabMenu, menuNote: sessionTabMenuNote }
@@ -3580,20 +3630,23 @@ function StickyEditor({
           />
         )}
       </Presence>
-      {aiCommands.box && (
-        <AiCommandBox
-          editor={editor}
-          ai={aiCommands}
-          modelName={aiStatus.model?.model ?? ""}
-          onOrganizeNotes={normalizedLayoutMode === "tabs" ? openOrganizeNotes : null}
-          onOpenSettings={canOpenPreferences
-            ? () => {
-                aiCommands.close({ focus: false });
-                openPreferencesPage("ai");
-              }
-            : null}
-        />
-      )}
+      <Presence when={aiCommands.box}>
+        {(box) => (
+          <AiCommandBox
+            editor={editor}
+            ai={aiCommands}
+            box={box}
+            modelName={aiStatus.model?.model ?? ""}
+            onOrganizeNotes={normalizedLayoutMode === "tabs" ? openOrganizeNotes : null}
+            onOpenSettings={canOpenPreferences
+              ? () => {
+                  aiCommands.close({ focus: false });
+                  openPreferencesPage("ai");
+                }
+              : null}
+          />
+        )}
+      </Presence>
     </main>
   );
 }

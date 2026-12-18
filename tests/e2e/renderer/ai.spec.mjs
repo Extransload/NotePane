@@ -1,3 +1,4 @@
+import { deflateRawSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import { modifierShortcut } from "../support/renderer-helpers.mjs";
 
@@ -398,7 +399,13 @@ test("Ask AI sits on a selection's toolbar, /ai runs a command at once, and the 
   await expect(box(page).getByRole("option").last()).toContainText("Organize notes…");
   await page.keyboard.press("5");
   await expect(box(page)).toHaveCount(0);
-  await expect(page.getByRole("dialog", { name: "Organize notes" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Organize notes" });
+  await expect(dialog).toBeVisible();
+  // Keys go to the dialog, not to the note behind it, and come back to the note as it closes.
+  await expect(dialog.getByRole("button", { name: "Organize", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".bn-editor")).toBeFocused();
 });
 
 test("a typed request goes with the note, its answer shows its tokens, and a password never leaves", async ({ page }) => {
@@ -749,14 +756,14 @@ test("Mod+L opens the chat with this note; @ adds a folder, and the answer's cha
   await expect(input).toBeFocused();
   const context = chatPanel(page).getByRole("group", { name: "Notes sent with each message" });
   await expect(context).toContainText("Launch plan");
-  await expect(chatPanel(page)).toContainText("1 note · about");
+  await expect(chatPanel(page)).toContainText(/~[\d,]+ tokens · 1 note\b/);
 
   // @ lists folders and notes; Enter adds the folder as a chip and takes "@회" out of the field.
   await page.keyboard.type("@회");
   await expect(chatPanel(page).getByRole("listbox", { name: "Add to the chat" }).getByRole("option").first()).toContainText("회의");
   await page.keyboard.press("Enter");
   await expect(context).toContainText("회의");
-  await expect(chatPanel(page)).toContainText("3 notes · about");
+  await expect(chatPanel(page)).toContainText(/~[\d,]+ tokens · 3 notes/);
   await expect(input).toHaveValue("");
   expect(await asks(page)).toEqual([]);
 
@@ -1094,7 +1101,7 @@ test("pictures in an attached note go to the model as pictures, pasted ones too,
   const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
   await input.fill("/add Public API");
   await page.keyboard.press("Enter");
-  await expect(chatPanel(page)).toContainText("1 attachment · about");
+  await expect(chatPanel(page)).toContainText(/~[\d,]+ tokens · \d+ notes? · 1 attachment/);
 
   await input.fill("이 페이지 요약 가능?");
   await page.keyboard.press("Enter");
@@ -1177,7 +1184,7 @@ test("attached files go too: HTML as its screened text, a PDF as a document, a w
   const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
   await input.fill("/add Rates");
   await page.keyboard.press("Enter");
-  await expect(chatPanel(page)).toContainText("3 attachments · about");
+  await expect(chatPanel(page)).toContainText(/~[\d,]+ tokens · \d+ notes? · 3 attachments/);
   await input.fill("환율이 얼마야?");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await asks(page)).length).toBe(1);
@@ -1196,4 +1203,96 @@ test("attached files go too: HTML as its screened text, a PDF as a document, a w
   expect(parts.find((part) => part.type === "file")).toMatchObject({ mediaType: "application/pdf", name: "report.pdf" });
   expect(parts.filter((part) => part.type === "image")).toHaveLength(1);
   expect(await calls(page)).toContainEqual(["fetchFile", "https://example.com/chart.png"]);
+});
+
+// A ZIP archive of `files` ({ name: text }), deflated as Office writes them; CRCs are left 0,
+// which the reader does not check.
+function zipOf(files) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const nameBytes = Buffer.from(name);
+    const data = deflateRawSync(Buffer.from(text));
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt16LE(nameBytes.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(centrals.length / 2, 8);
+  end.writeUInt16LE(centrals.length / 2, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+test("Word and Excel files go as their screened text, and a web picture is fetched once per chat", async ({ page }) => {
+  const props = { backgroundColor: "default", textAlignment: "left" };
+  const docx = zipOf({
+    "word/document.xml": "<w:document xmlns:w=\"w\"><w:body><w:p><w:r><w:t>Q4 budget</w:t></w:r></w:p><w:p><w:r><w:t>total</w:t><w:tab/><w:t>4,210 USD</w:t></w:r></w:p><w:p><w:r><w:t>password: hunter22</w:t></w:r></w:p></w:body></w:document>",
+  }).toString("base64");
+  const xlsx = zipOf({
+    "xl/workbook.xml": "<workbook><sheets><sheet name=\"Rates\"/></sheets></workbook>",
+    "xl/sharedStrings.xml": "<sst><si><t>USD</t></si><si><t>KRW</t></si></sst>",
+    "xl/worksheets/sheet1.xml": "<worksheet><sheetData><row><c t=\"s\"><v>0</v></c><c t=\"s\"><v>1</v></c></row><row><c><v>1</v></c><c><v>1380</v></c></row></sheetData></worksheet>",
+  }).toString("base64");
+  await page.addInitScript(({ docxData, xlsxData }) => {
+    const bytes = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const assets = {
+      "notepane-asset://local/plan.docx": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes(docxData)],
+      "notepane-asset://local/rates.xlsx": ["application/octet-stream", bytes(xlsxData)],
+    };
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (url, ...rest) => {
+      const entry = assets[String(url).replace(/\?original$/, "")];
+      return entry ? Promise.resolve(new Response(entry[1], { headers: { "content-type": entry[0] } })) : realFetch(url, ...rest);
+    };
+  }, { docxData: docx, xlsxData: xlsx });
+  await page.addInitScript(installFakeBridge, { enabled: true, workspace: { folders: [], notes: [{ id: "office", title: "Budget", blocksJSON: JSON.stringify([
+    { id: "a", type: "file", props: { ...props, url: "notepane-asset://local/plan.docx", name: "plan.docx", caption: "" }, children: [] },
+    { id: "b", type: "file", props: { ...props, url: "notepane-asset://local/rates.xlsx", name: "rates.xlsx", caption: "" }, children: [] },
+    { id: "c", type: "image", props: { ...props, url: "https://example.com/chart.png", name: "chart.png", caption: "Chart", showPreview: true, previewWidth: 200 }, children: [] },
+  ]) }] } });
+  await page.addInitScript((pixel) => {
+    window.blocknoteSticky.ai.fetchFile = async (url) => {
+      window.fakeAi.calls.push(["fetchFile", url]);
+      return { ok: true, value: { mediaType: "image/png", data: pixel.replace(/^data:[^,]*,/, "") } };
+    };
+  }, RED_PIXEL);
+  await page.goto("/");
+  await expect(blockText(page, "p1")).toBeVisible();
+  await page.keyboard.press("Meta+l");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await input.fill("/add Budget");
+  await page.keyboard.press("Enter");
+  await input.fill("총액이 얼마야?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(1);
+  const parts = (await asks(page))[0].messages.at(-1).content;
+  const word = parts.find((part) => part.type === "text" && part.text.startsWith("File 1, plan.docx"));
+  expect(word.text).toContain("Q4 budget\ntotal\t4,210 USD");
+  expect(word.text).not.toContain("hunter22");
+  const sheet = parts.find((part) => part.type === "text" && part.text.startsWith("File 2, rates.xlsx"));
+  expect(sheet.text).toContain("Sheet Rates\nUSD\tKRW\n1\t1380");
+  // The picture is the only part a person's screening cannot reach.
+  await expect(chatPanel(page)).toContainText("1 picture or PDF not screened");
+
+  await input.fill("환율은?");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(2);
+  expect((await asks(page))[1].messages.at(-1).content.filter((part) => part.type === "image")).toHaveLength(1);
+  expect((await calls(page)).filter(([name]) => name === "fetchFile")).toHaveLength(1);
 });

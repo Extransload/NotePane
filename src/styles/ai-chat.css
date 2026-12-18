@@ -20,6 +20,38 @@
   color: var(--sticky-panel-text);
   font: 13px/1.5 var(--notepane-ui-font);
   -webkit-app-region: no-drag;
+  animation: aiChatIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+}
+
+/* The panel slides in from the right edge as it opens and back out as it closes. */
+@keyframes aiChatIn {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
+@keyframes aiChatOut {
+  to {
+    opacity: 0;
+    translate: 12px 0;
+  }
+}
+
+.ai-chat[data-state="closing"] {
+  animation: aiChatOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
+}
+
+/* The model and history menus, and the command and @ lists, fade out as the other menus do. */
+:is(.ai-chat-menu, .ai-chat-mentions)[data-state="closing"] {
+  animation: notepaneMenuOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-chat,
+  .ai-chat-mentions {
+    animation: none;
+  }
 }
 
 /* The editor gives way to the panel instead of pushing it out of the window. */
@@ -53,7 +85,7 @@ html[data-ai-chat-resizing] {
   border-radius: 999px;
   background: transparent;
   content: "";
-  transition: background 120ms ease;
+  transition: background var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-resize:hover::after,
@@ -260,6 +292,14 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   cursor: pointer;
 }
 
+/* A connection whose models are still coming holds an option's height, so nothing shifts when
+   they arrive. */
+.ai-chat-menu-loading {
+  padding: 6px 8px;
+  color: var(--sticky-panel-muted);
+  font: 500 12.5px/1.3 var(--notepane-ui-font);
+}
+
 .ai-chat-menu-option[aria-selected="true"] {
   background: color-mix(in srgb, var(--ai-tone) 12%, transparent);
 }
@@ -408,7 +448,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   font: 500 12.5px/1.4 var(--notepane-ui-font);
   text-align: left;
   cursor: pointer;
-  transition: border-color 120ms ease, background 120ms ease;
+  transition: border-color var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out), background var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-example:hover {
@@ -445,6 +485,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   font-variant-numeric: tabular-nums;
 }
 
+.ai-chat-meta-warn {
+  color: var(--icon-tone-pin, var(--sticky-panel-muted));
+  cursor: help;
+}
+
 .ai-chat-meta-actions {
   display: inline-flex;
   gap: 2px;
@@ -463,6 +508,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   color: var(--sticky-panel-muted);
   font: 600 11px/1 var(--notepane-ui-font);
   cursor: pointer;
+}
+
+/* "Copy" and "Copied" take the same room, so the buttons beside it stay put. */
+.ai-chat-meta-copy {
+  min-width: 62px;
 }
 
 .ai-chat-meta-button:hover {
@@ -751,6 +801,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-change-head {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   gap: 8px;
@@ -796,6 +847,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 }
 
 .ai-chat-change-title {
+  flex: 1 1 120px;
   overflow: hidden;
   min-width: 0;
   font-weight: 650;
@@ -949,6 +1001,9 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   border-radius: var(--ai-chat-radius);
   background: var(--sticky-portal-menu-bg, var(--sticky-panel-bg));
   box-shadow: var(--sticky-portal-menu-shadow);
+  /* It opens upward, from the field. */
+  --notepane-menu-from-y: var(--notepane-motion-shift);
+  animation: notepaneMenuIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-box {
@@ -959,7 +1014,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   border-radius: calc(var(--ai-chat-radius) + 2px);
   background: var(--sticky-panel-bg);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--sticky-text-color) 7%, transparent);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-box:focus-within {
@@ -1134,11 +1189,16 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   background: var(--ai-tone);
   color: var(--sticky-panel-bg);
   cursor: pointer;
-  transition: transform 120ms ease, opacity 120ms ease;
+  transition: transform var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out), opacity var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-send:hover:not(:disabled) {
   transform: scale(1.06);
+}
+
+.ai-chat-send:active:not(:disabled) {
+  transform: scale(var(--notepane-motion-press-scale));
+  transition-duration: var(--notepane-motion-press-duration);
 }
 
 .ai-chat-send:disabled {
@@ -1171,6 +1231,10 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   .ai-chat-send {
     animation: none;
     transition: none;
+  }
+
+  .ai-chat-send:active:not(:disabled) {
+    transform: none;
   }
 }
 
@@ -1337,12 +1401,24 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   cursor: pointer;
   opacity: 0;
   transform: translateY(-50%);
-  transition: opacity 120ms ease;
+  transition: opacity var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-message.is-user:hover .ai-chat-edit,
 .ai-chat-edit:focus-visible {
   opacity: 1;
+}
+
+/* Covers the gap between the button and the message, so moving onto it keeps it shown. */
+.ai-chat-edit::after {
+  position: absolute;
+  inset: 0 -8px 0 0;
+  content: "";
+}
+
+.ai-chat-edit:disabled {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 
 .ai-chat-edit:hover:not(:disabled) {
@@ -1409,7 +1485,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   color: var(--sticky-panel-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
 .ai-chat-md-code-wrap:hover .ai-chat-md-code-copy,

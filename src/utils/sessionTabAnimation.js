@@ -55,6 +55,11 @@ export function getSessionTabRects(rowMap) {
 }
 
 export function animateSessionTabReorder(rowMap, previousRects) {
+  // With reduced motion the rows take their new places at once.
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+
   const animatedRows = [];
   for (const [noteId, element] of rowMap.entries()) {
     const previousRect = previousRects.get(noteId);

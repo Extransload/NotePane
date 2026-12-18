@@ -271,11 +271,11 @@ test("No color clears a tab's colour and it stays cleared", async () => {
     const tab = page.locator(".session-tab-row").first();
     await expect(tab).toBeVisible();
     await tab.click({ button: "right" });
-    await page.getByRole("group", { name: "Tab color" }).getByRole("button", { name: "Pastel color 2" }).click();
+    await page.getByRole("group", { name: "Tab color" }).getByRole("menuitemradio", { name: "Pastel color 2" }).click();
     await expect.poll(() => readStoredNote(userDataDirectory, "alpha").theme?.tabTextColor).toBe("#ffd7e8");
 
     await tab.click({ button: "right" });
-    await page.getByRole("group", { name: "Tab color" }).getByRole("button", { name: "No color" }).click();
+    await page.getByRole("group", { name: "Tab color" }).getByRole("menuitemradio", { name: "No color" }).click();
     await expect.poll(() => readStoredNote(userDataDirectory, "alpha").theme?.tabTextColor).toBeNull();
     await expect(tab).toHaveClass(/\bis-plain\b/);
   } finally {
@@ -3473,6 +3473,10 @@ async function readFormattingToolbar(page, paragraphText) {
     const { editor } = editorElement;
     const from = editor.view.posAtDOM(paragraph, 0);
     editor.view.focus();
+    // BlockNote shows the toolbar when the selection changes. Settings takes focus while it is
+    // open, which hides the toolbar, and hands it back with the word still selected, so the
+    // selection is collapsed first.
+    editor.commands.setTextSelection(from);
     editor.commands.setTextSelection({ from, to: from + text.split(" ")[0].length });
   }, paragraphText);
   const toolbar = page.locator(".bn-formatting-toolbar.notepane-formatting-toolbar:visible");

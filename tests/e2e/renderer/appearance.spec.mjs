@@ -401,6 +401,27 @@ test("leaves the zoom gauge and the empty-line hint out of an export", async ({ 
   await page.evaluate(() => document.body.classList.remove("is-exporting"));
 });
 
+test("keeps keys pressed in Settings away from the note behind and returns focus on close", async ({ page }) => {
+  await clickLastEmptyParagraph(page);
+  await page.keyboard.type("Keep me");
+  const editor = page.locator(".sticky-body .bn-editor");
+  const before = await editor.innerText();
+
+  await page.keyboard.press(modifierShortcut(","));
+  const preferencesPanel = page.getByRole("dialog", { name: "Preferences window" });
+  await expect(preferencesPanel).toBeVisible();
+  await expect.poll(() => preferencesPanel.evaluate((panel) => panel.contains(document.activeElement)))
+    .toBe(true);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  expect(await editor.innerText()).toBe(before);
+
+  await page.keyboard.press("Escape");
+  await expect(preferencesPanel).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".bn-editor"))))
+    .toBe(true);
+});
+
 test("changes editor typography globally from preferences", async ({ page }) => {
   const before = await getEditorScaleMetrics(page);
 

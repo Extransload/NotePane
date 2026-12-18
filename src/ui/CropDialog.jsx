@@ -16,6 +16,9 @@ import {
   resizeCrop,
 } from "../editor/images.js";
 import {
+  useModalFocus,
+} from "../hooks/useModalFocus.js";
+import {
   usePresenceContext,
 } from "../hooks/usePresence.js";
 
@@ -25,6 +28,7 @@ export function CropDialog({ sourceUrl, initialCrop, onApply, onClose }) {
   const [crop, setCrop] = useState(() => normalizeCrop(initialCrop));
   const [error, setError] = useState("");
   const { isClosing, rootProps } = usePresenceContext();
+  useModalFocus(rootProps.ref);
 
   // The parent passes a fresh callback each render. A render during an Escape's dispatch, which a
   // key handler before this one can cause, would otherwise swap the listener mid-dispatch, and
@@ -109,7 +113,14 @@ export function CropDialog({ sourceUrl, initialCrop, onApply, onClose }) {
   }, [crop, onApply]);
 
   return (
-    <div {...rootProps} className="crop-dialog" role="dialog" aria-label="Crop image">
+    <div
+      {...rootProps}
+      className="crop-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Crop image"
+      tabIndex={-1}
+    >
       <div className="crop-panel">
         <div
           className="crop-image-frame"

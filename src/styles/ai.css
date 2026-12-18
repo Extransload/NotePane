@@ -216,6 +216,10 @@
   animation: notepaneMenuFadeIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
+.ai-box[data-state="closing"] {
+  animation: notepaneFadeOut var(--notepane-motion-exit-duration) var(--notepane-motion-ease-in) forwards;
+}
+
 .ai-box-head {
   display: flex;
   min-width: 0;
@@ -665,6 +669,7 @@ html[data-ai-box-open="true"] .bn-formatting-toolbar {
 /* Organize notes (src/ui/OrganizeNotesDialog.jsx), on the Export dialog's frame. */
 .organize-dialog {
   --ai-tone: var(--icon-tone-palette);
+  outline: none;
 }
 
 .organize-dialog .export-dialog-header {

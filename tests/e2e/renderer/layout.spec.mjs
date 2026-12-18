@@ -663,7 +663,7 @@ test("keeps a closing menu or dialog inert and hidden until its exit animation e
   const menuClosing = await watchForClosing(page, ".session-tab-context-menu");
   await page.keyboard.press("Escape");
   expect(await menuClosing()).toMatchObject({
-    animationName: "notepaneMenuOut",
+    animationName: "notepaneMenuPopOut",
     ariaHidden: "true",
     inert: true,
     pointerEvents: "none",

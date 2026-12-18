@@ -165,6 +165,11 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
   const stoppedRef = useRef(null);
   const stateRef = useRef(null);
   stateRef.current = { chatId, pastChats, messages, attached, includeCurrent, access, images, notes, folders, currentNoteId };
+  // Pictures and files read for this chat (see `ask`), cleared when another chat opens.
+  const mediaCacheRef = useRef(new Map());
+  useEffect(() => {
+    mediaCacheRef.current = new Map();
+  }, [chatId]);
 
   useEffect(() => {
     if (!api?.chatLoad) {
@@ -253,20 +258,37 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
       })));
       return markdown;
     };
+    // A picture or file is read once per chat (mediaCacheRef): every message sends its notes
+    // again, and a file on the web would otherwise be fetched from its site each time. One that
+    // could not be read is tried again with the next message.
+    const cache = mediaCacheRef.current;
+    const readOnce = (key, read, failed) => {
+      if (!cache.has(key)) {
+        const reading = read();
+        cache.set(key, reading);
+        void reading.then((value) => {
+          if (failed(value) && cache.get(key) === reading) {
+            cache.delete(key);
+          }
+        });
+      }
+      return cache.get(key);
+    };
     // The queued pictures and files, read and ready to send; one that cannot be read says why.
     // A file read as text is screened for sensitive text like the notes; pictures and PDFs go as
-    // they are.
+    // they are, and are counted in `unscreened`.
+    let unscreened = pasted.length;
     const takeQueued = async () => {
       const taking = queued;
       queued = [];
       const loaded = await Promise.all(taking.map(async (item) => {
         if (item.kind !== "file") {
-          const picture = await loadImageForAi(item.url);
+          const picture = await readOnce(`image:${item.url}`, () => loadImageForAi(item.url), (value) => !value);
           return picture
             ? { label: item.label, mediaType: picture.mediaType, data: picture.data }
             : { label: `${item.label} could not be read, so it was not sent.`, missing: true };
         }
-        const file = await loadFileForAi(item.url, item.name);
+        const file = await readOnce(`file:${item.url}`, () => loadFileForAi(item.url, item.name), (value) => value.kind === "unreadable");
         if (file.kind === "text") {
           return { label: item.label, text: redactSensitive(file.text, redaction) };
         }
@@ -279,6 +301,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         return { label: `${item.label} was not sent: ${file.reason}.`, missing: true };
       }));
       sentPictures += loaded.filter((entry) => !entry.missing).length;
+      unscreened += loaded.filter((entry) => !entry.missing && typeof entry.text !== "string").length;
       return loaded;
     };
     const parts = (text, pictures) => {
@@ -313,8 +336,21 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     let usage = null;
     let raw = "";
     let result = null;
-    const show = (patch) => setPending((current) => ({ ...(current ?? {}), ...patch }));
-    show({ text: "", steps: [], noteCount: described.length, hidden: describeHidden(redaction), pictures: sentPictures });
+    // Text chunks land at most once a frame: each one re-renders the window. A frame that fires
+    // after the answer settled finds no pending answer and adds none.
+    let textFrame = 0;
+    let shownText = "";
+    const flushText = () => {
+      window.cancelAnimationFrame(textFrame);
+      textFrame = 0;
+      setPending((current) => (current ? { ...current, text: shownText } : current));
+    };
+    const show = (patch) => {
+      window.cancelAnimationFrame(textFrame);
+      textFrame = 0;
+      setPending((current) => ({ ...(current ?? {}), ...patch }));
+    };
+    show({ text: "", steps: [], noteCount: described.length, hidden: describeHidden(redaction), pictures: sentPictures, unscreened });
     const stoppedResult = { ok: false, error: { code: "ai_cancelled", message: "Stopped" } };
     for (let round = 0; round <= CHAT_TOOL_ROUNDS; round += 1) {
       if (stoppedRef.current === requestId) {
@@ -335,11 +371,17 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         }
         if (event.type === "text") {
           raw += event.text;
-          show({ text: restoreHidden(raw, redaction) });
+          shownText = restoreHidden(raw, redaction);
+          if (!textFrame) {
+            textFrame = window.requestAnimationFrame(flushText);
+          }
         } else if (event.type === "usage") {
           roundUsage = { inputTokens: event.inputTokens, outputTokens: event.outputTokens };
         }
       });
+      if (textFrame) {
+        flushText();
+      }
       usage = addUsage(usage, roundUsage);
       if (requestRef.current !== requestId || !result?.ok) {
         break;
@@ -353,6 +395,8 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
       if (said) {
         steps.push({ name: "note", label: said, detail: "" });
       }
+      // The words move into the steps in the same render that clears them, so nothing blinks out.
+      show({ steps: [...steps], text: "" });
       const results = [];
       for (const call of calls) {
         const ran = await runChatTool(call, {
@@ -366,10 +410,10 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         ran.read.forEach((ref) => readable.add(ref));
         steps.push(ran.step);
         results.push(ran.result);
-        show({ steps: [...steps], text: "", hidden: describeHidden(redaction) });
+        show({ steps: [...steps], hidden: describeHidden(redaction) });
       }
       const pictures = await takeQueued();
-      show({ pictures: sentPictures });
+      show({ pictures: sentPictures, unscreened });
       history.push({ role: "assistant", content: raw }, { role: "user", content: parts(results.join("\n\n"), pictures) });
       raw = "";
     }
@@ -377,6 +421,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     if (requestRef.current !== requestId) {
       return;
     }
+    window.cancelAnimationFrame(textFrame);
     const stopped = result?.error?.code === "ai_cancelled";
     requestRef.current = null;
     setPending(null);
@@ -396,6 +441,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
         steps,
         noteCount: described.length,
         pictures: sentPictures,
+        unscreened,
         hidden: describeHidden(redaction),
         ...(stopped ? { stopped: true } : {}),
       }]);
@@ -620,13 +666,11 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     window.localStorage.setItem(OPEN_KEY, JSON.stringify(isOpen));
   }, [isOpen]);
 
-  // `persist`: false while a drag is under way, so only where it ends is written.
-  const setWidth = useCallback((value, { persist = true } = {}) => {
+  // A drag sets the width once, where it ends (the panel follows the pointer on its own meanwhile).
+  const setWidth = useCallback((value) => {
     const next = clampWidth(value);
     setWidthState(next);
-    if (persist) {
-      window.localStorage.setItem(WIDTH_KEY, JSON.stringify(next));
-    }
+    window.localStorage.setItem(WIDTH_KEY, JSON.stringify(next));
   }, []);
 
   return {

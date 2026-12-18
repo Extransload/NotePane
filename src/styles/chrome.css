@@ -15,8 +15,7 @@
   -webkit-app-region: drag;
   transition:
     background 160ms ease,
-    border-color 160ms ease,
-    padding 160ms ease;
+    border-color 160ms ease;
 }
 
 /* Tabs layout: the open note's title, centred over the window as a native title bar centres it,
@@ -297,7 +296,6 @@
   border-color: var(--chrome-icon-button-hover-border);
   background: var(--chrome-icon-button-hover-bg);
   color: var(--icon-chrome-color) !important;
-  transform: translateY(-1px);
 }
 
 .brand-wordmark {
@@ -589,17 +587,18 @@
   align-items: center;
   gap: 2px;
   overflow: hidden;
-  transition:
-    max-width 150ms ease,
-    opacity 120ms ease,
-    transform 150ms ease;
 }
 
+/* The list takes its room at once, so the title beside it is laid out once rather than on every
+   frame; the actions then wipe in from the ellipsis while they fade. */
 .sticky-shell.layout-sticky .sticky-header-action-list {
   max-width: 0;
   opacity: 0;
   pointer-events: none;
-  transform: translateX(4px);
+  clip-path: inset(0 0 0 100%);
+  transition:
+    opacity 120ms ease,
+    clip-path 150ms var(--notepane-motion-ease-out);
 }
 
 .sticky-shell.layout-sticky .sticky-header-action-preview {
@@ -616,8 +615,14 @@
   color: var(--icon-chrome-color);
   cursor: pointer;
   pointer-events: auto;
-  transform: translateX(0);
+  transition: opacity 120ms ease, background 120ms ease;
   -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-shell.layout-sticky :is(.sticky-header-action-list, .sticky-header-action-preview) {
+    transition: none;
+  }
 }
 
 /* The ellipsis, and Close once the actions show, take the same hover as the actions beside them. */
@@ -631,7 +636,7 @@
   max-width: 180px;
   opacity: 1;
   pointer-events: auto;
-  transform: translateX(0);
+  clip-path: inset(0);
 }
 
 .sticky-shell.layout-sticky .sticky-header-actions.is-open .sticky-header-action-preview {

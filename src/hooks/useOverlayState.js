@@ -64,6 +64,20 @@ const ESCAPE_ORDER = [
   "preferencesWindow",
 ];
 
+// Dialogs that block the note behind: while one is open the page under it is inert, so keys and
+// clicks cannot reach the editor.
+const MODAL_OVERLAYS = [
+  "exportDialog",
+  "markdownImport",
+  "mediaPreview",
+  "organizeNotes",
+  "preferencesWindow",
+  "sessionCloseConfirm",
+  "sessionTrashConfirm",
+  "stickyTrashConfirm",
+  "versionHistory",
+];
+
 // Keeps the previous state object when nothing changes, so closing an overlay
 // that is already closed does not render again.
 function withOverlays(state, patch) {
@@ -123,6 +137,7 @@ export function useOverlayState() {
     isColorPanelOpen: overlays.colorPanel,
     isExportDialogOpen: overlays.exportDialog,
     isMarkdownImportOpen: overlays.markdownImport,
+    isModalOpen: MODAL_OVERLAYS.some((kind) => Boolean(overlays[kind])),
     organizeNotes: overlays.organizeNotes,
     mediaMenu: overlays.mediaMenu,
     mediaPreviewBlockId: overlays.mediaPreview,
