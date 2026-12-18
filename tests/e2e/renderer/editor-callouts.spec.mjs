@@ -29,6 +29,12 @@ async function insertCallout(page) {
 }
 
 async function openBlockMenuFor(page, callout) {
+  // A block that just moved (out of a callout, say) slides into place. Measured mid-slide, the
+  // pointer lands where the block was, and BlockNote shows the handles only on the next mousemove.
+  await page.waitForFunction(() => document.querySelector(".bn-editor")
+    .getAnimations({ subtree: true })
+    .every((animation) => animation.playState !== "running" ||
+      animation.effect?.getTiming().iterations === Infinity));
   const rect = await callout.boundingBox();
   await page.mouse.move(rect.x + 40, rect.y + rect.height / 2);
   await page.mouse.move(rect.x - 24, rect.y + rect.height / 2);
