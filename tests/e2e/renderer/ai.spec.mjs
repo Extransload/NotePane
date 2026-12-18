@@ -870,6 +870,22 @@ test("the chat says when AI is off, and a follow-up sends the conversation so fa
   await expect(chatPanel(page).getByRole("textbox", { name: "Message AI" })).toBeDisabled();
 });
 
+test("a chat left open does not take the focus when the window opens again; Mod+L still does", async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("notepane.aiChat.open", "true"));
+  await openNote(page, { enabled: true });
+  await expect(chatPanel(page)).toBeVisible();
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await expect(page.locator(".ProseMirror")).toBeFocused();
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.type("!");
+  await expect(blockText(page, "p1")).toHaveText("We meet Mina on Friday to book the venue.!");
+  await expect(input).toHaveValue("");
+
+  // From the note, Mod+L goes to the open chat's field.
+  await page.keyboard.press("Meta+l");
+  await expect(input).toBeFocused();
+});
+
 test("a note kept away from AI is never sent, listed, searched or read, and Mod+J says so in it", async ({ page }) => {
   await openNote(page, {
     enabled: true,

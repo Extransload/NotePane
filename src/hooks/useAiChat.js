@@ -657,10 +657,13 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     updateMessage(messageId, { applying: false, applied: { ...message.applied, undone: true } });
   }, [updateMessage]);
 
+  // Opening asks the field for focus once. The panel takes the request and clears it, so the
+  // panel mounting again (a note switch, the app starting with it open) leaves focus where it is.
   const open = useCallback(() => {
     setIsOpen(true);
     setFocusRequest((value) => value + 1);
   }, []);
+  const takeFocusRequest = useCallback(() => setFocusRequest(0), []);
   const close = useCallback(() => setIsOpen(false), []);
   useEffect(() => {
     window.localStorage.setItem(OPEN_KEY, JSON.stringify(isOpen));
@@ -678,6 +681,7 @@ export function useAiChat({ notes, folders, currentNoteId, aiStatus }) {
     enabled: Boolean(aiStatus?.enabled),
     isOpen,
     focusRequest,
+    takeFocusRequest,
     open,
     close,
     width,
