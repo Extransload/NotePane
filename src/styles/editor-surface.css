@@ -299,6 +299,9 @@
   cursor: pointer;
 }
 
+/* The closed bars are painted as a background image, not a background colour: entries fade their
+   hover colour (src/styles/motion.css), and a bar colour would fade out over the opened rows,
+   flashing a dark block on each one as the rail opens. */
 .editor-table-of-contents:not(:hover):not(:focus-within) .editor-toc-entry {
   min-height: 2px;
   height: 2px;
@@ -306,18 +309,27 @@
   margin-inline: auto;
   padding: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--sticky-panel-muted) 34%, transparent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--sticky-panel-muted) 34%, transparent),
+    color-mix(in srgb, var(--sticky-panel-muted) 34%, transparent)
+  );
   color: transparent;
   font-size: 0;
 }
 
 .editor-table-of-contents:not(:hover):not(:focus-within) .editor-toc-entry[data-heading-level="1"] {
-  background: color-mix(in srgb, var(--sticky-panel-text) 46%, transparent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--sticky-panel-text) 46%, transparent),
+    color-mix(in srgb, var(--sticky-panel-text) 46%, transparent)
+  );
 }
 
 .editor-table-of-contents:not(:hover):not(:focus-within) .editor-toc-entry[data-active="true"] {
   width: 30px;
-  background: var(--sticky-note-accent-color, var(--sticky-panel-text));
+  background: linear-gradient(
+    var(--sticky-note-accent-color, var(--sticky-panel-text)),
+    var(--sticky-note-accent-color, var(--sticky-panel-text))
+  );
   box-shadow: none;
 }
 
@@ -368,7 +380,10 @@
 }
 
 .editor-table-of-contents:not(:hover):not(:focus-within) .editor-toc-entry[aria-current="location"] {
-  background: var(--sticky-note-accent-color, var(--sticky-panel-text));
+  background: linear-gradient(
+    var(--sticky-note-accent-color, var(--sticky-panel-text)),
+    var(--sticky-note-accent-color, var(--sticky-panel-text))
+  );
   box-shadow: none;
 }
 

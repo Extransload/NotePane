@@ -79,6 +79,9 @@ test("shows table of contents in tab mode only when enabled from preferences", a
     .evaluate((block) => block.getBoundingClientRect().top);
   const topBeforeHover = await firstBlockTop();
   await tableOfContents.hover();
+  // The closed bars' colour does not fade out over the opened rows (a dark flash on each row).
+  expect(await tableOfContents.locator(".editor-toc-entry:not([aria-current])").first()
+    .evaluate((entry) => getComputedStyle(entry).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await expect(tableOfContents.getByText("Contents")).toBeVisible();
   expect(await firstBlockTop()).toBe(topBeforeHover);
   await page.mouse.move(10, 300);
