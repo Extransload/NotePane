@@ -475,6 +475,7 @@ export function MediaContextMenu({
   y,
   anchor,
   focusOnOpen,
+  initialField = null,
   name,
   caption,
   copyLinkLabel,
@@ -494,7 +495,8 @@ export function MediaContextMenu({
   onCopyLink,
   onDelete,
 }) {
-  const [field, setField] = useState(null);
+  // "caption" or "name" when the six-dot menu's Caption or Rename... opened it.
+  const [field, setField] = useState(initialField);
 
   return (
     <ContextMenu

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { offset } from "@floating-ui/react";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import {
   AddBlockButton,
@@ -12,10 +13,34 @@ import {
   useExtension,
   useExtensionState,
 } from "@blocknote/react";
-import { ArrowRightLeft, Lightbulb, Palette, SmilePlus, Trash2 } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Captions,
+  ClipboardCopy,
+  Copy,
+  CopyPlus,
+  Crop,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Lightbulb,
+  Link,
+  Palette,
+  PencilLine,
+  Replace,
+  ScanEye,
+  SmilePlus,
+  Trash2,
+} from "lucide-react";
+import { hasMediaMenu } from "../hooks/useMediaContextMenu.js";
+import { formatKeyboardShortcutLabel } from "../model/keyboardShortcuts.js";
+import { duplicateBlocks } from "./blockActions.js";
 import { resolveBlocksForMenuBlock } from "./blocks.js";
 import { TurnIntoBookmarkItem } from "./bookmark.jsx";
 import { editCalloutIcon, getNewCalloutProps, rememberCalloutStyle } from "./callout.jsx";
+import { writeBlocksToClipboard } from "./clipboard.js";
 import { getCodeBlockText } from "./codeFormatting.js";
 import { EditorColorPickerSections } from "./colorFormatting.jsx";
 import { TableBlockMenuItems } from "./tableHandles.jsx";
@@ -25,6 +50,8 @@ export function NotePaneSideMenuController({
   portalElement,
   recentColors,
   onColorUsed,
+  getMediaActions,
+  onEditMediaField,
 }) {
   const editor = useBlockNoteEditor();
   const SideMenu = useCallback(
@@ -32,15 +59,24 @@ export function NotePaneSideMenuController({
       <NotePaneSideMenu
         recentColors={recentColors}
         onColorUsed={onColorUsed}
+        getMediaActions={getMediaActions}
+        onEditMediaField={onEditMediaField}
       />
     ),
-    [onColorUsed, recentColors],
+    [getMediaActions, onColorUsed, onEditMediaField, recentColors],
   );
   const blockId = useExtensionState("sideMenu", {
     selector: (state) => state?.block?.id,
   });
   const blockIdRef = useRef(blockId);
   blockIdRef.current = blockId;
+  const floatingUIOptions = useMemo(() => ({
+    useFloatingOptions: {
+      middleware: [offset(({ rects }) => (
+        sideMenuOffsetInCallout(editor, blockIdRef.current, rects.floating.width)
+      ))],
+    },
+  }), [editor]);
 
   useEffect(() => {
     const ownerDocument = editor.domElement?.ownerDocument;
@@ -133,19 +169,41 @@ export function NotePaneSideMenuController({
     <SideMenuController
       portalElement={portalElement}
       sideMenu={SideMenu}
+      floatingUIOptions={floatingUIOptions}
     />
   );
 }
 
-function NotePaneSideMenu({ recentColors, onColorUsed }) {
+// A line nested in a callout sits one step in from the box's padding, so its + would be outside
+// the box and its six dots on the padding. Its handles move out to the box's edge instead, where
+// the callout's own are. A line nested deeper, whose handles fit inside the box, keeps them beside it.
+function sideMenuOffsetInCallout(editor, blockId, menuWidth) {
+  const block = blockId
+    ? editor.domElement?.querySelector(`.bn-block-outer[data-id="${escapeCssAttribute(blockId)}"] > .bn-block`)
+    : null;
+  let box = block?.parentElement?.closest(".bn-block");
+  while (box && !box.querySelector(':scope > .react-renderer > [data-content-type="callout"]')) {
+    box = box.parentElement?.closest(".bn-block");
+  }
+  if (!box) {
+    return 0;
+  }
+  const blockLeft = block.getBoundingClientRect().left;
+  const boxLeft = box.getBoundingClientRect().left;
+  return blockLeft - menuWidth < boxLeft + 4 ? blockLeft - boxLeft : 0;
+}
+
+function NotePaneSideMenu({ recentColors, onColorUsed, getMediaActions, onEditMediaField }) {
   const DragHandleMenu = useCallback(
     () => (
       <NotePaneDragHandleMenu
         recentColors={recentColors}
         onColorUsed={onColorUsed}
+        getMediaActions={getMediaActions}
+        onEditMediaField={onEditMediaField}
       />
     ),
-    [onColorUsed, recentColors],
+    [getMediaActions, onColorUsed, onEditMediaField, recentColors],
   );
 
   return (
@@ -159,6 +217,8 @@ function NotePaneSideMenu({ recentColors, onColorUsed }) {
 function NotePaneDragHandleMenu({
   recentColors,
   onColorUsed,
+  getMediaActions,
+  onEditMediaField,
 }) {
   const Components = useComponentsContext();
   const editor = useBlockNoteEditor();
@@ -170,9 +230,20 @@ function NotePaneDragHandleMenu({
   if (!Components) {
     return null;
   }
+  const closePanel = () => setActivePanel(null);
+  const liveBlock = block ? editor.getBlock(block.id) ?? block : null;
+  const mediaActions = getMediaActions && hasMediaMenu(liveBlock) ? getMediaActions(liveBlock) : null;
 
   return (
     <DragHandleMenu>
+      {mediaActions && (
+        <MediaBlockMenuItems
+          blockId={block.id}
+          actions={mediaActions}
+          onEditField={onEditMediaField}
+          onPointerEnter={closePanel}
+        />
+      )}
       {block && canTurnIntoText(editor, block) && (
         <Components.Generic.Menu.Item
           className="bn-menu-item"
@@ -200,7 +271,8 @@ function NotePaneDragHandleMenu({
         </span>
       </Components.Generic.Menu.Item>
       <EditCalloutIconItem />
-      <RemoveSelectedBlocksItem>
+      <CopyAndDuplicateItems onPointerEnter={closePanel} />
+      <RemoveSelectedBlocksItem onPointerEnter={closePanel}>
         <span className="notepane-block-menu-item-content">
           <Trash2 className="notepane-block-menu-icon is-delete" aria-hidden="true" />
           Delete
@@ -213,6 +285,101 @@ function NotePaneDragHandleMenu({
       />
       <FadeOutWhenDetached />
     </DragHandleMenu>
+  );
+}
+
+function BlockMenuItem({ icon: Icon, label, shortcut, onClick, onPointerEnter }) {
+  const Components = useComponentsContext();
+  return (
+    <Components.Generic.Menu.Item className="bn-menu-item" onClick={onClick} onPointerEnter={onPointerEnter}>
+      <span className="notepane-block-menu-item-content">
+        <Icon className="notepane-block-menu-icon" aria-hidden="true" />
+        {label}
+        {shortcut && <kbd className="notepane-block-menu-shortcut">{shortcut}</kbd>}
+      </span>
+    </Components.Generic.Menu.Item>
+  );
+}
+
+// The handle of the block's six dots, under which the media menu's Caption and Rename... fields open.
+function dragHandleRect() {
+  return document.querySelector(".bn-side-menu [data-test='dragHandle']")
+    ?.closest("button")
+    ?.getBoundingClientRect();
+}
+
+// An image, video, audio or file block's own actions, the same as its ⋯ menu's (see
+// src/hooks/useMediaContextMenu.js), above the actions every block has.
+function MediaBlockMenuItems({ blockId, actions, onEditField, onPointerEnter }) {
+  const Components = useComponentsContext();
+  const editField = (field) => () => {
+    const rect = dragHandleRect();
+    if (rect) {
+      onEditField?.(blockId, field, rect);
+    }
+  };
+  const items = [
+    [
+      ["Open", ExternalLink, actions.onOpen],
+      ["Preview", ScanEye, actions.onPreview],
+      ["Show in Finder", FolderOpen, actions.onReveal],
+    ],
+    [
+      ["Caption", Captions, actions.onSetCaption && onEditField && editField("caption")],
+      ["Rename...", PencilLine, actions.onRename && onEditField && editField("name")],
+      ["Replace...", Replace, actions.onReplace],
+      ["Crop...", Crop, actions.onCrop],
+      [actions.isPreviewShown ? "Hide preview" : "Show preview", actions.isPreviewShown ? EyeOff : Eye, actions.onTogglePreview],
+    ],
+    [
+      ["Save As...", Download, actions.onSave],
+      ["Copy Image", ClipboardCopy, actions.onCopyImage],
+      [actions.copyLinkLabel, Link, actions.onCopyLink],
+    ],
+  ];
+  return items
+    .map((group) => group.filter(([, , onClick]) => onClick))
+    .filter((group) => group.length)
+    .map((group) => (
+      <Fragment key={group[0][0]}>
+        {group.map(([label, icon, onClick]) => (
+          <BlockMenuItem key={label} icon={icon} label={label} onClick={onClick} onPointerEnter={onPointerEnter} />
+        ))}
+        <Components.Generic.Menu.Divider />
+      </Fragment>
+    ));
+}
+
+// Copy puts the blocks on the clipboard as a block copy does; Duplicate adds a copy below them.
+function CopyAndDuplicateItems({ onPointerEnter }) {
+  const editor = useBlockNoteEditor();
+  const block = useExtensionState("sideMenu", {
+    selector: (state) => state?.block,
+  });
+  if (!block) {
+    return null;
+  }
+  const targetBlocks = () => resolveBlocksForMenuBlock(editor, block.id);
+  return (
+    <>
+      <BlockMenuItem
+        icon={Copy}
+        label="Copy"
+        shortcut={formatKeyboardShortcutLabel("Mod+C")}
+        onClick={() => writeBlocksToClipboard(editor, targetBlocks())}
+        onPointerEnter={onPointerEnter}
+      />
+      <BlockMenuItem
+        icon={CopyPlus}
+        label="Duplicate"
+        shortcut={formatKeyboardShortcutLabel("Mod+D")}
+        onClick={() => {
+          duplicateBlocks(editor, targetBlocks());
+          editor.focus();
+        }}
+        onPointerEnter={onPointerEnter}
+      />
+    </>
   );
 }
 
@@ -248,7 +415,7 @@ function EditCalloutIconItem() {
 
 // BlockNote's RemoveBlockItem reads `editor.getSelection()`, which does not
 // give the blocks of a block set.
-function RemoveSelectedBlocksItem({ children }) {
+function RemoveSelectedBlocksItem({ children, onPointerEnter }) {
   const Components = useComponentsContext();
   const editor = useBlockNoteEditor();
   const block = useExtensionState("sideMenu", {
@@ -263,6 +430,7 @@ function RemoveSelectedBlocksItem({ children }) {
     <Components.Generic.Menu.Item
       className="bn-menu-item"
       onClick={() => editor.removeBlocks(resolveBlocksForMenuBlock(editor, block.id))}
+      onPointerEnter={onPointerEnter}
     >
       {children}
     </Components.Generic.Menu.Item>

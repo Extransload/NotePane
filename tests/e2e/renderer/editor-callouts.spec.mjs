@@ -927,3 +927,51 @@ test("drops an image file beside a nested line or last in the body from the call
   await dropImageFile(page, { x: grownBox.x + grownBox.width / 2, y: grownBox.y + grownBox.height - 3 });
   await expect.poll(() => bodyTypes(callout)).toEqual(["paragraph", "image", "paragraph", "image"]);
 });
+
+test("lines up a callout's nested blocks with its text when it has no icon, their handles outside the box", async ({ page }) => {
+  await openNoteWith(page, [
+    { type: "callout", props: { icon: "" }, content: "Box", children: [{ type: "paragraph", content: "Inside" }] },
+    { type: "paragraph", content: "After" },
+  ]);
+  const callout = editor(page).locator("[data-content-type='callout']");
+  const left = (text) => editor(page).getByText(text, { exact: true })
+    .evaluate((element) => element.getBoundingClientRect().left);
+  await expect.poll(async () => Math.round(await left("Inside") - await left("Box"))).toBe(0);
+
+  // The + and six dots of a nested line sit outside the box, not across its edge.
+  const inside = await editor(page).getByText("Inside", { exact: true }).boundingBox();
+  await page.mouse.move(inside.x + 20, inside.y + inside.height / 2);
+  const sideMenu = page.locator(".bn-side-menu");
+  await expect(sideMenu).toBeVisible();
+  const box = await calloutBox(callout).boundingBox();
+  const menu = await sideMenu.boundingBox();
+  expect(menu.x + menu.width).toBeLessThanOrEqual(box.x + 1);
+  expect(menu.y).toBeGreaterThan(box.y);
+});
+
+test("pastes a copied file at the end of a callout's text first in its body, the callout staying whole", async ({ page }) => {
+  await openNoteWith(page, [
+    boxWithLines(["One"]),
+    { type: "file", props: { url: "https://example.com/key.jks", name: "key.jks" } },
+  ]);
+  await editor(page).getByText("key.jks").click();
+  await page.evaluate(() => {
+    window.__copiedFile = new DataTransfer();
+    document.querySelector(".bn-editor").dispatchEvent(
+      new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: window.__copiedFile }),
+    );
+  });
+  await placeCaret(page, "Box", 3);
+
+  await page.evaluate(() => {
+    document.querySelector(".bn-editor").dispatchEvent(
+      new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: window.__copiedFile }),
+    );
+  });
+
+  const callout = editor(page).locator("[data-content-type='callout']");
+  await expect.poll(() => bodyTypes(callout)).toEqual(["file", "paragraph"]);
+  await expect(callout).toHaveCount(1);
+  await expect(callout).toHaveText(/^💡\s*Box$/);
+  await expect(editor(page).locator("[data-content-type='file']")).toHaveCount(2);
+});

@@ -10,6 +10,7 @@ import { Fragment } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import { findCalloutDropTarget, insertAtCalloutDropTarget } from "./callout.jsx";
 import { isFileTransfer } from "./images.js";
+import { findNestDropTarget, insertAtNestDropTarget } from "./nestDrop.js";
 
 // NotePane inserts pasted and dropped files itself rather than through BlockNote's
 // `handleFileInsertion`, which has two undo faults: it turns an empty line into the file block with a
@@ -98,14 +99,21 @@ export function pasteFiles(editor, files) {
 }
 
 // As BlockNote's drop: beside the block nearest the pointer, before it when the pointer is above its
-// middle, or in its place when it is an empty line. Over a callout the files land where a dragged
-// block would.
+// middle, or in its place when it is an empty line. Over a callout, or one nesting step right of a
+// line, the files land where a dragged block would.
 function dropFiles(editor, view, event) {
   const files = [...event.dataTransfer.files];
   const calloutTarget = findCalloutDropTarget(view, event);
   if (calloutTarget) {
     void insertFiles(editor, files, (tr, blocks) => {
       insertAtCalloutDropTarget(tr, calloutTarget, blocks);
+    }, { scroll: false });
+    return;
+  }
+  const nestTarget = findNestDropTarget(view, event);
+  if (nestTarget) {
+    void insertFiles(editor, files, (tr, blocks) => {
+      insertAtNestDropTarget(tr, nestTarget, blocks);
     }, { scroll: false });
     return;
   }

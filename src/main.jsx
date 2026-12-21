@@ -117,8 +117,10 @@ import {
   uploadFile,
   storeDataUrlAsAsset,
 } from "./editor/images.js";
-import { computeCalloutDropPosition, connectCalloutDefaults } from "./editor/callout.jsx";
+import { connectCalloutDefaults } from "./editor/callout.jsx";
 import { FILE_INSERTION_FAILED_EVENT, FileDrop } from "./editor/fileInsertion.js";
+import { computeEditorDropPosition, NestDrop } from "./editor/nestDrop.js";
+import { DuplicateBlockKey } from "./editor/blockActions.js";
 import { handleNotePanePaste } from "./editor/paste.js";
 import {
   installFocusedTableCellDecorations,
@@ -801,6 +803,8 @@ function StickyEditor({
       FindInNote,
       RemoteHighlight,
       FileDrop,
+      NestDrop,
+      DuplicateBlockKey,
       MediaDrag,
       MarkdownShortcutUndo,
       EditorMotion,
@@ -819,7 +823,7 @@ function StickyEditor({
     // so follows a theme change without a new editor.
     dropCursor: {
       color: "var(--notepane-drop-cursor)",
-      hooks: { computeDropPosition: computeCalloutDropPosition },
+      hooks: { computeDropPosition: computeEditorDropPosition },
     },
     tables: {
       splitCells: true,
@@ -2076,6 +2080,10 @@ function StickyEditor({
     onCopyImage: canCopyImageToClipboard() ? copyActiveImage : undefined,
     onCrop: openCropDialog,
   });
+  // The six-dot menu's Caption and Rename...: the media menu's field, under the six dots.
+  const editMediaFieldFromBlockMenu = useCallback((blockId, field, handleRect) => {
+    openOverlay("mediaMenu", { blockId, x: handleRect.left, y: handleRect.bottom + 4, field });
+  }, [openOverlay]);
   const mediaMenuBlock = mediaMenu ? findBlockById(editor.document, mediaMenu.blockId) : null;
   const mediaPreviewBlock = mediaPreviewBlockId
     ? findBlockById(editor.document, mediaPreviewBlockId)
@@ -3271,6 +3279,8 @@ function StickyEditor({
               <NotePaneSideMenuController
                 recentColors={recentEditorColors}
                 onColorUsed={onEditorColorUsed}
+                getMediaActions={getMediaActions}
+                onEditMediaField={editMediaFieldFromBlockMenu}
               />
               <NotePaneTableHandlesController
                 recentColors={recentEditorColors}
@@ -3430,6 +3440,7 @@ function StickyEditor({
             y={menu.y}
             anchor={menu.anchor}
             focusOnOpen={menu.focusOnOpen}
+            initialField={menu.field}
             {...getMediaActions(block)}
           />
         )}

@@ -101,7 +101,7 @@ function Callout({ block, editor, contentRef }) {
   };
 
   return (
-    <div className="notepane-callout">
+    <div className="notepane-callout" data-icon={icon ? undefined : "none"}>
       {icon && (
         <span ref={slotRef} className="notepane-callout-icon-slot" contentEditable={false}>
           <button
@@ -293,7 +293,7 @@ function joinBodyLineBackward(editor) {
 }
 
 // A side-menu drag carries whole blocks; a text drag carries inline content and keeps its default.
-function isBlockDrag(view) {
+export function isBlockDrag(view) {
   const slice = view.dragging?.slice;
   return slice?.openStart === 0 && slice.content.firstChild?.type.name === "blockContainer";
 }
@@ -418,8 +418,12 @@ const calloutDropPlugin = new Plugin({
 const isCalloutBlock = (block) =>
   block?.type.name === "blockContainer" && block.firstChild?.type.name === "callout";
 
-// The blocks of a pasted slice that starts or ends with a callout, or null.
-function getPastedBlocksAroundCallout(slice) {
+// A block without text of its own: a file, image, video, divider, table or bookmark.
+const isObjectBlock = (block) => !block.firstChild?.isTextblock;
+
+// The blocks of a pasted slice of whole blocks that starts or ends with a callout or holds a block
+// without text, or null.
+function getPastedWholeBlocks(slice) {
   const blocks = [];
   slice.content.forEach((node) => {
     if (node.type.name === "blockGroup") {
@@ -431,18 +435,21 @@ function getPastedBlocksAroundCallout(slice) {
   if (!blocks.every((block) => block.type.name === "blockContainer")) {
     return null;
   }
-  return isCalloutBlock(blocks[0]) || isCalloutBlock(blocks.at(-1)) ? blocks : null;
+  return isCalloutBlock(blocks[0]) || isCalloutBlock(blocks.at(-1)) || blocks.some(isObjectBlock)
+    ? blocks
+    : null;
 }
 
-// A pasted callout keeps its own title and body, as in Notion. ProseMirror opens a pasted slice as
-// far as it can, so the text after the caret would join the callout's last line or its title, or
-// the callout's title would join the text before the caret and lose its icon; a slice it cannot
-// open it nests in the block at the caret. The blocks go beside that block instead: in its place
-// when it is an empty line, above it from the start of its text, below it from the end, and between
-// its two halves from the middle. In a callout's own text they go first in its body, followed by
-// the text after the caret, as Enter there moves it.
-function pasteBlocksAroundCallout(view, slice) {
-  const blocks = getPastedBlocksAroundCallout(slice);
+// A pasted callout keeps its own title and body, as in Notion, and a pasted file, image or other
+// block without text stays a block of its own. ProseMirror opens a pasted slice as far as it can, so
+// the text after the caret would join the callout's last line or its title, or the callout's title
+// would join the text before the caret and lose its icon; a slice it cannot open it nests in the
+// block at the caret, or splits a callout around it. The blocks go beside that block instead: in its
+// place when it is an empty line, above it from the start of its text, below it from the end, and
+// between its two halves from the middle. In a callout's own text they go first in its body,
+// followed by the text after the caret, as Enter there moves it.
+function pasteWholeBlocks(view, slice) {
+  const blocks = getPastedWholeBlocks(slice);
   if (!blocks || !(view.state.selection instanceof TextSelection)) {
     return false;
   }
@@ -493,7 +500,7 @@ function pasteBlocksAroundCallout(view, slice) {
 }
 
 const calloutPastePlugin = new Plugin({
-  props: { handlePaste: (view, _event, slice) => pasteBlocksAroundCallout(view, slice) },
+  props: { handlePaste: (view, _event, slice) => pasteWholeBlocks(view, slice) },
 });
 
 // Markdown has no callout, so the export is a quote that opens with the icon. The nested blocks go

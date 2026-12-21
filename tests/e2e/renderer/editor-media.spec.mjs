@@ -691,3 +691,101 @@ test("shows one ⋯, on the picture a scroll brings under a still pointer, not a
   await page.mouse.move(firstBox.x + firstBox.width / 2 + 3, firstBox.y + firstBox.height / 2 + 3);
   await expectMoreAtCorner(page, second);
 });
+
+const FILE_BLOCKS = [
+  { type: "bulletListItem", content: "Keys" },
+  { type: "file", props: { url: "https://example.com/release.jks", name: "release.jks" } },
+  { type: "paragraph", content: "End" },
+];
+
+// Opens the six-dot block menu of the block holding `locator`.
+async function openBlockMenuOf(page, locator) {
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.move(box.x + 10, box.y + box.height / 2);
+  await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
+  const menu = page.locator(".bn-drag-handle-menu:visible");
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+// Whether the file block is nested in the list item "Keys".
+const isFileUnderKeys = (page) => page.locator(".bn-editor [data-content-type='file']").evaluate((file) => (
+  file.closest(".bn-block-group").closest(".bn-block-outer")
+    ?.querySelector("[data-content-type='bulletListItem']")?.textContent === "Keys"
+));
+
+test("the six-dot menu of a file block holds the file's actions besides Copy, Duplicate and Delete", async ({ page }) => {
+  await openNoteWithBlocks(page, FILE_BLOCKS);
+  const file = page.locator(".bn-editor [data-content-type='file']");
+  const files = page.locator(".bn-editor [data-content-type='file']");
+
+  let menu = await openBlockMenuOf(page, file);
+  // Copy and Duplicate show their shortcut after the label.
+  for (const name of ["Open", "Caption", "Rename...", "Replace...", "Save As...", "Copy Link", "Colors", /^Copy\b(?! Link)/, /^Duplicate/, "Delete"]) {
+    await expect(menu.getByRole("menuitem", typeof name === "string" ? { name, exact: true } : { name })).toBeVisible();
+  }
+  // Rename... opens the media menu's name field under the six dots.
+  await menu.getByRole("menuitem", { name: /^Rename/ }).click();
+  await page.locator("input[name='file-name']").fill("signing.jks");
+  await page.keyboard.press("Enter");
+  await expect(file).toContainText("signing.jks");
+
+  menu = await openBlockMenuOf(page, file);
+  await menu.getByRole("menuitem", { name: /^Duplicate/ }).click();
+  await expect(files).toHaveCount(2);
+  await expect(files.nth(1)).toContainText("signing.jks");
+
+  // Mod+D duplicates a file block selected by a click.
+  await files.first().click();
+  await page.keyboard.press(modifierShortcut("D"));
+  await expect(files).toHaveCount(3);
+});
+
+test("drags a file block under a list item with nothing nested yet, one step right, to nest it", async ({ page }) => {
+  await openNoteWithBlocks(page, [
+    { type: "bulletListItem", content: "Keys" },
+    { type: "paragraph", content: "Between" },
+    { type: "file", props: { url: "https://example.com/release.jks", name: "release.jks" } },
+  ]);
+  const file = page.locator(".bn-editor [data-content-type='file']");
+  const fileBox = await file.boundingBox();
+  await page.mouse.move(fileBox.x + 40, fileBox.y + fileBox.height / 2);
+  const handle = await page.locator(".bn-side-menu [data-test='dragHandle']").boundingBox();
+  const keys = await page.locator(".bn-editor [data-content-type='bulletListItem']").boundingBox();
+
+  await dragWithMouse(page, center(handle), { x: keys.x + 60, y: keys.y + keys.height * 0.8 }, async () => {
+    // The drop line starts where the nested block's text will.
+    await expect(page.locator(".prosemirror-dropcursor-block.notepane-drop-cursor-nest")).toBeVisible();
+  });
+
+  await expect.poll(() => isFileUnderKeys(page)).toBe(true);
+  await expectEditorFocused(page);
+  await page.keyboard.press(modifierShortcut("Z"));
+  await expect.poll(() => isFileUnderKeys(page)).toBe(false);
+});
+
+test("a file dropped under a list item one step right nests in it; under a paragraph it stays beside it", async ({ page }) => {
+  await openNoteWithBlocks(page, [
+    { type: "bulletListItem", content: "Keys" },
+    { type: "paragraph", content: "Notes" },
+    { type: "paragraph", content: "End" },
+  ]);
+  const keys = await page.locator(".bn-editor [data-content-type='bulletListItem']").boundingBox();
+  await sendImageFile(page, "drop", { x: keys.x + 80, y: keys.y + keys.height * 0.8 });
+  await expect.poll(() => page.locator(".bn-editor [data-content-type='image']").evaluate((image) => (
+    image.closest(".bn-block-group").closest(".bn-block-outer")
+      ?.querySelector("[data-content-type='bulletListItem']")?.textContent
+  ))).toBe("Keys");
+
+  const notes = await page.locator(".bn-editor [data-content-type='paragraph']").filter({ hasText: "Notes" }).boundingBox();
+  await sendImageFile(page, "drop", { x: notes.x + 80, y: notes.y + notes.height * 0.8 });
+  await expect(page.locator(".bn-editor [data-content-type='image']")).toHaveCount(2);
+  await expect.poll(() => blockOrder(page)).toEqual([
+    "bulletListItem:Keys", "image", "paragraph:Notes", "image", "paragraph:End",
+  ]);
+  // The second picture is a top-level block, not nested in "Notes".
+  await expect.poll(() => page.locator(".bn-editor [data-content-type='image']").nth(1).evaluate((image) => (
+    !image.closest(".bn-block-group").closest(".bn-block-outer")
+  ))).toBe(true);
+});

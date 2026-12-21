@@ -1347,13 +1347,16 @@ test("keeps BlockNote color and delete menus usable inside the app window", asyn
 
   const blockMenu = page.locator(".bn-drag-handle-menu:visible");
   await expect(blockMenu).toBeVisible();
-  await expect(blockMenu.getByRole("menuitem")).toHaveCount(3);
+  await expect(blockMenu.getByRole("menuitem")).toHaveCount(5);
   await expect(blockMenu.locator(".notepane-block-menu-item-content svg"))
-    .toHaveCount(3);
+    .toHaveCount(5);
   await expect(blockMenu.getByRole("menuitem").last()).toHaveAccessibleName("Delete");
-  await expect.poll(() => blockMenu.locator(".notepane-block-menu-icon").evaluateAll((icons) =>
-    icons.map((icon) => getComputedStyle(icon).color),
-  )).toEqual(["rgb(77, 121, 184)", "rgb(164, 91, 185)", "rgb(193, 74, 74)"]);
+  // Turn into, Colors and Delete keep their colours; Copy and Duplicate are muted.
+  const iconColors = await blockMenu.locator(".notepane-block-menu-icon").evaluateAll((icons) =>
+    icons.map((icon) => getComputedStyle(icon).color));
+  expect([iconColors[0], iconColors[1], iconColors[4]])
+    .toEqual(["rgb(77, 121, 184)", "rgb(164, 91, 185)", "rgb(193, 74, 74)"]);
+  expect(iconColors[2]).toBe(iconColors[3]);
   await expectBlockNoteFloatingMenuInsideViewport(page, ".bn-drag-handle-menu", 60);
   await page.getByRole("menuitem", { name: "Turn into" }).click();
   const blockTypeMenu = page.locator(
@@ -1487,10 +1490,10 @@ test("keeps BlockNote color and delete menus usable inside the app window", asyn
     return middle >= tableBox.y && middle <= tableBox.y + tableBox.height;
   }).toBe(true);
   await openBlockMenuButton.click();
-  // Colors, the table items (Fit to width, Header row, Header column) and Delete; a table has no
-  // text that Turn into could keep.
+  // Colors, the table items (Fit to width, Header row, Header column), Copy, Duplicate and Delete;
+  // a table has no text that Turn into could keep.
   const tableMenuItems = page.locator(".bn-drag-handle-menu:visible").getByRole("menuitem");
-  await expect(tableMenuItems).toHaveCount(5);
+  await expect(tableMenuItems).toHaveCount(7);
   await expect(tableMenuItems.filter({ hasText: "Turn into" })).toHaveCount(0);
   await expect(tableMenuItems.filter({ hasText: /^Header row$/ })).toHaveCount(1);
   await expect(tableMenuItems.filter({ hasText: /^Header column$/ })).toHaveCount(1);
