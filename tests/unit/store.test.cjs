@@ -1808,6 +1808,22 @@ test("keeps a note away from AI across a restart, and turning it off leaves the 
   assert.equal(store.setNoteAiExcluded({ noteId: "missing", excluded: true }), null);
 });
 
+test("keeps a folder away from AI across a restart, in its file, and turning it off removes the field", () => {
+  const directory = createTemporaryDirectory();
+  const store = new StickyStore(directory);
+  const folder = store.createFolder({ name: "Keys" });
+  const readFile = () => JSON.parse(fs.readFileSync(path.join(directory, "workspace", "folders", `${folder.id}.json`), "utf8"));
+  assert.equal("aiExcluded" in store.listFolders()[0], false);
+
+  assert.equal(store.updateFolder({ id: folder.id, aiExcluded: true }).aiExcluded, true);
+  assert.equal(readFile().aiExcluded, true);
+  assert.equal(new StickyStore(directory).listFolders()[0].aiExcluded, true);
+
+  assert.equal("aiExcluded" in store.updateFolder({ id: folder.id, aiExcluded: false }), false);
+  assert.equal("aiExcluded" in readFile(), false);
+  assert.equal("aiExcluded" in new StickyStore(directory).listFolders()[0], false);
+});
+
 test("loads a notes file from before folders with every note ungrouped and untagged", () => {
   const directory = createTemporaryDirectory();
   const notes = [

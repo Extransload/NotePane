@@ -380,6 +380,8 @@ export function FolderContextMenu({
   onNewNote,
   onRename,
   onToggleCollapsed,
+  canKeepFromAi = false,
+  onToggleAiExcluded,
   onOrganize = null,
   onChat = null,
   onDelete,
@@ -415,6 +417,15 @@ export function FolderContextMenu({
           Organize with AI…
         </MenuItem>
       )}
+      {canKeepFromAi && (folder.aiExcluded ? (
+        <MenuItem icon={<Eye {...MENU_ICON_PROPS} />} onSelect={onToggleAiExcluded}>
+          Let AI read this folder
+        </MenuItem>
+      ) : (
+        <MenuItem icon={<EyeOff {...MENU_ICON_PROPS} />} onSelect={onToggleAiExcluded}>
+          Keep folder away from AI
+        </MenuItem>
+      ))}
       <MenuSeparator />
       <MenuItem
         icon={<FolderX {...MENU_ICON_PROPS} />}

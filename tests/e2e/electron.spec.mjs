@@ -3567,7 +3567,7 @@ test("switching notes does not draw the header's sync check in again", async () 
     const pill = page.getByTestId("sync-status-pill");
     await expect(pill).toHaveAttribute("data-glyph", "done", { timeout: 15000 });
     const runningDraws = () => page.evaluate(() => [...document.querySelectorAll(
-      "[data-testid=sync-status-pill] .sync-glyph-check, [data-testid=sync-status-pill] .sync-glyph-seal",
+      "[data-testid=sync-status-pill] .sync-glyph-light",
     )].flatMap((element) => element.getAnimations()).filter((animation) => animation.playState === "running").length);
     await expect.poll(runningDraws).toBe(0);
 

@@ -1,5 +1,6 @@
 import {
   ChevronDown,
+  EyeOff,
   Folder,
 } from "lucide-react";
 import {
@@ -95,6 +96,9 @@ export function SessionFolderHeader({
     >
       {icons}
       <span className="session-folder-name">{folder.name}</span>
+      {folder.aiExcluded && (
+        <EyeOff className="session-ai-excluded" size={12} strokeWidth={2} role="img" aria-label="Kept away from AI" />
+      )}
       <span className="session-folder-count" aria-hidden="true">{count}</span>
     </button>
   );

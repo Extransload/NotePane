@@ -1735,6 +1735,16 @@ class StickyStore {
       folder.name = normalizeFolderName(payload.name, folder.name);
       this.writeFolder(folder);
     }
+    // A folder kept away from AI keeps every note in it away (docs/ai.md). Written only while on,
+    // and synced with the folder's other fields.
+    if (Object.hasOwn(payload, "aiExcluded")) {
+      if (payload.aiExcluded === true) {
+        folder.aiExcluded = true;
+      } else {
+        delete folder.aiExcluded;
+      }
+      this.writeFolder(folder);
+    }
     if (Object.hasOwn(payload, "collapsed")) {
       folder.collapsed = Boolean(payload.collapsed);
       if (folder.collapsed) {
@@ -2321,7 +2331,12 @@ function applyWindowState(note, windowState) {
 }
 
 function publicFolder(folder) {
-  return { id: folder.id, name: folder.name, collapsed: folder.collapsed === true };
+  return {
+    id: folder.id,
+    name: folder.name,
+    collapsed: folder.collapsed === true,
+    ...(folder.aiExcluded === true ? { aiExcluded: true } : {}),
+  };
 }
 
 function templateBlocksJSON(noteId) {

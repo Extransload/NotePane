@@ -1,5 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { offset } from "@floating-ui/react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import {
   AddBlockButton,
@@ -70,13 +69,6 @@ export function NotePaneSideMenuController({
   });
   const blockIdRef = useRef(blockId);
   blockIdRef.current = blockId;
-  const floatingUIOptions = useMemo(() => ({
-    useFloatingOptions: {
-      middleware: [offset(({ rects }) => (
-        sideMenuOffsetInCallout(editor, blockIdRef.current, rects.floating.width)
-      ))],
-    },
-  }), [editor]);
 
   useEffect(() => {
     const ownerDocument = editor.domElement?.ownerDocument;
@@ -169,28 +161,8 @@ export function NotePaneSideMenuController({
     <SideMenuController
       portalElement={portalElement}
       sideMenu={SideMenu}
-      floatingUIOptions={floatingUIOptions}
     />
   );
-}
-
-// A line nested in a callout sits one step in from the box's padding, so its + would be outside
-// the box and its six dots on the padding. Its handles move out to the box's edge instead, where
-// the callout's own are. A line nested deeper, whose handles fit inside the box, keeps them beside it.
-function sideMenuOffsetInCallout(editor, blockId, menuWidth) {
-  const block = blockId
-    ? editor.domElement?.querySelector(`.bn-block-outer[data-id="${escapeCssAttribute(blockId)}"] > .bn-block`)
-    : null;
-  let box = block?.parentElement?.closest(".bn-block");
-  while (box && !box.querySelector(':scope > .react-renderer > [data-content-type="callout"]')) {
-    box = box.parentElement?.closest(".bn-block");
-  }
-  if (!box) {
-    return 0;
-  }
-  const blockLeft = block.getBoundingClientRect().left;
-  const boxLeft = box.getBoundingClientRect().left;
-  return blockLeft - menuWidth < boxLeft + 4 ? blockLeft - boxLeft : 0;
 }
 
 function NotePaneSideMenu({ recentColors, onColorUsed, getMediaActions, onEditMediaField }) {

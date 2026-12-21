@@ -37,6 +37,23 @@ export function isAiReadable(note) {
 }
 
 /**
+ * The notes as AI features see them: a note in a folder kept away from AI counts as kept away
+ * itself (`aiExcluded`, with `aiExcludedByFolder`). The copies only go to AI features, which never
+ * store a note object, so the folder's switch never becomes the note's own.
+ */
+export function withFolderAiExclusion(notes, folders) {
+  const excludedFolderIds = new Set(folders.filter((folder) => folder.aiExcluded).map((folder) => folder.id));
+  if (excludedFolderIds.size === 0) {
+    return notes;
+  }
+  return notes.map((note) => (
+    !note.aiExcluded && excludedFolderIds.has(note.folderId)
+      ? { ...note, aiExcluded: true, aiExcludedByFolder: true }
+      : note
+  ));
+}
+
+/**
  * The notes a message sends, in order: the open note (while `includeCurrent`), then each
  * attachment, a folder standing for its notes in sidebar order. A note named twice goes once; a
  * note or folder that is gone is skipped.

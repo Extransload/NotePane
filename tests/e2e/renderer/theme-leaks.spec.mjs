@@ -746,8 +746,9 @@ const SCREEN_GROUPS = [
       ...PREFERENCES_SECTIONS.map((section) => `preferences: ${section}`),
     ],
     async run(page, scan) {
-      await page.locator(".session-tab-row").nth(1).hover();
-      await page.locator(".session-delete-button").nth(1).click();
+      // The template note: only a session with content asks before it goes to Trash.
+      await page.locator(".session-tab-row").nth(0).hover();
+      await page.locator(".session-delete-button").nth(0).click();
       const confirm = page.getByRole("dialog", { name: "Move session to trash confirmation" });
       await expect(confirm).toBeVisible();
       await scan("session trash confirmation", { include: [".trash-confirm-backdrop"] });

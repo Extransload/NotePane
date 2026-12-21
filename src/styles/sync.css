@@ -1494,8 +1494,8 @@ body.is-exporting .note-sync-dock {
 
 /* src/ui/SyncGlyph.jsx: one drawing whose parts come and go with the state.
    Busy: a comet of accent light runs round a faint track; the cloud's arrow rises (uploading)
-   or falls (receiving). Done: the ring closes in green and the check draws itself in. Offline:
-   a grey cloud struck through. */
+   or falls (receiving). Done: a green light switches on where the cloud was, flares once and
+   then glows, its halo breathing slowly. Offline: a grey cloud struck through. */
 .sync-glyph {
   --glyph-tone: var(--notepane-control-accent);
   position: relative;
@@ -1565,19 +1565,79 @@ body.is-exporting .note-sync-dock {
   opacity: 0.16;
 }
 
-/* The seal: the ring drawing itself shut once done. */
-.sync-glyph-seal {
-  stroke-width: 1.8;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  transform: rotate(-90deg);
-  transform-origin: 12px 12px;
+/* The light: a small lit bead, bright at its top left, with a glow of its own colour. Only
+   opacity and transform move, so it costs the compositor alone. */
+.sync-glyph-light,
+.sync-glyph-halo {
+  position: absolute;
+  border-radius: 50%;
   opacity: 0;
+  pointer-events: none;
 }
 
-.sync-glyph[data-state="done"] .sync-glyph-seal {
+.sync-glyph-light {
+  inset: 0;
+  width: 36%;
+  height: 36%;
+  margin: auto;
+  background: radial-gradient(
+    circle at 35% 32%,
+    color-mix(in srgb, var(--glyph-tone) 20%, white) 0 16%,
+    color-mix(in srgb, var(--glyph-tone) 80%, white) 40%,
+    var(--glyph-tone) 100%
+  );
+  box-shadow:
+    0 0 3px 0.5px color-mix(in srgb, var(--glyph-tone) 90%, transparent),
+    0 0 10px 2px color-mix(in srgb, var(--glyph-tone) 50%, transparent);
+  transform: scale(0.2);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.sync-glyph-halo {
+  inset: 14%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--glyph-tone) 55%, transparent) 0, transparent 68%);
+  transform: scale(0.6);
+  transition: opacity 300ms ease, transform 300ms ease;
+}
+
+.sync-glyph[data-state="done"] .sync-glyph-light {
   opacity: 1;
-  animation: syncGlyphDraw 420ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  transform: none;
+  animation: syncLightOn 560ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.sync-glyph[data-state="done"] .sync-glyph-halo {
+  opacity: 0.6;
+  transform: none;
+  animation: syncLightBreathe 3.6s ease-in-out 560ms infinite;
+}
+
+/* Switching on: from a spark to a flare a little larger than the bead, then settling. */
+@keyframes syncLightOn {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes syncLightBreathe {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: none;
+  }
+  50% {
+    opacity: 0.25;
+    transform: scale(0.82);
+  }
 }
 
 .sync-glyph-cloud {
@@ -1650,29 +1710,9 @@ body.is-exporting .note-sync-dock {
   }
 }
 
-.sync-glyph-check {
-  stroke-width: 2.4;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  opacity: 0;
-}
-
-.sync-glyph[data-state="done"] .sync-glyph-check {
-  opacity: 1;
-  animation: syncGlyphDraw 320ms cubic-bezier(0.65, 0, 0.35, 1) 160ms forwards;
-}
-
-/* Mounted already done (the header comes back with each note switch): drawn, not drawn in. */
-.sync-glyph[data-still][data-state="done"] .sync-glyph-seal,
-.sync-glyph[data-still][data-state="done"] .sync-glyph-check {
+/* Mounted already done (the header comes back with each note switch): lit, not switched on. */
+.sync-glyph[data-still][data-state="done"] .sync-glyph-light {
   animation: none;
-  stroke-dashoffset: 0;
-}
-
-@keyframes syncGlyphDraw {
-  to {
-    stroke-dashoffset: 0;
-  }
 }
 
 .sync-glyph-strike {
@@ -1706,10 +1746,9 @@ body.is-exporting .note-sync-dock {
     background: var(--glyph-tone);
   }
 
-  .sync-glyph[data-state="done"] .sync-glyph-seal,
-  .sync-glyph[data-state="done"] .sync-glyph-check {
+  .sync-glyph[data-state="done"] .sync-glyph-light,
+  .sync-glyph[data-state="done"] .sync-glyph-halo {
     animation: none;
-    stroke-dashoffset: 0;
   }
 }
 

@@ -305,5 +305,15 @@
     "file": "src/styles/intro.css",
     "text": "--launch-intro-glint: #f3e6ff;",
     "reason": "Launch intro brand art: the light that runs across \"Pane\", the lightest lilac of the mark, the same in every theme."
+  },
+  {
+    "file": "src/styles/sync.css",
+    "text": "color-mix(in srgb, var(--glyph-tone) 20%, white) 0 16%,",
+    "reason": "The sync light's highlight: white light mixed into the state's own tone, the same in every theme."
+  },
+  {
+    "file": "src/styles/sync.css",
+    "text": "color-mix(in srgb, var(--glyph-tone) 80%, white) 40%,",
+    "reason": "The sync light's highlight: white light mixed into the state's own tone, the same in every theme."
   }
 ]

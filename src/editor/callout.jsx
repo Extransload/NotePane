@@ -101,7 +101,7 @@ function Callout({ block, editor, contentRef }) {
   };
 
   return (
-    <div className="notepane-callout" data-icon={icon ? undefined : "none"}>
+    <div className="notepane-callout">
       {icon && (
         <span ref={slotRef} className="notepane-callout-icon-slot" contentEditable={false}>
           <button

@@ -578,6 +578,7 @@ export function useSessionList({
         ? { name: normalizeFolderName(changes.name, folder.name) }
         : {}),
       ...(Object.hasOwn(changes, "collapsed") ? { collapsed: Boolean(changes.collapsed) } : {}),
+      ...(Object.hasOwn(changes, "aiExcluded") ? { aiExcluded: changes.aiExcluded === true } : {}),
     };
     setFolders((currentFolders) => mergeFolder(currentFolders, updated));
     if (!electronApi?.updateFolder) {
@@ -593,6 +594,11 @@ export function useSessionList({
 
   const renameFolder = useCallback(
     (folderId, name) => updateFolder(folderId, { name }),
+    [updateFolder],
+  );
+
+  const setFolderAiExcluded = useCallback(
+    (folderId, excluded) => updateFolder(folderId, { aiExcluded: excluded }),
     [updateFolder],
   );
 
@@ -733,6 +739,7 @@ export function useSessionList({
     selectNote,
     sessionUndoToast,
     sessionUndoToastTimer,
+    setFolderAiExcluded,
     setNoteAiExcluded,
     setNoteTags,
     showSessionMovedToTrashToast,

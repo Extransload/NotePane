@@ -1596,7 +1596,10 @@ export function AiChatPanel({ chat, notes, folders, currentNote, aiStatus, short
         <div className="ai-chat-box" data-disabled={chat.enabled ? undefined : "true"}>
           <div className="ai-chat-context" role="group" aria-label="Notes sent with each message">
             {currentNote?.aiExcluded ? (
-              <span title="This note is kept away from AI. Turn that off from its tab menu or the command palette.">
+              <span title={currentNote.aiExcludedByFolder
+                ? "This note's folder is kept away from AI. Turn that off from the folder's menu."
+                : "This note is kept away from AI. Turn that off from its tab menu or the command palette."}
+              >
                 <Chip Icon={EyeOff} label={currentTitle} detail="kept from AI" muted />
               </span>
             ) : currentNote && (chat.includeCurrent ? (

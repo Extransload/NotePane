@@ -470,17 +470,11 @@ test("starts blank and shows the template after closing every tab", async ({ pag
   }).click();
   await expect(page.getByRole("tab")).toHaveCount(1);
 
+  // The first session is empty, so it goes to Trash without asking.
   await page.locator(".session-delete-button").first().click();
-  moveConfirmDialog = page.getByRole("dialog", {
-    name: "Move session to trash confirmation",
-  });
-  await expect(moveConfirmDialog).toBeVisible();
-  await moveConfirmDialog.getByRole("button", {
-    name: /Yes, move Untitled to trash/,
-  }).click();
-
-  await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByRole("tab").first()).toHaveAccessibleName(/NotePane/);
+  await expect(moveConfirmDialog).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "NotePane", exact: true }))
     .toBeVisible();
   await expect(page.getByText("A focused workspace for persistent notes"))
@@ -649,6 +643,9 @@ test("derives untitled session names from editor content", async ({ page }) => {
 
 test("deletes sidebar sessions and keeps the last delete action available", async ({ page }) => {
   await createBlankSession(page);
+  // A session with content asks before it goes to Trash.
+  await clickLastEmptyParagraph(page);
+  await page.keyboard.type("Draft");
 
   await expect(page.getByRole("tab")).toHaveCount(2);
   const secondDeleteButton = page.locator(".session-delete-button").nth(1);
@@ -657,7 +654,7 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
   const secondShortcut = page.locator(".session-tab-row").nth(1).locator(".session-shortcut");
   await expect(secondDeleteButton).toHaveAttribute(
     "aria-label",
-    "Delete session Untitled",
+    "Delete session Draft",
   );
   const editorSurfaceBox = await page.getByTestId("sticky-editor-surface").boundingBox();
   await page.mouse.move(editorSurfaceBox.x + 24, editorSurfaceBox.y + 24);
@@ -722,7 +719,7 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab")).toHaveCount(1);
   const undoToast = page.locator(".sticky-toast-success");
-  await expect(undoToast).toContainText("Untitled moved to Trash.");
+  await expect(undoToast).toContainText("Draft moved to Trash.");
   await expect(undoToast.getByRole("button", { name: "Undo" })).toBeVisible();
   await undoToast.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("tab")).toHaveCount(2);
@@ -733,7 +730,7 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
     name: "Move session to trash confirmation",
   });
   await expect(moveConfirmDialog).toBeVisible();
-  await moveConfirmDialog.getByRole("button", { name: /Yes, move Untitled to trash/ })
+  await moveConfirmDialog.getByRole("button", { name: /Yes, move Draft to trash/ })
     .click();
   await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.locator(".session-delete-button").first()).toBeEnabled();
@@ -745,10 +742,10 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
   await expect(preferencesPanel).toBeVisible();
   await preferencesPanel.getByRole("tab", { name: "Trash" }).click();
   const trashList = preferencesPanel.getByRole("list", { name: "Trash notes" });
-  const trashRow = trashList.getByRole("listitem").filter({ hasText: "Untitled" });
+  const trashRow = trashList.getByRole("listitem").filter({ hasText: "Draft" });
   await expect(trashRow).toBeVisible();
-  await expect(trashRow.getByRole("button", { name: "Restore Untitled" })).toHaveCount(0);
-  await expect(trashRow.getByRole("button", { name: "Delete permanently Untitled" }))
+  await expect(trashRow.getByRole("button", { name: "Restore Draft" })).toHaveCount(0);
+  await expect(trashRow.getByRole("button", { name: "Delete permanently Draft" }))
     .toHaveCount(0);
   await expect(page.getByRole("tablist", { name: "Note sessions" }).getByRole("tab"))
     .toHaveCount(1);
@@ -768,7 +765,7 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
     name: "Move session to trash confirmation",
   });
   await expect(moveConfirmDialog).toBeVisible();
-  await moveConfirmDialog.getByRole("button", { name: /Yes, move Untitled to trash/ })
+  await moveConfirmDialog.getByRole("button", { name: /Yes, move Draft to trash/ })
     .click();
   await expect(page.getByRole("tablist", { name: "Note sessions" }).getByRole("tab"))
     .toHaveCount(1);
@@ -778,10 +775,10 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
   const reopenedTrashRow = reopenedPreferencesPanel
     .getByRole("list", { name: "Trash notes" })
     .getByRole("listitem")
-    .filter({ hasText: "Untitled" });
-  await expect(reopenedTrashRow.getByRole("button", { name: "Restore Untitled" }))
+    .filter({ hasText: "Draft" });
+  await expect(reopenedTrashRow.getByRole("button", { name: "Restore Draft" }))
     .toHaveCount(0);
-  await expect(reopenedTrashRow.getByRole("button", { name: "Delete permanently Untitled" }))
+  await expect(reopenedTrashRow.getByRole("button", { name: "Delete permanently Draft" }))
     .toHaveCount(0);
   await reopenedTrashRow.click();
   await expect(reopenedPreferencesPanel.getByText("1 selected")).toBeVisible();
@@ -803,10 +800,29 @@ test("deletes sidebar sessions and keeps the last delete action available", asyn
     name: "Delete permanently 1 selected note",
   }).click();
   await reopenedPreferencesPanel
-    .getByRole("button", { name: /Yes, permanently delete Untitled/ })
+    .getByRole("button", { name: /Yes, permanently delete Draft/ })
     .click();
   await expect(reopenedPreferencesPanel.getByText("Trash is empty.")).toBeVisible();
   await expect(reopenedTrashRow).toHaveCount(0);
+});
+
+test("a middle click on a tab moves it to Trash: an empty one at once, one with content after asking", async ({ page }) => {
+  await loadTemplatePreview(page);
+  const tabs = page.getByRole("tablist", { name: "Note sessions" }).getByRole("tab");
+  await createBlankSession(page);
+  await expect(tabs).toHaveCount(2);
+  const confirmDialog = page.getByRole("dialog", { name: "Move session to trash confirmation" });
+
+  // The new session is empty.
+  await page.locator(".session-tab-row").nth(1).click({ button: "middle" });
+  await expect(tabs).toHaveCount(1);
+  await expect(confirmDialog).toHaveCount(0);
+
+  // The template has content.
+  await page.locator(".session-tab-row").first().click({ button: "middle" });
+  await expect(confirmDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tabs).toHaveCount(1);
 });
 
 test("wraps long session titles inside the trash confirmation dialog", async ({ page }) => {
@@ -858,11 +874,16 @@ test("wraps long session titles inside the trash confirmation dialog", async ({ 
 });
 
 test("a trash confirmation opened while the previous one fades out moves its own session", async ({ page }) => {
-  await createBlankSession(page);
-  await createBlankSession(page);
+  // Sessions with content ask before they go to Trash: the template and two copies of it.
+  await loadTemplatePreview(page);
   const tabs = page.getByRole("tablist", { name: "Note sessions" }).getByRole("tab");
-  await expect(tabs).toHaveCount(3);
+  for (const count of [2, 3]) {
+    await page.locator(".session-tab-row").last().click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Duplicate" }).click();
+    await expect(tabs).toHaveCount(count);
+  }
   // The first two sessions are not the open one, so moving them does not remount the editor.
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
   const firstRow = await page.locator(".session-tab-row").nth(0).elementHandle();
   const secondRow = await page.locator(".session-tab-row").nth(1).elementHandle();
   const confirmDialog = page.getByRole("dialog", { name: "Move session to trash confirmation" });
@@ -1476,6 +1497,9 @@ test("colours the open and other tabs from Settings", async ({ page }) => {
 // Numbers and shortcuts turned off give their room to the title, and the delete button still
 // shows on hover.
 test("hidden tab numbers and shortcuts free their space for the title", async ({ page }) => {
+  // A note with content asks before it goes to Trash, which shows the click was taken.
+  await clickLastEmptyParagraph(page);
+  await page.keyboard.type("Draft");
   const row = page.locator(".session-tab-row").first();
   const titleWidth = () => row.locator(".session-tab-button").evaluate((button) => button.getBoundingClientRect().width);
   const widthWithBoth = await titleWidth();
@@ -1500,6 +1524,9 @@ test("hidden tab numbers and shortcuts free their space for the title", async ({
 
 // Numbers off with shortcuts on: the shortcut stays on the title's line, at the tab's right end.
 test("hidden tab numbers keep each tab's shortcut on the title's line", async ({ page }) => {
+  // A note with content asks before it goes to Trash, which shows the click was taken.
+  await clickLastEmptyParagraph(page);
+  await page.keyboard.type("Draft");
   const row = page.locator(".session-tab-row").first();
   const rowHeight = (await row.boundingBox()).height;
 

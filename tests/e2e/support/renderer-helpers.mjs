@@ -599,15 +599,23 @@ export async function dragSessionTab(page, sourceIndex, targetIndex, placement =
   await page.mouse.up();
 }
 
+// Moves a session to Trash from its delete button, through the confirmation that a session with
+// content asks for; an empty session goes without one.
 export async function moveSessionToTrash(page, tabIndex) {
-  await page.locator(".session-tab-row").nth(tabIndex).hover();
+  const rows = page.locator(".session-tab-row");
+  const rowCount = await rows.count();
+  await rows.nth(tabIndex).hover();
   await page.locator(".session-delete-button").nth(tabIndex).click();
   const moveConfirmDialog = page.getByRole("dialog", {
     name: "Move session to trash confirmation",
   });
-  await expect(moveConfirmDialog).toBeVisible();
-  await moveConfirmDialog.getByRole("button", { name: /Yes, move .* to trash/ })
-    .click();
+  await expect.poll(async () => (
+    await moveConfirmDialog.count() > 0 ? "confirm" : await rows.count() < rowCount ? "moved" : null
+  )).not.toBeNull();
+  if (await moveConfirmDialog.count() > 0) {
+    await moveConfirmDialog.getByRole("button", { name: /Yes, move .* to trash/ })
+      .click();
+  }
   await expect(moveConfirmDialog).toHaveCount(0);
   // The move outlasts the dialog: moving the open note remounts the editor on the next one, which
   // drops a dialog opened meanwhile, so the next step waits for the tab list to settle.

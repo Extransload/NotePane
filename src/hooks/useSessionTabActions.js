@@ -31,8 +31,8 @@ import {
 /**
  * The session tab commands: inline rename (a rename asked for while a double click is still
  * switching tabs included), duplicating a session, opening one as its own sticky window, moving a
- * session to Trash behind its confirmation and exit animation, and closing the current tab with
- * Cmd/Ctrl+W or the app menu.
+ * session to Trash behind its exit animation and, when it has content, a confirmation, and closing
+ * the current tab with Cmd/Ctrl+W or the app menu.
  */
 export function useSessionTabActions({
   closeCurrentWindow,
@@ -210,20 +210,6 @@ export function useSessionTabActions({
     ],
   );
 
-  const requestDeleteSessionNote = useCallback(
-    (sessionNote) => {
-      if (removingSessionIds.has(sessionNote.id)) {
-        return;
-      }
-
-      setEditingSessionId(null);
-      setDraftSessionTitle("");
-      setIsDraftSessionTitleDirty(false);
-      openOverlay("sessionTrashConfirm", sessionNote);
-    },
-    [openOverlay, removingSessionIds],
-  );
-
   const deleteSessionNote = useCallback(
     async (sessionNote, options = {}) => {
       if (removingSessionIds.has(sessionNote.id)) {
@@ -295,6 +281,25 @@ export function useSessionTabActions({
       return !isEmptySessionDocument(parseBlocksJSON(sessionNote.blocksJSON) ?? EMPTY_BLOCKS);
     },
     [editor.document, note.id],
+  );
+
+  // An empty note goes to Trash at once; one with content asks first.
+  const requestDeleteSessionNote = useCallback(
+    (sessionNote) => {
+      if (removingSessionIds.has(sessionNote.id)) {
+        return;
+      }
+
+      setEditingSessionId(null);
+      setDraftSessionTitle("");
+      setIsDraftSessionTitleDirty(false);
+      if (hasSessionContent(sessionNote)) {
+        openOverlay("sessionTrashConfirm", sessionNote);
+      } else {
+        void deleteSessionNote(sessionNote);
+      }
+    },
+    [deleteSessionNote, hasSessionContent, openOverlay, removingSessionIds],
   );
 
   const requestCloseCurrentTab = useCallback(() => {

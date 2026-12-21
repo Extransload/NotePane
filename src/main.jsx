@@ -290,6 +290,7 @@ import { useSyncRemovalNotice } from "./hooks/useSyncRemovalNotice.js";
 import { useSyncArrivals } from "./hooks/useSyncArrivals.js";
 import { useAiCommands, useAiStatus } from "./hooks/useAiCommands.js";
 import { useAiChat, useAiChatShortcut } from "./hooks/useAiChat.js";
+import { withFolderAiExclusion } from "./model/aiChat.js";
 import { insertAnswerAtCursor } from "./editor/aiTarget.js";
 import { AiChatPanel } from "./ui/AiChatPanel.jsx";
 import { AiCommandBox } from "./ui/AiCommandBox.jsx";
@@ -398,6 +399,7 @@ function App({ bindTestThemeSetter }) {
     toggleFolderCollapsed,
     trashedNotes,
     undoSessionMoveToTrash,
+    setFolderAiExcluded,
     setNoteAiExcluded,
     setNoteTags,
     updateNoteInList,
@@ -422,7 +424,10 @@ function App({ bindTestThemeSetter }) {
   });
   const syncArrivals = useSyncArrivals({ available: sync.available, notes, noteId: note?.id ?? null });
   const aiStatus = useAiStatus();
-  const aiChat = useAiChat({ notes, folders, currentNoteId: note?.id ?? null, aiStatus });
+  // AI features see a note in a folder kept away from AI as kept away itself, and not that folder.
+  const aiNotes = useMemo(() => withFolderAiExclusion(notes, folders), [folders, notes]);
+  const aiFolders = useMemo(() => folders.filter((folder) => !folder.aiExcluded), [folders]);
+  const aiChat = useAiChat({ notes: aiNotes, folders: aiFolders, currentNoteId: note?.id ?? null, aiStatus });
   const sessionUndoStickyToast = useMemo(
     () =>
       sessionUndoToast && {
@@ -692,6 +697,7 @@ function App({ bindTestThemeSetter }) {
         onPreviewNoteFolder={previewNoteFolder}
         onSetNoteTags={setNoteTags}
         onSetNoteAiExcluded={setNoteAiExcluded}
+        onSetFolderAiExcluded={setFolderAiExcluded}
         onSessionMovedToTrash={showSessionMovedToTrashToast}
         installedFontFamilies={installedFontFamilies}
         editorPreferences={editorPreferences}
@@ -762,6 +768,7 @@ function StickyEditor({
   onPreviewNoteFolder,
   onSetNoteTags,
   onSetNoteAiExcluded,
+  onSetFolderAiExcluded,
   onSessionMovedToTrash,
   installedFontFamilies,
   editorPreferences,
@@ -903,10 +910,15 @@ function StickyEditor({
         : "",
     [keyboardShortcutEnabled, keyboardShortcuts],
   );
+  // AI features see a note in a folder kept away from AI as kept away itself, and not that folder.
+  const aiNotes = useMemo(() => withFolderAiExclusion(notes, folders), [folders, notes]);
+  const aiTrashedNotes = useMemo(() => withFolderAiExclusion(trashedNotes, folders), [folders, trashedNotes]);
+  const aiFolders = useMemo(() => folders.filter((folder) => !folder.aiExcluded), [folders]);
+  const [aiNote] = useMemo(() => withFolderAiExclusion([note], folders), [folders, note]);
   const aiCommands = useAiCommands({
     editor,
     aiStatus,
-    aiExcluded: note.aiExcluded === true,
+    aiExcluded: aiNote.aiExcludedByFolder ? "folder" : aiNote.aiExcluded === true && "note",
     matchesEnabledKeyboardShortcut,
   });
   const editorFontOptions = useMemo(
@@ -2684,6 +2696,19 @@ function StickyEditor({
         onContextMenu={(event) =>
           openSessionTabMenu(sessionNote, event)
         }
+        // A middle click moves the session to Trash, as it closes a browser tab; the press itself
+        // would start Windows' auto-scroll.
+        onMouseDown={(event) => {
+          if (event.button === 1) {
+            event.preventDefault();
+          }
+        }}
+        onAuxClick={(event) => {
+          if (event.button === 1) {
+            event.preventDefault();
+            requestDeleteSessionNote(sessionNote);
+          }
+        }}
         onDragStart={(event) => startSessionTabDrag(sessionNote, event)}
         onDragOver={(event) => handleSessionTabDragOver(sessionNote, event)}
         onDrop={(event) => void dropSessionTab(event)}
@@ -3308,9 +3333,9 @@ function StickyEditor({
           {() => (
             <AiChatPanel
               chat={aiChat}
-              notes={notes}
-              folders={folders}
-              currentNote={note}
+              notes={aiNotes}
+              folders={aiFolders}
+              currentNote={aiNote}
               aiStatus={aiStatus}
               shortcut={getEnabledShortcut("aiChat")}
               onOpenSettings={canOpenPreferences ? () => openPreferencesPage("ai") : null}
@@ -3418,8 +3443,13 @@ function StickyEditor({
               closeOverlay("folderMenu");
               void onToggleFolderCollapsed(folder.id);
             }}
-            onOrganize={aiStatus.enabled ? () => openOrganizeNotes(folder.id) : null}
-            onChat={aiStatus.enabled
+            canKeepFromAi={aiStatus.available}
+            onToggleAiExcluded={() => {
+              closeOverlay("folderMenu");
+              void onSetFolderAiExcluded(folder.id, !folder.aiExcluded);
+            }}
+            onOrganize={aiStatus.enabled && !folder.aiExcluded ? () => openOrganizeNotes(folder.id) : null}
+            onChat={aiStatus.enabled && !folder.aiExcluded
               ? () => {
                   closeOverlay("folderMenu");
                   aiChat.attach({ kind: "folder", id: folder.id });
@@ -3656,9 +3686,9 @@ function StickyEditor({
       <Presence when={organizeNotes}>
         {(organizeRequest) => (
           <OrganizeNotesDialog
-            notes={notes}
-            trashedNotes={trashedNotes}
-            folders={folders}
+            notes={aiNotes}
+            trashedNotes={aiTrashedNotes}
+            folders={aiFolders}
             initialFolderId={organizeRequest.folderId}
             modelName={aiStatus.model?.model ?? ""}
             onOpenSettings={canOpenPreferences

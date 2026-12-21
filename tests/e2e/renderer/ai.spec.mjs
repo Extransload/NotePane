@@ -33,7 +33,8 @@ function installFakeBridge(options = {}) {
     theme: {},
     seedDemoContent: false,
     editorFontFamily: "Inter",
-    folderId: null,
+    // `options.openFolderId` puts the open note in that folder.
+    folderId: options.openFolderId ?? null,
     tags: [],
     trashedAt: null,
     sortOrder: 0,
@@ -951,6 +952,44 @@ test("a note kept away from AI is never sent, listed, searched or read, and Mod+
   await putCaretAtEnd(page, "p1");
   await page.keyboard.press("Meta+j");
   await expect(page.locator(".ai-box")).toContainText("Summarize");
+});
+
+test("a folder kept away from AI keeps its notes and itself from the chat, and Mod+J names the folder", async ({ page }) => {
+  await openNote(page, { enabled: true, openFolderId: "f-keys", workspace: {
+    folders: [...MEETINGS.folders, { id: "f-keys", name: "Keys", collapsed: false }],
+    notes: [MEETINGS.notes[0], { id: "env", title: "Env", folderId: "f-keys", blocksJSON: paragraphJSON("DB_PASSWORD=supersecret9") }],
+  } });
+  const header = page.getByRole("button", { name: "Folder Keys" });
+  await header.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Keep folder away from AI" }).click();
+  await expect(header.getByRole("img", { name: "Kept away from AI" })).toBeVisible();
+  await header.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Let AI read this folder" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Chat with AI about this folder" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // The open note is in the folder: Mod+J says the folder keeps it away.
+  await putCaretAtEnd(page, "p1");
+  await page.keyboard.press("Meta+j");
+  await expect(page.locator(".ai-box")).toContainText("This note's folder is kept away from AI.");
+  await page.keyboard.press("Escape");
+
+  // The chat lists neither the folder nor its notes.
+  await answers(page, [{ chunks: ["<tool name=\"list_notes\">{}</tool>"] }, { chunks: ["없어요."] }]);
+  await page.keyboard.press("Meta+l");
+  const context = chatPanel(page).getByRole("group", { name: "Notes sent with each message" });
+  await expect(context).toContainText("kept from AI");
+  const input = chatPanel(page).getByRole("textbox", { name: "Message AI" });
+  await page.keyboard.type("@Ke");
+  await expect(chatPanel(page).getByRole("listbox", { name: "Add to the chat" })).toHaveCount(0);
+  await input.fill("노트 목록 보여줘");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await asks(page)).length).toBe(2);
+  const requests = JSON.stringify(await asks(page));
+  expect(requests).toContain("20261214");
+  expect(requests).not.toContain("Env");
+  expect(requests).not.toContain("Keys");
+  expect(requests).not.toContain("DB_PASSWORD=");
 });
 
 test("asked about a folder it was not given, the chat searches and reads notes on its own before proposing", async ({ page }) => {

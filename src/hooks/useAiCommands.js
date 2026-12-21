@@ -46,11 +46,14 @@ const NOTHING_TO_READ = {
   ask: "This note is empty.",
 };
 
-// What the box says in a note kept away from AI (docs/ai.md), instead of reading it.
-const EXCLUDED_ERROR = {
+// What the box says in a note kept away from AI (docs/ai.md), instead of reading it: by its own
+// switch ("note") or its folder's ("folder").
+const excludedError = (by) => ({
   code: "ai_excluded",
-  message: "This note is kept away from AI. Turn that off from its tab menu or the command palette to use AI here.",
-};
+  message: by === "folder"
+    ? "This note's folder is kept away from AI. Turn that off from the folder's menu to use AI here."
+    : "This note is kept away from AI. Turn that off from its tab menu or the command palette to use AI here.",
+});
 
 /**
  * The AI box in the open note (docs/ai.md, "Commands"): Mod+J opens it at the cursor with the four
@@ -64,8 +67,9 @@ const EXCLUDED_ERROR = {
  * replaced by markers before sending (src/model/aiRedact.js) and put back in the answer here.
  * The menu holds each command's target as read when it opened
  * (`targets`), so what it says it will read is what a command then reads, whatever happens to
- * the selection while the box has the focus. `aiExcluded`: the open note is kept away from AI,
- * so no command reads it, and a box still open closes when it turns on.
+ * the selection while the box has the focus. `aiExcluded`: false, or "note" or "folder" when the
+ * open note is kept away from AI by its own switch or its folder's, so no command reads it, and a
+ * box still open closes when it turns on.
  */
 export function useAiCommands({ editor, aiStatus, aiExcluded = false, matchesEnabledKeyboardShortcut }) {
   const api = electronApi?.ai ?? null;
@@ -103,7 +107,7 @@ export function useAiCommands({ editor, aiStatus, aiExcluded = false, matchesEna
       return;
     }
     if (excludedRef.current) {
-      setBox({ phase: "error", anchorId, answer: "", error: EXCLUDED_ERROR });
+      setBox({ phase: "error", anchorId, answer: "", error: excludedError(excludedRef.current) });
       return;
     }
     const targets = Object.fromEntries([...AI_COMMAND_IDS, AI_ASK].map((commandId) => [commandId, readAiTarget(editor, commandId)]));
@@ -113,7 +117,7 @@ export function useAiCommands({ editor, aiStatus, aiExcluded = false, matchesEna
   const start = useCallback((commandId, target) => {
     cancelRequest();
     if (excludedRef.current) {
-      setBox({ phase: "error", commandId, target, anchorId: target.anchorId, answer: "", error: EXCLUDED_ERROR });
+      setBox({ phase: "error", commandId, target, anchorId: target.anchorId, answer: "", error: excludedError(excludedRef.current) });
       return;
     }
     if (!target.text.trim()) {

@@ -101,6 +101,14 @@ reads it:
 
 Store: `setNoteAiExcluded` (`electron/store.cjs`), IPC `notes:set-ai-excluded`.
 
+A whole folder can be kept away from its menu (**Keep folder away from AI**). The folder file
+carries `aiExcluded: true` (written only while on, synced with the folder), its header shows the
+closed eye, and every note in it, trashed ones included, counts as kept away:
+`withFolderAiExclusion` (`src/model/aiChat.js`) gives AI features copies of those notes marked
+`aiExcluded`, so the rules above apply to them without changing the notes, and AI features get
+the folder list without the folder. Its menu offers neither AI chat nor Organize notes while it is
+on. Store: `updateFolder({ id, aiExcluded })`, IPC `folders:update`.
+
 ## Tokens
 
 Each provider's own count is read from its stream: the Responses API's `response.completed`

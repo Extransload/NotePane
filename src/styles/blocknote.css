@@ -81,13 +81,6 @@
   background-color: transparent;
 }
 
-/* Nested blocks start where the callout's text does. Next to an icon that is one nesting step in;
-   without an icon the text starts at the box's padding, and so do they. */
-.bn-root .bn-block:has(> .react-renderer > .bn-block-content[data-content-type="callout"] .notepane-callout[data-icon="none"])
-  > .bn-block-group {
-  margin-left: -8px;
-}
-
 /* The side menu finds a nested block 10px inside its parent's right edge, which on a callout falls in
    the box's padding, so the callout's handle took over from its lines'. Blocks inside the box reach
    across that padding, with their text where it was. */
