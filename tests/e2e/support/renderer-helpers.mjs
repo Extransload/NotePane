@@ -623,35 +623,6 @@ export async function moveSessionToTrash(page, tabIndex) {
     .not.toHaveAttribute("aria-busy", "true");
 }
 
-export async function expectNewSessionButtonBelowLastTab(page) {
-  await expect(page.locator(".session-tab-row.is-entering")).toHaveCount(0);
-
-  const layout = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll(".session-tab-row")];
-    const lastRow = rows.at(-1);
-    const addButton = document.querySelector(".session-add-button");
-    const sidebar = document.querySelector("[data-testid='session-sidebar']");
-
-    if (!lastRow || !addButton || !sidebar) {
-      return null;
-    }
-
-    const lastRowRect = lastRow.getBoundingClientRect();
-    const addButtonRect = addButton.getBoundingClientRect();
-    const sidebarRect = sidebar.getBoundingClientRect();
-
-    return {
-      gapFromLastTab: Math.round(addButtonRect.top - lastRowRect.bottom),
-      distanceFromSidebarBottom: Math.round(sidebarRect.bottom - addButtonRect.bottom),
-    };
-  });
-
-  expect(layout).not.toBeNull();
-  expect(layout.gapFromLastTab).toBeGreaterThanOrEqual(0);
-  expect(layout.gapFromLastTab).toBeLessThanOrEqual(14);
-  expect(layout.distanceFromSidebarBottom).toBeGreaterThan(160);
-}
-
 export async function clickLastEmptyParagraph(page) {
   const emptyParagraphs = page.getByRole("paragraph").filter({ hasText: /^$/ });
   await emptyParagraphs.last().scrollIntoViewIfNeeded();

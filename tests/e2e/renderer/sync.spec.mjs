@@ -387,6 +387,30 @@ test("the header pill follows the sync state and opens Settings > Sync", async (
   await expect(page.locator("body")).not.toContainText(/conflict/i);
 });
 
+test("the profile button shows the sync account's picture, and its menu syncs now", async ({ page }) => {
+  const photo = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23c084fc'/%3E%3C/svg%3E";
+  await openApp(page, {
+    status: { account: { email: "you@gmail.com", accountId: "acct-1", name: "Gyu", photo } },
+  });
+  const profileButton = page.getByRole("button", { name: "Account and app menu" });
+  await expect(profileButton.locator(".profile-avatar img")).toHaveAttribute("src", photo);
+  await profileButton.click();
+  const profileMenu = page.getByRole("menu", { name: "Account and app" });
+  await expect(profileMenu.locator(".profile-menu-identity")).toHaveText("Gyuyou@gmail.com");
+  await profileMenu.getByRole("menuitem", { name: "Sync now" }).click();
+  expect(await calls(page)).toContainEqual(["syncNow"]);
+  await expect(profileMenu).toHaveCount(0);
+
+  // No picture: the first letter of the name. Signed out: Turn on sync… opens Settings > Sync.
+  await setStatus(page, { account: { email: "you@gmail.com", accountId: "acct-1", name: "Gyu", photo: null } });
+  await expect(profileButton.locator(".profile-avatar-initial")).toHaveText("G");
+  await setStatus(page, { state: "off", label: "Sync is off", account: null });
+  await profileButton.click();
+  await expect(profileMenu.locator(".profile-menu-identity")).toHaveText("NotePaneSync is off");
+  await profileMenu.getByRole("menuitem", { name: "Turn on sync…" }).click();
+  await expect(settings(page).getByRole("tab", { name: "Sync" })).toHaveAttribute("aria-selected", "true");
+});
+
 test("Settings > Sync before connecting, while signing in, and once connected", async ({ page }) => {
   await openApp(page, { status: { state: "off", label: "Sync is off", account: null } });
   await openSyncPage(page);

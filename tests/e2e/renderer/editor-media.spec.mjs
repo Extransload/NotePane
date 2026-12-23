@@ -55,6 +55,8 @@ test("clicking an image shows its ⋯ button, which opens the same menu as a rig
   await expect(menu).toBeVisible();
   await expectAllActions();
   // The menu hangs from the button: right edges lined up, above or below it without covering it.
+  // Measured once its pop-in has settled, as it grows from a smaller scale.
+  await menu.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
   const moreBox = await more.boundingBox();
   const menuBox = await menu.boundingBox();
   expect(Math.abs((menuBox.x + menuBox.width) - (moreBox.x + moreBox.width))).toBeLessThan(8);
@@ -704,7 +706,7 @@ async function openBlockMenuOf(page, locator) {
   await page.mouse.move(box.x + 40, box.y + box.height / 2);
   await page.mouse.move(box.x + 10, box.y + box.height / 2);
   await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
-  const menu = page.locator(".bn-drag-handle-menu:visible");
+  const menu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(menu).toBeVisible();
   return menu;
 }

@@ -72,6 +72,7 @@ import {
   SESSION_TAB_ENTER_MS,
   SIDEBAR_COLLAPSE_WIDTH,
   SIDEBAR_COMPACT_WIDTH,
+  RELEASES_URL,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
@@ -245,7 +246,10 @@ import {
   getExportMenuAnchor,
   MarkdownImportDialog,
   MediaContextMenu,
+  ProfileAvatar,
+  ProfileMenu,
   SessionTabContextMenu,
+  SidebarContextMenu,
 } from "./ui/menus.jsx";
 import {
   SessionFolderHeader,
@@ -1005,8 +1009,10 @@ function StickyEditor({
     open: openOverlay,
     pendingSessionCloseNote,
     pendingSessionTrashNote,
+    profileMenu,
     sessionColorPanelNoteId,
     sessionTabMenu,
+    sidebarMenu,
   } = useOverlayState();
   const [preferencesInitialPage, setPreferencesInitialPage] = useState(() => normalizePreferencePageId());
   const [isDefaultTemplateSuggestionVisible, setIsDefaultTemplateSuggestionVisible] =
@@ -1154,12 +1160,13 @@ function StickyEditor({
         target.closest(".session-tab-context-menu") ||
         target.closest(".export-format-menu") ||
         target.closest(".export-icon-button") ||
+        target.closest(".profile-button") ||
         target.closest(".media-block-tools")
       ) {
         return;
       }
 
-      closeOverlay("sessionTabMenu", "folderMenu", "exportFormatMenu", "mediaMenu");
+      closeOverlay("sessionTabMenu", "folderMenu", "exportFormatMenu", "mediaMenu", "profileMenu", "sidebarMenu");
       if (!target.closest(".sticky-header-actions")) {
         closeOverlay("stickyActionBar");
       }
@@ -1648,6 +1655,16 @@ function StickyEditor({
     closeExclusiveOverlays();
     void onCreateNote({ template: "blank" });
   }, [closeExclusiveOverlays, onCreateNote]);
+
+  // The profile button opens its menu under itself; a second click closes it.
+  const toggleProfileMenu = useCallback((event) => {
+    if (profileMenu) {
+      closeOverlay("profileMenu");
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    openOverlay("profileMenu", { left: rect.left, top: rect.top, width: rect.width, height: rect.height, align: "start" });
+  }, [closeOverlay, openOverlay, profileMenu]);
 
   const openStickySettings = useCallback(() => {
     openOverlay("stickySettings");
@@ -3002,6 +3019,29 @@ function StickyEditor({
               {sync.available && !shouldRenderChromeHeader && (
                 <SyncStatusPill status={sync.status} glyph={syncGlyph} compact={isSidebarRailLayout} onOpen={openSyncFromPill} />
               )}
+              {/* As in Tern: + starts a session, the picture opens the account and app menu. */}
+              <button
+                type="button"
+                className="session-new-button has-tooltip"
+                aria-label="New session"
+                data-tooltip={formatShortcutTooltip("New session", getEnabledShortcut("newSession"))}
+                onMouseDown={preventFocusLoss}
+                onClick={requestNewSession}
+              >
+                <Plus aria-hidden="true" size={17} strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                className="profile-button has-tooltip"
+                aria-label="Account and app menu"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(profileMenu)}
+                data-tooltip={sync.status?.account?.email ?? "Account and app"}
+                onMouseDown={preventFocusLoss}
+                onClick={toggleProfileMenu}
+              >
+                <ProfileAvatar account={sync.status?.account} size={24} />
+              </button>
               <button
                 type="button"
                 className="sidebar-toggle has-tooltip"
@@ -3022,7 +3062,19 @@ function StickyEditor({
                 <SidebarToggleIcon expanded={!isSidebarCompact} />
               </button>
             </div>
-            <div className="session-sidebar-content scroll-fade" data-testid="session-sidebar-scroll">
+            <div
+              className="session-sidebar-content scroll-fade"
+              data-testid="session-sidebar-scroll"
+              // The empty space around the tabs: a tab's or folder's own menu has already
+              // claimed a right click on it.
+              onContextMenu={(event) => {
+                if (event.defaultPrevented) {
+                  return;
+                }
+                event.preventDefault();
+                openOverlay("sidebarMenu", { x: event.clientX, y: event.clientY });
+              }}
+            >
               <div
                 className="session-tabs"
                 role="tablist"
@@ -3065,25 +3117,6 @@ function StickyEditor({
                   </div>
                 ))}
               </div>
-              <button
-                type="button"
-                className="session-add-button has-tooltip"
-                aria-label="New session"
-                data-tooltip={formatShortcutTooltip(
-                  "New session",
-                  getEnabledShortcut("newSession"),
-                )}
-                onMouseDown={preventFocusLoss}
-                onClick={requestNewSession}
-              >
-                <Plus
-                  className="session-add-icon"
-                  aria-hidden="true"
-                  size={14}
-                  strokeWidth={2.4}
-                />
-                <span>New session</span>
-              </button>
             </div>
             <div
               className="session-sidebar-footer"
@@ -3488,6 +3521,71 @@ function StickyEditor({
             />
           );
         }}
+      </Presence>
+      <Presence when={profileMenu}>
+        {(anchor) => {
+          const account = sync.status?.account ?? null;
+          const close = () => closeOverlay("profileMenu");
+          return (
+            <ProfileMenu
+              anchor={anchor}
+              account={account}
+              syncLabel={sync.available ? sync.status?.label ?? null : null}
+              shortcuts={{
+                newSession: getEnabledShortcut("newSession"),
+                searchNotes: getEnabledShortcut("searchNotes"),
+                aiChat: getEnabledShortcut("aiChat"),
+                preferences: getEnabledShortcut("preferences"),
+              }}
+              onNewSession={requestNewSession}
+              onNewFolder={() => {
+                close();
+                void createFolderAndRename();
+              }}
+              onSearch={() => {
+                close();
+                void notePalette.openPalette();
+              }}
+              onAiChat={aiStatus.enabled ? () => {
+                close();
+                aiChat.open();
+              } : null}
+              onSyncNow={sync.available && account ? () => {
+                close();
+                void sync.api.syncNow();
+              } : null}
+              onOpenSync={sync.available && !account ? () => openPreferencesPage("sync") : null}
+              onVersionHistory={() => {
+                close();
+                void openVersionHistory();
+              }}
+              onImportMarkdown={() => {
+                close();
+                openOverlay("markdownImport");
+              }}
+              onTrash={() => openPreferencesPage("trash")}
+              onSettings={openPreferences}
+              onWhatsNew={() => {
+                close();
+                window.open(RELEASES_URL, "_blank", "noopener");
+              }}
+            />
+          );
+        }}
+      </Presence>
+      <Presence when={sidebarMenu}>
+        {(menu) => (
+          <SidebarContextMenu
+            x={menu.x}
+            y={menu.y}
+            newSessionShortcut={getEnabledShortcut("newSession")}
+            onNewSession={requestNewSession}
+            onNewFolder={() => {
+              closeOverlay("sidebarMenu");
+              void createFolderAndRename();
+            }}
+          />
+        )}
       </Presence>
       <Presence when={exportFormatMenu}>
         {(anchor) => (

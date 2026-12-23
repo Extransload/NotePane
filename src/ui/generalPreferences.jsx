@@ -12,6 +12,7 @@ import {
 } from "../../package.json";
 import {
   electronApi,
+  RELEASES_URL,
 } from "../constants.js";
 import {
   preventFocusLoss,
@@ -32,9 +33,6 @@ import {
   SettingsGroup,
   Switch,
 } from "./settingsControls.jsx";
-
-// The page electron/appUpdates.cjs checks for releases (its RELEASES_URL).
-const RELEASES_URL = "https://github.com/Extransload/NotePane/releases";
 
 // What the status line says for each result of `app:check-for-updates` (electron/main.cjs).
 function describeUpdateCheck(update) {

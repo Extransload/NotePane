@@ -6,7 +6,6 @@ import {
   dragSessionTab,
   expectEditorFocused,
   expectEditorToBeFocused,
-  expectNewSessionButtonBelowLastTab,
   expectSessionTabReorderAnimation,
   getActiveSessionTabNoteId,
   getSessionTabNoteIds,
@@ -168,7 +167,6 @@ test("creates and switches note sessions from the sidebar", async ({ page }) => 
   await expect(page.getByRole("tab").nth(2)).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".session-shortcut").nth(1)).toHaveText(/2/);
   await expect(page.locator(".session-shortcut").nth(2)).toHaveText(/3/);
-  await expectNewSessionButtonBelowLastTab(page);
 
   await page.keyboard.press(modifierShortcut("1"));
   await expect(page.getByRole("tab").nth(0)).toHaveAttribute("aria-selected", "true");
@@ -280,17 +278,16 @@ test("scrolls the sidebar when many session tabs exist", async ({ page }) => {
   const scrollMetrics = await page.evaluate(() => {
     const sidebar = document.querySelector("[data-testid='session-sidebar']");
     const sidebarContent = document.querySelector("[data-testid='session-sidebar-scroll']");
-    const addButton = document.querySelector(".session-add-button");
     const lastTab = document.querySelector(".session-tab-row:last-child");
     sidebarContent.scrollTop = sidebarContent.scrollHeight;
 
     return {
       sidebarTop: Math.round(sidebar.getBoundingClientRect().top),
       contentTop: Math.round(sidebarContent.getBoundingClientRect().top),
+      contentBottom: Math.round(sidebarContent.getBoundingClientRect().bottom),
       clientHeight: sidebarContent.clientHeight,
       scrollHeight: sidebarContent.scrollHeight,
       scrollTop: sidebarContent.scrollTop,
-      addButtonTop: Math.round(addButton.getBoundingClientRect().top),
       lastTabBottom: Math.round(lastTab.getBoundingClientRect().bottom),
     };
   });
@@ -298,10 +295,8 @@ test("scrolls the sidebar when many session tabs exist", async ({ page }) => {
   expect(scrollMetrics.contentTop).toBeGreaterThan(scrollMetrics.sidebarTop);
   expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight);
   expect(scrollMetrics.scrollTop).toBeGreaterThan(0);
-  expect(scrollMetrics.addButtonTop - scrollMetrics.lastTabBottom)
-    .toBeGreaterThanOrEqual(0);
-  expect(scrollMetrics.addButtonTop - scrollMetrics.lastTabBottom)
-    .toBeLessThanOrEqual(16);
+  // Scrolled to the end, the last tab shows whole.
+  expect(scrollMetrics.lastTabBottom).toBeLessThanOrEqual(scrollMetrics.contentBottom);
 });
 
 test("resizes and collapses the sidebar from its right edge", async ({ page }) => {
@@ -395,39 +390,20 @@ test("resizes and collapses the sidebar from its right edge", async ({ page }) =
   expect(expandedFooterMetrics.layoutIconFamily).toBe("system-symbol");
 });
 
-test("keeps the new session control aligned with session rows", async ({ page }) => {
+test("centres a session row's index, title, shortcut and delete control on the row", async ({ page }) => {
   await createBlankSession(page);
   await expect(page.locator(".session-tab-row.is-entering")).toHaveCount(0);
 
   const metrics = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll(".session-tab-row")];
-    const firstRow = rows[0];
-    const lastRow = rows.at(-1);
-    const addButton = document.querySelector(".session-add-button");
-    const rowRect = firstRow.getBoundingClientRect();
-    const lastRowRect = lastRow.getBoundingClientRect();
-    const addRect = addButton.getBoundingClientRect();
-    const secondRow = rows[1];
+    const secondRow = document.querySelectorAll(".session-tab-row")[1];
     const titleRect = secondRow.querySelector(".session-name").getBoundingClientRect();
     const indexRect = secondRow.querySelector(".session-index-label").getBoundingClientRect();
     const deleteRect = secondRow.querySelector(".session-index-delete").getBoundingClientRect();
     const shortcutRect = secondRow.querySelector(".session-shortcut").getBoundingClientRect();
-    const addIconRect = addButton.querySelector(".session-add-icon").getBoundingClientRect();
-    const addTextRect = addButton.querySelector("span").getBoundingClientRect();
     const centerY = (rect) => rect.top + rect.height / 2;
     const secondRowCenterY = centerY(secondRow.getBoundingClientRect());
-    const addCenterY = centerY(addRect);
 
     return {
-      rowLeft: Math.round(rowRect.left),
-      addLeft: Math.round(addRect.left),
-      rowWidth: Math.round(rowRect.width),
-      addWidth: Math.round(addRect.width),
-      rowHeight: Math.round(rowRect.height),
-      addHeight: Math.round(addRect.height),
-      addTopGap: Math.round(addRect.top - lastRowRect.bottom),
-      addIconCenterDelta: Math.abs(centerY(addIconRect) - addCenterY),
-      addTextCenterDelta: Math.abs(centerY(addTextRect) - addCenterY),
       deleteCenterDelta: Math.abs(centerY(deleteRect) - secondRowCenterY),
       indexCenterDelta: Math.abs(centerY(indexRect) - secondRowCenterY),
       shortcutCenterDelta: Math.abs(centerY(shortcutRect) - secondRowCenterY),
@@ -435,17 +411,69 @@ test("keeps the new session control aligned with session rows", async ({ page })
     };
   });
 
-  expect(metrics.addLeft).toBe(metrics.rowLeft);
-  expect(metrics.addWidth).toBe(metrics.rowWidth);
-  expect(metrics.addHeight).toBeGreaterThanOrEqual(metrics.rowHeight);
-  expect(metrics.addTopGap).toBeGreaterThanOrEqual(8);
-  expect(metrics.addTopGap).toBeLessThanOrEqual(14);
-  expect(metrics.addIconCenterDelta).toBeLessThanOrEqual(1);
-  expect(metrics.addTextCenterDelta).toBeLessThanOrEqual(1);
   expect(metrics.deleteCenterDelta).toBeLessThanOrEqual(1);
   expect(metrics.indexCenterDelta).toBeLessThanOrEqual(1);
   expect(metrics.shortcutCenterDelta).toBeLessThanOrEqual(1);
   expect(metrics.titleCenterDelta).toBeLessThanOrEqual(1);
+});
+
+test("a right click on the sidebar's empty space starts a session or a folder, a tab keeps its own menu", async ({ page }) => {
+  const sidebarMenu = page.getByRole("menu", { name: "Sidebar" });
+  const content = page.getByTestId("session-sidebar-scroll");
+  const box = await content.boundingBox();
+  // Below the one tab: the sidebar's empty space.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40, { button: "right" });
+  await expect(sidebarMenu).toBeVisible();
+  // The shortcut shows at the item's end, in this system's keys.
+  await expect(sidebarMenu.getByRole("menuitem")).toHaveText([/^New session(⌘|Ctrl\+)T$/, "New folder"]);
+  await sidebarMenu.getByRole("menuitem", { name: /New session/ }).click();
+  await expect(sidebarMenu).toHaveCount(0);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40, { button: "right" });
+  await sidebarMenu.getByRole("menuitem", { name: "New folder" }).click();
+  // The new folder's name is ready to type.
+  await expect(page.locator(".session-folder")).toHaveCount(1);
+  await expect(page.locator(".session-folder input")).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("tab").first().click({ button: "right" });
+  await expect(page.getByRole("menu", { name: /^Session options for/ })).toBeVisible();
+  await expect(sidebarMenu).toHaveCount(0);
+});
+
+test("the profile button opens the account and app menu, and a second click closes it", async ({ page }) => {
+  const profileButton = page.getByRole("button", { name: "Account and app menu" });
+  const profileMenu = page.getByRole("menu", { name: "Account and app" });
+  // No sync in the browser preview: the app's name and a person stand in for the account.
+  await expect(profileButton.locator(".profile-avatar svg")).toHaveCount(1);
+  await profileButton.click();
+  await expect(profileMenu).toBeVisible();
+  await expect(profileButton).toHaveAttribute("aria-expanded", "true");
+  await expect(profileMenu.locator(".profile-menu-identity strong")).toHaveText("NotePane");
+  await expect(profileMenu.getByRole("menuitem")).toHaveText([
+    /^New session(⌘|Ctrl\+)T$/,
+    "New folder",
+    /^Search notes(⌘|Ctrl\+)P$/,
+    "Version history",
+    "Import Markdown…",
+    "Trash",
+    /^Settings(⌘|Ctrl\+),$/,
+    "What's new",
+  ]);
+  await profileButton.click();
+  await expect(profileMenu).toHaveCount(0);
+  await expect(profileButton).toHaveAttribute("aria-expanded", "false");
+
+  await profileButton.click();
+  await page.keyboard.press("Escape");
+  await expect(profileMenu).toHaveCount(0);
+
+  await profileButton.click();
+  await profileMenu.getByRole("menuitem", { name: /Settings/ }).click();
+  await expect(page.getByRole("dialog", { name: "Preferences window" })).toBeVisible();
+  await expect(profileMenu).toHaveCount(0);
 });
 
 test("starts blank and shows the template after closing every tab", async ({ page }) => {

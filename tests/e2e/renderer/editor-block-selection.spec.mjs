@@ -569,7 +569,7 @@ test("copies the find input text instead of a block selection", async ({ page })
 async function openBlockMenuOn(page, text) {
   await row(page, text).hover();
   await page.locator(".bn-side-menu [data-test='dragHandle']").click();
-  const blockMenu = page.locator(".bn-drag-handle-menu:visible");
+  const blockMenu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(blockMenu).toBeVisible();
   const blockId = await row(page, text).evaluate((el) => el.closest(".bn-block-outer").dataset.id);
   await expect(page.locator("style[data-block-menu-highlight]"))

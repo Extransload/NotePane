@@ -62,6 +62,45 @@
   flex: 1 1 auto;
 }
 
+/* An item's shortcut, quiet at its end. */
+.context-menu-shortcut {
+  flex: 0 0 auto;
+  padding-left: var(--notepane-space-4);
+  color: var(--sticky-muted-color);
+  font: 500 11px/1 var(--notepane-ui-font);
+}
+
+/* Who is signed in, at the top of the profile menu. */
+.profile-menu-account {
+  display: flex;
+  align-items: center;
+  gap: var(--notepane-space-3);
+  min-width: 232px;
+  padding: var(--notepane-space-3) var(--notepane-space-3) var(--notepane-space-2);
+}
+
+.profile-menu-identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.profile-menu-identity strong,
+.profile-menu-identity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-menu-identity strong {
+  font: 600 12.5px/1.25 var(--notepane-ui-font);
+}
+
+.profile-menu-identity small {
+  color: var(--sticky-muted-color);
+  font: 500 11px/1.25 var(--notepane-ui-font);
+}
+
 /* The file a media menu acts on, above its items. */
 .context-menu-heading {
   overflow: hidden;

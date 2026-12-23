@@ -15,12 +15,18 @@ import {
   FolderOpen,
   FolderPlus,
   FolderX,
+  Gift,
+  History,
   Link,
   MessagesSquare,
   PanelTopOpen,
   PencilLine,
+  Plus,
+  RefreshCw,
   Replace,
   ScanEye,
+  Search,
+  Settings,
   SlidersHorizontal,
   Sparkles,
   TextAlignCenter,
@@ -28,6 +34,7 @@ import {
   TextAlignStart,
   Trash2,
   Upload,
+  UserRound,
 } from "lucide-react";
 import {
   useCallback,
@@ -47,6 +54,9 @@ import {
 import {
   STICKY_PASTEL_PALETTE,
 } from "../constants.js";
+import {
+  formatKeyboardShortcutLabel,
+} from "../model/keyboardShortcuts.js";
 import {
   getNoteDisplayTitle,
 } from "../model/notes.js";
@@ -121,7 +131,9 @@ function useAnchoredMenuStyle(menuRef, { left, top, width = 0, height = 0 }, ali
   return style ?? { left: 0, top: 0, visibility: "hidden" };
 }
 
-function MenuItem({ icon, children, tone, disabled = false, onSelect }) {
+// `shortcut` (a stored shortcut such as "Mod+T") shows its keys at the item's end.
+function MenuItem({ icon, children, tone, shortcut = null, disabled = false, onSelect }) {
+  const shortcutLabel = shortcut ? formatKeyboardShortcutLabel(shortcut) : "";
   return (
     <button
       type="button"
@@ -133,6 +145,7 @@ function MenuItem({ icon, children, tone, disabled = false, onSelect }) {
     >
       {icon}
       <span className="context-menu-label">{children}</span>
+      {shortcutLabel && <kbd className="context-menu-shortcut">{shortcutLabel}</kbd>}
     </button>
   );
 }
@@ -362,6 +375,126 @@ export function SessionTabContextMenu({
         onSelect={onMoveToTrash}
       >
         Move to Trash
+      </MenuItem>
+    </ContextMenu>
+  );
+}
+
+/**
+ * The account's picture, as the profile button and the profile menu show it: the Google
+ * account's photo while sync is on, else the first letter of its name or address, else a person.
+ */
+export function ProfileAvatar({ account, size }) {
+  const [failedPhoto, setFailedPhoto] = useState(null);
+  const photo = account?.photo && account.photo !== failedPhoto ? account.photo : null;
+  const initial = (account?.name || account?.email || "").trim().charAt(0).toUpperCase();
+  return (
+    <span className="profile-avatar" style={{ "--profile-avatar-size": `${size}px` }} aria-hidden="true">
+      {photo ? (
+        <img
+          src={photo}
+          alt=""
+          referrerPolicy="no-referrer"
+          draggable={false}
+          onError={() => setFailedPhoto(photo)}
+        />
+      ) : initial ? (
+        <span className="profile-avatar-initial">{initial}</span>
+      ) : (
+        <UserRound size={Math.round(size * 0.58)} strokeWidth={2} />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The profile button's menu (the sidebar's top right, as in Tern): who is signed in to sync,
+ * then what to create, where to go and the app itself. A null handler leaves its item out.
+ */
+export function ProfileMenu({
+  anchor,
+  account,
+  syncLabel,
+  shortcuts,
+  onNewSession,
+  onNewFolder,
+  onSearch,
+  onAiChat = null,
+  onSyncNow = null,
+  onOpenSync = null,
+  onVersionHistory,
+  onImportMarkdown,
+  onTrash,
+  onSettings,
+  onWhatsNew,
+}) {
+  const title = account?.name || account?.email || "NotePane";
+  const subtitle = account?.email && account.email !== title ? account.email : syncLabel;
+  return (
+    <ContextMenu anchor={anchor} label="Account and app" className="profile-menu">
+      <div className="profile-menu-account">
+        <ProfileAvatar account={account} size={32} />
+        <span className="profile-menu-identity">
+          <strong>{title}</strong>
+          {subtitle && <small>{subtitle}</small>}
+        </span>
+      </div>
+      {(onSyncNow || onOpenSync) && (
+        <MenuItem
+          icon={<RefreshCw {...MENU_ICON_PROPS} />}
+          onSelect={onSyncNow ?? onOpenSync}
+        >
+          {onSyncNow ? "Sync now" : "Turn on sync…"}
+        </MenuItem>
+      )}
+      <MenuSeparator />
+      <MenuItem icon={<Plus {...MENU_ICON_PROPS} />} shortcut={shortcuts.newSession} onSelect={onNewSession}>
+        New session
+      </MenuItem>
+      <MenuItem icon={<FolderPlus {...MENU_ICON_PROPS} />} onSelect={onNewFolder}>
+        New folder
+      </MenuItem>
+      <MenuItem icon={<Search {...MENU_ICON_PROPS} />} shortcut={shortcuts.searchNotes} onSelect={onSearch}>
+        Search notes
+      </MenuItem>
+      {onAiChat && (
+        <MenuItem icon={<MessagesSquare {...MENU_ICON_PROPS} />} shortcut={shortcuts.aiChat} onSelect={onAiChat}>
+          AI chat
+        </MenuItem>
+      )}
+      <MenuSeparator />
+      <MenuItem icon={<History {...MENU_ICON_PROPS} />} onSelect={onVersionHistory}>
+        Version history
+      </MenuItem>
+      <MenuItem icon={<Upload {...MENU_ICON_PROPS} />} onSelect={onImportMarkdown}>
+        Import Markdown…
+      </MenuItem>
+      <MenuItem icon={<Trash2 {...MENU_ICON_PROPS} />} onSelect={onTrash}>
+        Trash
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem icon={<Settings {...MENU_ICON_PROPS} />} shortcut={shortcuts.preferences} onSelect={onSettings}>
+        Settings
+      </MenuItem>
+      <MenuItem icon={<Gift {...MENU_ICON_PROPS} />} onSelect={onWhatsNew}>
+        What's new
+      </MenuItem>
+    </ContextMenu>
+  );
+}
+
+/**
+ * The right-click menu of the sidebar's empty space, below and between the tabs: a new session
+ * or folder.
+ */
+export function SidebarContextMenu({ x, y, newSessionShortcut, onNewSession, onNewFolder }) {
+  return (
+    <ContextMenu x={x} y={y} label="Sidebar" className="sidebar-context-menu">
+      <MenuItem icon={<Plus {...MENU_ICON_PROPS} />} shortcut={newSessionShortcut} onSelect={onNewSession}>
+        New session
+      </MenuItem>
+      <MenuItem icon={<FolderPlus {...MENU_ICON_PROPS} />} onSelect={onNewFolder}>
+        New folder
       </MenuItem>
     </ContextMenu>
   );

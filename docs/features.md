@@ -98,7 +98,12 @@
 - Editable HEX/HSL/RGB/LCH session tab color values
 - Copy buttons for HEX/HSL/RGB/LCH session tab color values
 - New note/session: `Command/Ctrl + T` or `Command/Ctrl + N`
-- New sidebar session: dashed `+` button directly under the last session tab
+- New sidebar session: the `+` at the top of the sidebar, or a right click on the sidebar's empty space (New session,
+  New folder)
+- Profile button at the top of the sidebar, as in Tern: the Google account's picture while sync is on (else the first
+  letter of its name, or a person). It opens the account and app menu: who is signed in, Sync now or Turn on sync…,
+  New session, New folder, Search notes, AI chat (while AI is on), Version history, Import Markdown…, Trash, Settings
+  and What's new
 - Switch sidebar sessions: `Command/Ctrl + 1` through `Command/Ctrl + 9`
 - Previous/next sidebar session: `Command/Ctrl + Option/Alt + Left/Right`, wrapping across the first and last tabs
 - Close current tab in tab session mode: `Command/Ctrl + W`

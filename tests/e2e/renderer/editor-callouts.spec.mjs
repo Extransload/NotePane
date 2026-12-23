@@ -39,7 +39,7 @@ async function openBlockMenuFor(page, callout) {
   await page.mouse.move(rect.x + 40, rect.y + rect.height / 2);
   await page.mouse.move(rect.x - 24, rect.y + rect.height / 2);
   await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
-  const blockMenu = page.locator(".bn-drag-handle-menu:visible");
+  const blockMenu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(blockMenu).toBeVisible();
   return blockMenu;
 }
@@ -345,7 +345,7 @@ async function copyTipCallout(page, after) {
     );
   });
   await page.keyboard.press("Escape");
-  await expect(page.locator(".bn-drag-handle-menu:visible")).toHaveCount(0);
+  await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toHaveCount(0);
   return callout;
 }
 

@@ -1345,7 +1345,7 @@ test("keeps BlockNote color and delete menus usable inside the app window", asyn
   await expect(openBlockMenuButton).toBeVisible();
   await openBlockMenuButton.click();
 
-  const blockMenu = page.locator(".bn-drag-handle-menu:visible");
+  const blockMenu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(blockMenu).toBeVisible();
   await expect(blockMenu.getByRole("menuitem")).toHaveCount(5);
   await expect(blockMenu.locator(".notepane-block-menu-item-content svg"))
@@ -1492,7 +1492,7 @@ test("keeps BlockNote color and delete menus usable inside the app window", asyn
   await openBlockMenuButton.click();
   // Colors, the table items (Fit to width, Header row, Header column), Copy, Duplicate and Delete;
   // a table has no text that Turn into could keep.
-  const tableMenuItems = page.locator(".bn-drag-handle-menu:visible").getByRole("menuitem");
+  const tableMenuItems = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible").getByRole("menuitem");
   await expect(tableMenuItems).toHaveCount(7);
   await expect(tableMenuItems.filter({ hasText: "Turn into" })).toHaveCount(0);
   await expect(tableMenuItems.filter({ hasText: /^Header row$/ })).toHaveCount(1);
@@ -1709,7 +1709,7 @@ test("highlights the active block while its six-dot menu is open", async ({ page
       paragraphBox.y + paragraphBox.height / 2,
     );
     await page.getByRole("button", { name: "Open block menu" }).click();
-    await expect(page.locator(".bn-drag-handle-menu:visible")).toBeVisible();
+    await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toBeVisible();
     await expect(page.locator("style[data-block-menu-highlight]"))
       .toHaveAttribute("data-block-menu-highlight", blockId);
     return await block.evaluate((element) => {
@@ -1728,7 +1728,7 @@ test("highlights the active block while its six-dot menu is open", async ({ page
   expect(lightHighlight.boxShadow).not.toBe("none");
 
   await paragraph.click();
-  await expect(page.locator(".bn-drag-handle-menu:visible")).toHaveCount(0);
+  await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toHaveCount(0);
   await expect(page.locator("style[data-block-menu-highlight]")).toHaveCount(0);
   await selectAppTheme(page, "notepane-dark");
   await expect(page.getByTestId("sticky-shell"))
@@ -1859,7 +1859,7 @@ test("keeps the + and six-dot handles clear of the block's highlight", async ({ 
   await page.mouse.move(paragraphBox.x - 24, paragraphBox.y + paragraphBox.height / 2);
   const handle = page.getByRole("button", { name: "Open block menu" });
   await handle.click();
-  await expect(page.locator(".bn-drag-handle-menu:visible")).toBeVisible();
+  await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toBeVisible();
   await expect(highlight).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   // The highlight is the block box, which starts 8px left of the text; the handles stay a few
@@ -1887,10 +1887,10 @@ test("cuts the block under the caret after the six-dot handle menu is dismissed"
   await page.mouse.move(alphaBox.x + 4, alphaBox.y + alphaBox.height / 2);
   await page.mouse.move(alphaBox.x - 24, alphaBox.y + alphaBox.height / 2);
   await page.getByRole("button", { name: "Open block menu" }).click();
-  await expect(page.locator(".bn-drag-handle-menu:visible")).toBeVisible();
+  await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(page.locator(".bn-drag-handle-menu:visible")).toHaveCount(0);
+  await expect(page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible")).toHaveCount(0);
   // Dismissing the menu leaves focus on the page; Tab returns it to the editor
   // without a click, which would otherwise reset the handle's block.
   await page.keyboard.press("Tab");
@@ -1946,7 +1946,7 @@ async function openBlockMenuFor(page, block) {
   await page.locator(".bn-side-menu")
     .getByRole("button", { name: "Open block menu" })
     .click();
-  const blockMenu = page.locator(".bn-drag-handle-menu:visible");
+  const blockMenu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(blockMenu).toBeVisible();
   const blockId = await block.evaluate((element) =>
     element.closest(".bn-block-outer").dataset.id,

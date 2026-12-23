@@ -230,6 +230,7 @@ class SyncEngine {
     this.unreadableCount = 0;
     this.missingAssetCount = 0;
     this.storage = null;
+    this.profile = null;
     this.storageCheckedAt = 0;
     this.pollDelay = POLL_MIN_MS;
     this.focused = false;
@@ -463,7 +464,12 @@ class SyncEngine {
       label: label ?? LABELS[state],
       available: this.available,
       account: connected || this.pendingJoin
-        ? { email: (this.state ?? this.pendingJoin.account).email ?? null, accountId: (this.state ?? this.pendingJoin.account).accountId ?? null }
+        ? {
+          email: (this.state ?? this.pendingJoin.account).email ?? null,
+          accountId: (this.state ?? this.pendingJoin.account).accountId ?? null,
+          name: connected ? this.profile?.name ?? null : null,
+          photo: connected ? this.profile?.photo ?? null : null,
+        }
         : null,
       deviceId: this.store.getDeviceId(),
       deviceName: this.store.getDeviceName(),
@@ -2741,6 +2747,7 @@ class SyncEngine {
     }
     const about = await this.drive.about();
     this.storage = about?.quota ? { usage: Number(about.quota.usage) || 0, limit: Number(about.quota.limit) || null } : null;
+    this.profile = about ? { name: about.name ?? null, photo: about.photo ?? null } : null;
     this.storageCheckedAt = this.clock.now();
   }
 

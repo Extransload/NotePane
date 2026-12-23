@@ -20,6 +20,9 @@ export const DEFAULT_EDITOR_FONT_FAMILY = "system";
 
 export const DEFAULT_APP_FONT_FAMILY = "system";
 
+// The page electron/appUpdates.cjs checks for releases (its RELEASES_URL): What's new links here.
+export const RELEASES_URL = "https://github.com/Extransload/NotePane/releases";
+
 // Page zoom steps for the whole app, as browsers offer them. Cmd/Ctrl+= and Cmd/Ctrl+- move one step.
 export const APP_ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const DEFAULT_APP_ZOOM = 1;

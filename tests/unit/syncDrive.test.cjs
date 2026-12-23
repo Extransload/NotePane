@@ -130,7 +130,12 @@ async function startFakeGoogle() {
     const uploadMatch = /^\/upload\/drive\/v3\/files(?:\/([^/]+))?$/.exec(url.pathname);
     if (url.pathname === "/drive/v3/about") {
       sendJson(response, 200, {
-        user: { permissionId: "perm-1", emailAddress: "you@gmail.com" },
+        user: {
+          permissionId: "perm-1",
+          emailAddress: "you@gmail.com",
+          displayName: "You",
+          photoLink: "https://lh3.googleusercontent.com/a/you",
+        },
         storageQuota: { usage: "1234", limit: "16106127360" },
       });
     } else if (url.pathname === "/drive/v3/files/generateIds") {
@@ -266,6 +271,8 @@ test("Google client: about, generated IDs, create with that ID, get, list paging
     assert.deepEqual(await drive.about(), {
       accountId: "perm-1",
       email: "you@gmail.com",
+      name: "You",
+      photo: "https://lh3.googleusercontent.com/a/you",
       quota: { usage: 1234, limit: 16106127360 },
     });
     const ids = await drive.generateIds(3);

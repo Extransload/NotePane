@@ -170,7 +170,7 @@ test("keeps a pasted address a link and turns it into a bookmark from the block 
   await page.mouse.move(box.x + 10, box.y + box.height / 2);
   await page.mouse.move(box.x - 24, box.y + box.height / 2);
   await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
-  const menu = page.locator(".bn-drag-handle-menu:visible");
+  const menu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await menu.getByRole("menuitem", { name: "Turn into bookmark" }).click();
 
   await expect(card(page)).toHaveAttribute("data-status", "loading");
@@ -189,7 +189,7 @@ test("offers no Turn into bookmark for a paragraph with more than a link", async
   await page.mouse.move(box.x + 10, box.y + box.height / 2);
   await page.mouse.move(box.x - 24, box.y + box.height / 2);
   await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
-  const menu = page.locator(".bn-drag-handle-menu:visible");
+  const menu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(menu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Turn into bookmark" })).toHaveCount(0);
 });

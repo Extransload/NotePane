@@ -581,7 +581,7 @@ async function openFirstBlockMenu(page) {
   const rect = await heading.boundingBox();
   await page.mouse.move(rect.x + 40, rect.y + rect.height / 2);
   await page.locator(".bn-side-menu").getByRole("button", { name: "Open block menu" }).click();
-  const blockMenu = page.locator(".bn-drag-handle-menu:visible");
+  const blockMenu = page.locator(".bn-drag-handle-menu:not(.notepane-floating-menu-closing):visible");
   await expect(blockMenu).toBeVisible();
   return blockMenu;
 }

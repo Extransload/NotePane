@@ -232,11 +232,14 @@ function createGoogleDrive({
   async function about() {
     const body = await json(
       "GET",
-      api("/drive/v3/about", { fields: "user(permissionId,emailAddress),storageQuota(usage,limit)" }),
+      api("/drive/v3/about", { fields: "user(permissionId,emailAddress,displayName,photoLink),storageQuota(usage,limit)" }),
     );
     return {
       accountId: body.user.permissionId,
       email: body.user.emailAddress,
+      // The account's name and picture, for the profile button in the sidebar.
+      name: body.user.displayName ?? null,
+      photo: body.user.photoLink ?? null,
       quota: {
         usage: Number(body.storageQuota?.usage ?? 0),
         // An unlimited account has no limit.
@@ -661,6 +664,8 @@ function createFakeDrive(
     return call("about", () => ({
       accountId: account.id,
       email: account.email,
+      name: account.name ?? null,
+      photo: account.photo ?? null,
       quota: { usage: usage(readIndex()), limit: quotaLimit },
     }));
   }

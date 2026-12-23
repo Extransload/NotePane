@@ -17,10 +17,14 @@ const CLOSED_OVERLAYS = {
   // { folderId }: the folder it starts on, or null for every note.
   organizeNotes: null,
   preferencesWindow: false,
+  // The profile button's menu: the anchor it opens under.
+  profileMenu: null,
   sessionCloseConfirm: null,
   sessionColorPanel: null,
   sessionTabMenu: null,
   sessionTrashConfirm: null,
+  // The right-click menu of the sidebar's empty space: { x, y }.
+  sidebarMenu: null,
   stickyActionBar: false,
   stickySettings: false,
   stickyTrashConfirm: false,
@@ -36,9 +40,11 @@ const EXCLUSIVE_OVERLAYS = [
   "mediaPreview",
   "organizeNotes",
   "preferencesWindow",
+  "profileMenu",
   "sessionColorPanel",
   "sessionTabMenu",
   "sessionTrashConfirm",
+  "sidebarMenu",
   "stickySettings",
   "stickyTrashConfirm",
 ];
@@ -50,6 +56,8 @@ const ESCAPE_ORDER = [
   "exportFormatMenu",
   "exportDialog",
   "organizeNotes",
+  "profileMenu",
+  "sidebarMenu",
   "sessionTabMenu",
   "folderMenu",
   "sessionColorPanel",
@@ -149,7 +157,9 @@ export function useOverlayState() {
     open,
     pendingSessionCloseNote: overlays.sessionCloseConfirm,
     pendingSessionTrashNote: overlays.sessionTrashConfirm,
+    profileMenu: overlays.profileMenu,
     sessionColorPanelNoteId: overlays.sessionColorPanel,
     sessionTabMenu: overlays.sessionTabMenu,
+    sidebarMenu: overlays.sidebarMenu,
   }), [close, closeAll, closeExclusive, closeTopmost, open, overlays, topmostKind]);
 }
