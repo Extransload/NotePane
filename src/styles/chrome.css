@@ -14,8 +14,8 @@
   user-select: none;
   -webkit-app-region: drag;
   transition:
-    background 160ms ease,
-    border-color 160ms ease;
+    background var(--notepane-motion-base) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 /* Tabs layout: the open note's title, centred over the window as a native title bar centres it,
@@ -121,7 +121,7 @@
   white-space: nowrap;
   cursor: pointer;
   -webkit-app-region: no-drag;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition: background var(--notepane-motion-fast) var(--notepane-motion-ease-out), border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 /* Comes in once per release (src/ui/UpdatePill.jsx), not with each note switch. */
@@ -199,7 +199,7 @@
   background: color-mix(in srgb, var(--notepane-control-accent) 34%, transparent);
   transform: scaleX(var(--gauge-progress, 0));
   transform-origin: left center;
-  transition: transform 260ms var(--notepane-motion-ease-out, ease-out);
+  transition: transform var(--notepane-motion-slow) var(--notepane-motion-ease-out, ease-out);
 }
 
 /* Work of unknown length creeps toward 90%, ever slower, with a light running across it. */
@@ -285,10 +285,10 @@
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition:
-    transform 140ms ease,
-    background 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease,
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
     scale var(--notepane-motion-press-duration) var(--notepane-motion-ease-out);
 }
 
@@ -343,9 +343,9 @@
   color: var(--icon-tone-color, var(--icon-chrome-color));
   overflow: visible;
   transition:
-    color 140ms ease,
-    opacity 140ms ease,
-    transform 140ms ease;
+    color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .notepane-action-icon :is(circle, line, path, polygon, polyline, rect) {
@@ -471,7 +471,7 @@
   height: min(680px, 88vh);
   overflow: hidden;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 14px;
+  border-radius: var(--notepane-radius-lg);
   background: var(--sticky-panel-bg);
   color: var(--sticky-panel-text);
   box-shadow: var(--notepane-shadow-history-panel);
@@ -487,7 +487,7 @@
 
 .version-history-header h2 { margin: 0; font-size: 18px; }
 .version-history-header { flex: 0 0 auto; padding: 18px 20px 14px; border-bottom: 1px solid var(--sticky-border-color); }
-.version-history-header > button { width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.version-history-header > button { width: 24px; height: 24px; border: 0; border-radius: var(--notepane-radius-xs); background: transparent; color: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .version-history-header > button:hover { background: var(--sticky-control-hover-bg); }
 .version-history-item:disabled { cursor: wait; opacity: 0.55; }
 .version-history-body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; flex: 1 1 auto; min-height: 0; }
@@ -495,15 +495,15 @@
 .version-history-preview .bn-container { min-height: 100%; }
 .version-history-preview .bn-editor { min-height: 100%; padding: 0; cursor: default; }
 .version-history-list { min-width: 0; overflow: auto; padding: 8px; border-left: 1px solid var(--sticky-border-color); }
-.version-history-item { display: block; width: 100%; min-height: 52px; padding: 9px 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.version-history-item { display: block; width: 100%; min-height: 52px; padding: 9px 8px; border: 0; border-radius: var(--notepane-radius-sm); background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .version-history-item:hover { background: var(--sticky-control-hover-bg); }
-.version-history-item time { display: block; font-size: 13px; }
+.version-history-item time { display: block; font-size: 12px; }
 .version-history-source { display: inline-block; margin-top: 5px; padding: 2px 6px; border-radius: 999px; background: var(--sticky-control-hover-bg); color: var(--sticky-panel-muted); font-size: 11px; }
 .version-history-source-manual { color: var(--sticky-text-color); }
 .version-history-item.is-selected { background: var(--sticky-control-hover-bg); box-shadow: inset 3px 0 0 var(--sticky-text-color); }
-.version-history-empty { color: var(--sticky-panel-muted); font-size: 13px; }
+.version-history-empty { color: var(--sticky-panel-muted); font-size: 12px; }
 .version-history-footer { flex: 0 0 auto; padding: 12px 20px 16px; border-top: 1px solid var(--sticky-border-color); text-align: right; }
-.version-history-footer button { padding: 8px 12px; border: 0; border-radius: 7px; background: var(--sticky-text-color); color: var(--sticky-shell-bg); cursor: pointer; }
+.version-history-footer button { padding: 8px 12px; border: 0; border-radius: var(--notepane-radius-sm); background: var(--sticky-text-color); color: var(--sticky-shell-bg); cursor: pointer; }
 .version-history-footer button:disabled { cursor: wait; opacity: 0.55; }
 
 @media (max-width: 640px) {
@@ -515,7 +515,7 @@
    that holds the native window buttons. */
 @media (max-width: 480px), (max-height: 420px) {
   .version-history-backdrop { padding: 30px 8px 8px; }
-  .version-history-panel { height: 100%; border-radius: 10px; }
+  .version-history-panel { height: 100%; border-radius: var(--notepane-radius-md); }
   .version-history-header { padding: 6px 8px 6px 12px; }
   .version-history-header h2 { font-size: 14px; }
   .version-history-body { grid-template-columns: minmax(0, 1fr) minmax(112px, 40%); }
@@ -577,7 +577,7 @@
   align-items: center;
   padding-right: 0;
   opacity: 0.84;
-  transition: opacity 140ms ease;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sticky-shell.layout-sticky .sticky-header-action-list,
@@ -597,8 +597,8 @@
   pointer-events: none;
   clip-path: inset(0 0 0 100%);
   transition:
-    opacity 120ms ease,
-    clip-path 150ms var(--notepane-motion-ease-out);
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    clip-path var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sticky-shell.layout-sticky .sticky-header-action-preview {
@@ -610,12 +610,12 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--icon-chrome-color);
   cursor: pointer;
   pointer-events: auto;
-  transition: opacity 120ms ease, background 120ms ease;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out), background var(--notepane-motion-fast) var(--notepane-motion-ease-out);
   -webkit-app-region: no-drag;
 }
 
@@ -667,14 +667,14 @@
   height: 20px;
   padding: 0 7px;
   border-color: transparent;
-  border-radius: 5px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   font-size: 11px;
   opacity: 0.72;
   transition:
-    background 140ms ease,
-    border-color 140ms ease,
-    opacity 140ms ease;
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sticky-shell.layout-sticky .sticky-title-drag-label:hover {
@@ -711,7 +711,7 @@
   gap: 0;
   padding: 0;
   border-color: transparent;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   box-shadow: none;
   color: var(--icon-chrome-color) !important;
@@ -780,7 +780,7 @@
   height: 24px;
   padding: 0;
   border-color: transparent;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   box-shadow: none;
 }

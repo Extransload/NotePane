@@ -2449,7 +2449,7 @@ test("closes BlockNote's floating UI with a short fade that takes no pointer", a
   const kinds = closing.map(({ kind }) => kind);
   expect(kinds).toEqual(expect.arrayContaining(["slash menu", "formatting toolbar", "table handle menu"]));
   expect(kinds.some((kind) => kind === "block menu copy" || kind === "block menu")).toBe(true);
-  expect(closing.filter(({ duration }) => !["0.11s", "110ms"].includes(duration))).toEqual([]);
+  expect(closing.filter(({ duration }) => !["0.12s", "120ms"].includes(duration))).toEqual([]);
   // Nothing that is leaving can be reached by the keyboard, a role lookup or assistive tech.
   expect(closing.filter(({ inert, hidden }) => !inert || hidden !== "true")).toEqual([]);
 });

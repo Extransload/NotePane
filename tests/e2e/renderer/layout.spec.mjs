@@ -597,7 +597,8 @@ test("animates menus and panels open unless the system asks for reduced motion",
   await page.keyboard.press("Escape");
   await expect(blockMenu).toHaveCount(0);
   await page.keyboard.press(modifierShortcut(","));
-  expect(await getAnimationName(preferencesWindow)).toBe("notepaneDialogIn");
+  // The dialog springs up while a quicker fade makes it legible as it settles.
+  expect(await getAnimationName(preferencesWindow)).toBe("notepaneDialogIn, notepaneMenuFadeIn");
   await preferencesWindow.getByRole("button", { name: "Close preferences" }).click();
 
   await page.emulateMedia({ reducedMotion: "reduce" });

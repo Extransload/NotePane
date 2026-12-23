@@ -10,12 +10,61 @@
 
    prefers-reduced-motion, print and export turn every animation here off (end of file). */
 
+/* The motion scale and curves every animation draws on (TablePeek's). Semantic tokens below and in
+   the other motion files are defined from it, so reduced motion flattens everything by zeroing the
+   scale. */
 :root {
-  --notepane-motion-menu-duration: 180ms;
-  --notepane-motion-panel-duration: 260ms;
+  --notepane-motion-instant: 80ms;
+  --notepane-motion-fast: 120ms;
+  --notepane-motion-base: 160ms;
+  --notepane-motion-slow: 260ms;
+  --notepane-motion-slower: 420ms;
+  /* A spring settles longer than a curve but reads as quicker. */
+  --notepane-motion-spring: 520ms;
   --notepane-motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --notepane-motion-ease-in: cubic-bezier(0.55, 0, 1, 0.45);
+  --notepane-motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  /* Springs: a slight overshoot that settles (~4%), and a livelier one (~12%) for things popping
+     into view. linear() samples a damped spring where supported; the cubic stands in elsewhere. */
+  --notepane-motion-ease-spring: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --notepane-motion-ease-spring-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* A menu grows on the spring while its fade runs on a quicker clock, so it is legible at once.
+     Menus that only fade (BlockNote's) fade over the base step. */
+  --notepane-motion-menu-duration: var(--notepane-motion-slow);
+  --notepane-motion-menu-fade-duration: var(--notepane-motion-instant);
+  --notepane-motion-menu-only-fade-duration: var(--notepane-motion-base);
+  /* Dialogs and the palette spring up out of the dim; their fade is quicker still. */
+  --notepane-motion-dialog-duration: var(--notepane-motion-spring);
+  --notepane-motion-dialog-fade-duration: var(--notepane-motion-fast);
+  --notepane-motion-panel-duration: var(--notepane-motion-slow);
   --notepane-motion-shift: 4px;
   --notepane-motion-pop-scale: 0.94;
+  --notepane-motion-dialog-scale: 0.96;
+  --notepane-motion-dialog-rise: 10px;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --notepane-motion-ease-spring: linear(0, 0.059, 0.194, 0.359, 0.524, 0.672, 0.793, 0.886, 0.952,
+      0.996, 1.022, 1.035, 1.038, 1.036, 1.031, 1.025, 1.019, 1.013, 1.008, 1.005, 1.002, 1, 0.999, 1);
+    --notepane-motion-ease-spring-bouncy: linear(0, 0.071, 0.238, 0.445, 0.65, 0.827, 0.963, 1.055,
+      1.107, 1.126, 1.121, 1.103, 1.077, 1.051, 1.027, 1.009, 0.996, 0.988, 0.984, 0.984, 0.986,
+      0.989, 0.993, 0.996, 0.998, 1);
+  }
+}
+
+/* Reduced motion flattens the scale, so anything timed from it (including the Web Animations in
+   src/editor/editorMotion.js, which read these tokens) takes no time. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --notepane-motion-instant: 0ms;
+    --notepane-motion-fast: 0ms;
+    --notepane-motion-base: 0ms;
+    --notepane-motion-slow: 0ms;
+    --notepane-motion-slower: 0ms;
+    --notepane-motion-spring: 0ms;
+  }
 }
 
 /* A menu starts a few pixels toward its anchor, then settles. --notepane-menu-from-y says where
@@ -42,7 +91,7 @@
 .bn-menu-dropdown,
 .mantine-Popover-dropdown,
 .notepane-block-menu-subpanel {
-  animation: notepaneMenuFadeIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
+  animation: notepaneMenuFadeIn var(--notepane-motion-menu-only-fade-duration) var(--notepane-motion-ease-out);
 }
 
 /* The slash menu and the formatting and link toolbars sit in a floating wrapper that BlockNote
@@ -51,17 +100,19 @@
 div:has(> .bn-suggestion-menu),
 div:has(> .bn-formatting-toolbar),
 div:has(> .bn-link-toolbar) {
-  transition-duration: var(--notepane-motion-menu-duration) !important;
+  transition-duration: var(--notepane-motion-menu-only-fade-duration) !important;
   transition-timing-function: var(--notepane-motion-ease-out) !important;
 }
 
 .bn-suggestion-menu {
-  animation: notepaneMenuSettle var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
+  animation: notepaneMenuSettle var(--notepane-motion-menu-duration) var(--notepane-motion-ease-spring);
 }
 
 .color-panel,
 .code-block-language-menu {
-  animation: notepaneMenuIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
+  animation:
+    notepaneMenuSettle var(--notepane-motion-menu-duration) var(--notepane-motion-ease-spring),
+    notepaneMenuFadeIn var(--notepane-motion-menu-fade-duration) var(--notepane-motion-ease-out);
 }
 
 .code-block-language-menu.is-above {
@@ -70,13 +121,13 @@ div:has(> .bn-link-toolbar) {
 
 /* The link toolbar's Copy icon fades into a check once the address is on the clipboard. */
 .notepane-link-preview-copy:is(.is-success, .is-error) svg {
-  animation: notepaneMenuFadeIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
+  animation: notepaneMenuFadeIn var(--notepane-motion-menu-only-fade-duration) var(--notepane-motion-ease-out);
 }
 
-/* A context menu grows out of the pointer that opened it; the export menu out of its button. */
+/* A context menu grows out of the pointer that opened it; the export menu out of its button. The
+   grow springs; the fade runs on its own, quicker clock. */
 @keyframes notepaneMenuPop {
   from {
-    opacity: 0;
     scale: var(--notepane-motion-pop-scale);
   }
 }
@@ -84,11 +135,13 @@ div:has(> .bn-link-toolbar) {
 .notepane-context-menu,
 .export-format-menu {
   transform-origin: top left;
-  animation: notepaneMenuPop var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out) both;
+  animation:
+    notepaneMenuPop var(--notepane-motion-menu-duration) var(--notepane-motion-ease-spring) both,
+    notepaneMenuFadeIn var(--notepane-motion-menu-fade-duration) var(--notepane-motion-ease-out) both;
 }
 
 .notepane-dropdown-menu {
-  animation-timing-function: var(--notepane-motion-ease-out);
+  animation-timing-function: var(--notepane-motion-ease-spring);
 }
 
 .notepane-dropdown-menu[data-placement="top"] {
@@ -98,9 +151,8 @@ div:has(> .bn-link-toolbar) {
 
 @keyframes notepaneDialogIn {
   from {
-    opacity: 0;
-    translate: 0 6px;
-    scale: 0.98;
+    translate: 0 var(--notepane-motion-dialog-rise);
+    scale: var(--notepane-motion-dialog-scale);
   }
 }
 
@@ -114,12 +166,12 @@ div:has(> .bn-link-toolbar) {
    the width has grown. While it slides the sidebar clips what does not fit yet. */
 .session-sidebar {
   transition:
-    background 160ms ease,
+    background var(--notepane-motion-base) ease,
     width var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
 }
 
 .sticky-body:has(.sidebar-resize-handle:active) .session-sidebar {
-  transition: background 160ms ease;
+  transition: background var(--notepane-motion-base) ease;
 }
 
 .session-sidebar:is([data-sidebar-stage="collapsing"], [data-sidebar-stage="expanding"]) {
@@ -174,16 +226,20 @@ div:has(> .bn-link-toolbar) {
 }
 
 /* Every overlay that leaves with an exit (below) also enters: a backdrop fades, the dialog on it
-   floats up. The media preview is itself the full-window frosted backdrop, so it only fades (its
-   own opacity keeps its blur); its bar and media float up inside it. */
+   springs up, legible early because its fade runs on a quicker clock. The media preview is itself
+   the full-window frosted backdrop, so it only fades (its own opacity keeps its blur); its bar and
+   media spring up inside it. */
 .preferences-window,
 .markdown-import-dialog,
 .export-dialog,
 .trash-confirm-dialog,
 .version-history-panel,
 .crop-panel,
-.media-preview > * {
-  animation: notepaneDialogIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+.media-preview > *,
+.search-palette {
+  animation:
+    notepaneDialogIn var(--notepane-motion-dialog-duration) var(--notepane-motion-ease-spring-bouncy) backwards,
+    notepaneMenuFadeIn var(--notepane-motion-dialog-fade-duration) var(--notepane-motion-ease-out) backwards;
 }
 
 .media-preview,
@@ -195,11 +251,9 @@ div:has(> .bn-link-toolbar) {
 }
 
 .find-bar {
-  animation: notepaneMenuIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out);
-}
-
-.search-palette {
-  animation: notepaneMenuIn var(--notepane-motion-panel-duration) var(--notepane-motion-ease-out);
+  animation:
+    notepaneMenuSettle var(--notepane-motion-menu-duration) var(--notepane-motion-ease-spring),
+    notepaneMenuFadeIn var(--notepane-motion-menu-fade-duration) var(--notepane-motion-ease-out);
 }
 
 /* What's new after an update rises from the bottom corner and sinks back when closed. */
@@ -228,7 +282,7 @@ html[data-boot="revealing"] #root {
 /* The loading cover of a layout switch (LayoutTransitionOverlay) fades in over the window it
    covers, which keeps its look underneath until it goes. */
 .layout-transition-overlay {
-  animation: notepaneMenuFadeIn var(--notepane-motion-menu-duration) var(--notepane-motion-ease-out) both;
+  animation: notepaneMenuFadeIn var(--notepane-motion-base) var(--notepane-motion-ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -319,17 +373,15 @@ body.is-exporting .color-panel {
    --------------------------------------------------------------------------------------------- */
 
 :root {
-  --notepane-motion-exit-duration: 120ms;
-  --notepane-motion-dialog-exit-duration: 160ms;
-  --notepane-motion-toast-in-duration: 220ms;
-  --notepane-motion-toast-out-duration: 160ms;
-  --notepane-motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --notepane-motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --notepane-motion-exit-duration: var(--notepane-motion-fast);
+  --notepane-motion-dialog-exit-duration: var(--notepane-motion-base);
+  --notepane-motion-toast-in-duration: var(--notepane-motion-slow);
+  --notepane-motion-toast-out-duration: var(--notepane-motion-base);
   --notepane-motion-toast-shift: 8px;
-  --notepane-motion-press-duration: 90ms;
+  --notepane-motion-press-duration: var(--notepane-motion-fast);
   --notepane-motion-press-scale: 0.96;
-  --notepane-motion-hover-duration: 90ms;
-  --notepane-motion-theme-duration: 220ms;
+  --notepane-motion-hover-duration: var(--notepane-motion-fast);
+  --notepane-motion-theme-duration: var(--notepane-motion-slow);
 }
 
 @keyframes notepaneToastIn {

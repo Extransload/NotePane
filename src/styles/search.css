@@ -18,7 +18,7 @@
   margin-top: 10px;
   padding: 0 6px 0 4px;
   border: 1px solid color-mix(in srgb, var(--sticky-border-color) 48%, transparent);
-  border-radius: 9px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-panel-bg);
   box-shadow: 0 8px 22px color-mix(in srgb, var(--sticky-text-color) 10%, transparent);
   color: var(--sticky-panel-text);
@@ -30,7 +30,7 @@
   height: 26px;
   padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -59,7 +59,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -113,7 +113,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
   max-height: var(--look-palette-max-height, min(70vh, 520px));
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--sticky-border-color) 48%, transparent);
-  border-radius: 12px;
+  border-radius: var(--notepane-radius-lg);
   background: var(--sticky-panel-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
@@ -136,7 +136,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
   height: 26px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   font: 600 calc(var(--palette-text-size) - 1px)/1 var(--notepane-ui-font);
@@ -238,7 +238,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
   column-gap: 10px;
   row-gap: 3px;
   padding: 0.62em 0.77em;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   cursor: pointer;
 }
 
@@ -254,7 +254,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
   align-items: center;
   column-gap: 10px;
   padding: 0.54em 0.77em;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   cursor: pointer;
 }
 
@@ -299,7 +299,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
   padding: 0.8em 0.77em 0.3em;
   color: var(--sticky-panel-muted);
   font-size: calc(var(--palette-text-size) - 2px);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
@@ -348,7 +348,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
 
 .search-result-title {
   overflow: hidden;
-  font-weight: 650;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -364,7 +364,7 @@ html[data-palette-position="center"] .search-palette-backdrop {
 }
 
 .search-result-count {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .search-result-count + .search-result-time::before {

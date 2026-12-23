@@ -100,15 +100,15 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   height: 46px;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
 }
 
 .ai-chat-title {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -121,8 +121,8 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
-  height: 26px;
+  gap: var(--notepane-space-2);
+  height: var(--notepane-control-h-sm);
   padding: 0 7px 0 9px;
   border: 1px solid var(--sticky-border-color);
   border-radius: 999px;
@@ -151,7 +151,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   background: color-mix(in srgb, var(--ai-tone) 16%, transparent);
   color: var(--ai-tone);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ai-chat-model > svg {
@@ -162,11 +162,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-icon-button {
   display: grid;
   width: 28px;
-  height: 28px;
+  height: var(--notepane-control-h);
   flex: 0 0 auto;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -186,7 +186,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-plan {
   display: grid;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 7px 14px 8px;
   border-bottom: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
   color: var(--sticky-panel-muted);
@@ -198,7 +198,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: grid;
   grid-template-columns: 52px minmax(40px, 1fr) auto auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
 }
 
 .ai-chat-plan-name {
@@ -209,7 +209,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-plan-left {
   color: var(--sticky-panel-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-plan-line[data-tone="high"] .ai-chat-plan-left {
@@ -273,7 +273,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   padding: 8px 8px 3px;
   color: var(--sticky-panel-muted);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -281,10 +281,10 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-menu-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 6px 8px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: inherit;
   font: 500 12.5px/1.3 var(--notepane-ui-font);
@@ -323,7 +323,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-menu-effort {
   display: grid;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 10px 12px;
   border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
 }
@@ -331,9 +331,9 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-menu-label {
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-menu-label span,
@@ -346,15 +346,15 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-segmented {
   display: flex;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
 }
 
 .ai-chat-segmented button {
   flex: 1;
-  height: 26px;
+  height: var(--notepane-control-h-sm);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--sticky-panel-muted);
   font: 600 11.5px/1 var(--notepane-ui-font);
@@ -363,14 +363,14 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-segmented button[aria-checked="true"] {
   background: var(--sticky-panel-bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--sticky-text-color) 16%, transparent);
+  box-shadow: var(--notepane-elevation-1);
   color: var(--sticky-panel-text);
 }
 
 .ai-chat-menu-footer {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--notepane-space-2);
   padding: 9px 12px;
   border: 0;
   border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
@@ -392,7 +392,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--notepane-space-5);
   padding: 16px 14px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -401,11 +401,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-empty {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   margin: auto 0;
   padding: 0 6px;
   color: var(--sticky-panel-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -420,7 +420,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   width: 44px;
   height: 44px;
   place-items: center;
-  border-radius: 14px;
+  border-radius: var(--notepane-radius-md);
   background: color-mix(in srgb, var(--ai-tone) 14%, transparent);
   color: var(--ai-tone);
 }
@@ -428,21 +428,21 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-empty-title {
   color: var(--sticky-panel-text);
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ai-chat-examples {
   display: grid;
   width: 100%;
   max-width: 320px;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   margin-top: 8px;
 }
 
 .ai-chat-example {
   padding: 8px 12px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-sm);
   background: color-mix(in srgb, var(--sticky-panel-bg) 70%, transparent);
   color: var(--sticky-panel-text);
   font: 500 12.5px/1.4 var(--notepane-ui-font);
@@ -465,14 +465,14 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   align-self: flex-end;
   max-width: 85%;
   padding: 8px 12px;
-  border-radius: 14px 14px 4px 14px;
+  border-radius: var(--notepane-radius-md) var(--notepane-radius-md) var(--notepane-radius-xs) var(--notepane-radius-md);
   background: color-mix(in srgb, var(--ai-tone) 16%, var(--sticky-panel-bg));
   white-space: pre-wrap;
 }
 
 .ai-chat-message.is-assistant {
   display: grid;
-  gap: 10px;
+  gap: var(--notepane-space-3);
 }
 
 .ai-chat-meta {
@@ -499,11 +499,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-meta-button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   height: 22px;
   padding: 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--sticky-panel-muted);
   font: 600 11px/1 var(--notepane-ui-font);
@@ -539,7 +539,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-error {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--sticky-danger-color) 40%, var(--sticky-border-color));
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-sm);
   background: color-mix(in srgb, var(--sticky-danger-color) 7%, transparent);
   color: var(--sticky-danger-color);
   font-size: 12px;
@@ -548,7 +548,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-hint-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   margin-top: 8px;
 }
 
@@ -556,15 +556,15 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-steps {
   display: grid;
-  gap: 4px;
+  gap: var(--notepane-space-1);
 }
 
 .ai-chat-steps-toggle {
   display: inline-flex;
   justify-self: start;
   align-items: center;
-  gap: 6px;
-  height: 24px;
+  gap: var(--notepane-space-2);
+  height: var(--notepane-control-h-sm);
   padding: 0 8px;
   border: 1px solid var(--sticky-border-color);
   border-radius: 999px;
@@ -595,7 +595,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 7px;
+  gap: var(--notepane-space-2);
   color: var(--sticky-panel-muted);
   font-size: 12px;
 }
@@ -628,7 +628,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 /* ---------- The answer's Markdown ---------- */
 
 .ai-chat-md {
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -642,7 +642,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-md-heading {
   margin: 6px 0 2px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .ai-chat-md-heading.is-h1 {
@@ -656,7 +656,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-md-item {
   position: relative;
   display: flex;
-  gap: 7px;
+  gap: var(--notepane-space-2);
   padding-left: calc(var(--md-indent, 0) * 16px);
 }
 
@@ -720,7 +720,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-md code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--notepane-radius-xs);
   background: var(--sticky-control-bg);
   font: 12px/1.4 ui-monospace, Menlo, monospace;
 }
@@ -729,7 +729,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   margin: 4px 0;
   padding: 10px 12px;
   overflow-x: auto;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
 }
 
@@ -753,7 +753,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-md-table table {
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ai-chat-md-table :is(th, td) {
@@ -765,7 +765,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-md-table th {
   background: var(--sticky-control-bg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 /* ---------- Proposed changes ---------- */
@@ -776,7 +776,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   border: 1px solid color-mix(in srgb, var(--ai-tone) 32%, var(--sticky-border-color));
   border-radius: var(--ai-chat-radius);
   background: var(--sticky-panel-bg);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--sticky-text-color) 8%, transparent);
+  box-shadow: var(--notepane-elevation-1);
 }
 
 .ai-chat-changes[data-state="applied"] {
@@ -792,7 +792,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   background: color-mix(in srgb, var(--ai-tone) 5%, transparent);
   color: var(--sticky-panel-muted);
   font-size: 11.5px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-change + .ai-chat-change {
@@ -804,7 +804,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   flex-wrap: wrap;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 8px 10px 8px 12px;
 }
 
@@ -824,13 +824,13 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 2px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--kind-tone) 13%, transparent);
   color: var(--kind-tone);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -850,7 +850,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   flex: 1 1 120px;
   overflow: hidden;
   min-width: 0;
-  font-weight: 650;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -872,7 +872,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   margin-left: auto;
   padding: 3px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--ai-tone);
   font: 600 11px/1 var(--notepane-ui-font);
@@ -893,7 +893,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   margin: 0 10px 10px;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--sticky-border-color) 70%, transparent);
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: color-mix(in srgb, var(--sticky-control-bg) 60%, var(--sticky-panel-bg));
 }
 
@@ -963,7 +963,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-changes-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 8px 10px 8px 12px;
   border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 60%, transparent);
 }
@@ -972,14 +972,14 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: inline-flex;
   flex: 1;
   align-items: center;
-  gap: 5px;
+  gap: var(--notepane-space-2);
   color: var(--sticky-panel-muted);
   font-size: 11.5px;
 }
 
 .ai-chat-changes-note.is-done {
   color: var(--icon-tone-export);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 /* ---------- Field ---------- */
@@ -1008,12 +1008,12 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-box {
   display: grid;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 8px 8px 6px 10px;
   border: 1px solid color-mix(in srgb, var(--ai-tone) 26%, var(--sticky-border-color));
   border-radius: calc(var(--ai-chat-radius) + 2px);
   background: var(--sticky-panel-bg);
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--sticky-text-color) 7%, transparent);
+  box-shadow: var(--notepane-elevation-1);
   transition: border-color var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-hover-duration) var(--notepane-motion-ease-out);
 }
 
@@ -1030,7 +1030,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
 }
 
 .ai-chat-context:empty {
@@ -1042,12 +1042,12 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   max-width: 100%;
   min-width: 0;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   height: 22px;
   padding: 0 3px 0 7px;
   box-sizing: border-box;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
   font-size: 11.5px;
@@ -1068,7 +1068,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 0 4px 0 0;
   border: 0;
   background: transparent;
@@ -1129,19 +1129,19 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
 }
 
 .ai-chat-tool,
 .ai-chat-access {
   display: inline-flex;
-  height: 26px;
+  height: var(--notepane-control-h-sm);
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--notepane-space-2);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   font: 600 11.5px/1 var(--notepane-ui-font);
@@ -1181,7 +1181,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-send {
   display: grid;
   width: 28px;
-  height: 28px;
+  height: var(--notepane-control-h);
   flex: 0 0 auto;
   place-items: center;
   border: 0;
@@ -1223,7 +1223,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-keys .ai-box-key {
   min-width: 0;
   padding: 0 4px;
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1242,7 +1242,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-command {
   min-width: 0;
-  gap: 8px;
+  gap: var(--notepane-space-3);
 }
 
 .ai-chat-command-name {
@@ -1274,7 +1274,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 
 .ai-chat-info {
   display: grid;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 10px 12px;
   border: 1px solid var(--sticky-border-color);
   border-radius: var(--ai-chat-radius);
@@ -1294,11 +1294,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-info-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   margin-top: 2px;
   color: var(--sticky-panel-muted);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -1326,7 +1326,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-info-row {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--notepane-space-4);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1344,7 +1344,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-info-row.is-total {
   padding-top: 4px;
   border-top: 1px solid color-mix(in srgb, var(--sticky-border-color) 60%, transparent);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-info-meter {
@@ -1377,7 +1377,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-summary-head {
   color: var(--sticky-panel-muted);
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -1392,10 +1392,10 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   left: -30px;
   display: grid;
   width: 24px;
-  height: 24px;
+  height: var(--notepane-control-h-sm);
   place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -1446,11 +1446,11 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-history-delete {
   display: grid;
   width: 26px;
-  height: 26px;
+  height: var(--notepane-control-h-sm);
   flex: 0 0 auto;
   place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -1477,10 +1477,10 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   right: 6px;
   display: grid;
   width: 24px;
-  height: 24px;
+  height: var(--notepane-control-h-sm);
   place-items: center;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: var(--sticky-panel-bg);
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -1498,7 +1498,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
 .ai-chat-pictures {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--notepane-space-2);
 }
 
 .ai-chat-pictures.is-sent {
@@ -1513,7 +1513,7 @@ html[data-ai-chat-resizing] .ai-chat-resize::after {
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-muted);
 }

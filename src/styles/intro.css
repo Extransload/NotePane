@@ -33,7 +33,7 @@
 }
 
 .launch-intro.is-leaving {
-  animation: launch-intro-fade-out 0.42s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: launch-intro-fade-out var(--notepane-motion-slower) var(--notepane-motion-ease-in) forwards;
 }
 
 .launch-intro-lockup {
@@ -48,7 +48,7 @@
 }
 
 .launch-intro.is-leaving .launch-intro-lockup {
-  animation: launch-intro-lockup-out 0.42s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: launch-intro-lockup-out var(--notepane-motion-slower) var(--notepane-motion-ease-in) forwards;
 }
 
 .launch-intro-mark {
@@ -254,7 +254,7 @@
   color: var(--sticky-text-color);
   font-family: var(--notepane-display-font);
   font-size: 62px;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: -0.035em;
   line-height: 1.04;
   white-space: nowrap;

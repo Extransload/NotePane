@@ -18,7 +18,7 @@ export const DEFAULT_THEME = {
 
 export const DEFAULT_EDITOR_FONT_FAMILY = "system";
 
-export const DEFAULT_APP_FONT_FAMILY = "inter";
+export const DEFAULT_APP_FONT_FAMILY = "system";
 
 // Page zoom steps for the whole app, as browsers offer them. Cmd/Ctrl+= and Cmd/Ctrl+- move one step.
 export const APP_ZOOM_LEVELS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -86,7 +86,7 @@ export const EDITOR_BUILTIN_FONT_FAMILY_OPTIONS = [
   {
     value: "system",
     label: "System",
-    css: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif',
+    css: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif',
   },
   {
     value: "inter",

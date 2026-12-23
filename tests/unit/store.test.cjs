@@ -613,7 +613,7 @@ test("updates editor preferences and applies them to new notes", () => {
 
   assert.deepEqual(store.getEditorPreferences(), {
     editorFontFamily: "system",
-    appFontFamily: "inter",
+    appFontFamily: "system",
     appZoom: 1,
     showTableOfContents: false,
     smoothCaret: true,

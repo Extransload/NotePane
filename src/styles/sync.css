@@ -51,7 +51,7 @@
 
 .sync-status-label {
   display: inline-block;
-  animation: updatePillLabelIn 320ms var(--notepane-motion-ease-out, ease-out) both;
+  animation: updatePillLabelIn var(--notepane-motion-slow) var(--notepane-motion-ease-out) both;
 }
 
 .sync-spin {
@@ -97,7 +97,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--icon-tone-pin) 16%, transparent);
   color: var(--icon-tone-pin);
-  font: 700 10px/16px var(--notepane-ui-font);
+  font: 600 10px/16px var(--notepane-ui-font);
   white-space: nowrap;
 }
 
@@ -110,7 +110,7 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 12px;
+  gap: var(--notepane-space-4);
   min-width: 0;
   max-width: 72%;
 }
@@ -126,7 +126,7 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: calc(8px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--row-tone) 16%, transparent);
   color: var(--row-tone);
 }
@@ -166,7 +166,7 @@
 .sync-row .settings-row-control {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
 }
 
 .sync-row-error {
@@ -186,7 +186,7 @@
 .sync-waiting {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   color: var(--sticky-panel-muted);
   font: 600 12px/1 var(--notepane-ui-font);
 }
@@ -279,7 +279,7 @@
 .sync-node {
   display: grid;
   justify-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   min-width: 0;
   max-width: 96px;
 }
@@ -290,11 +290,11 @@
   width: 40px;
   height: 40px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(11px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
   box-shadow: var(--chrome-icon-button-shadow);
-  transition: transform 180ms var(--notepane-motion-ease-out, ease-out);
+  transition: transform var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-node:hover .sync-node-icon {
@@ -321,7 +321,7 @@
   align-self: flex-start;
   margin-top: 13px;
   color: var(--sticky-panel-muted);
-  font: 700 11px/1 var(--notepane-ui-font);
+  font: 600 11px/1 var(--notepane-ui-font);
 }
 
 .sync-orb {
@@ -393,7 +393,7 @@
 .sync-intro-title {
   margin-top: 6px;
   color: var(--sticky-panel-text);
-  font: 750 17px/1.3 var(--notepane-ui-font);
+  font: 650 15px/1.3 var(--notepane-ui-font);
   letter-spacing: -0.01em;
 }
 
@@ -414,17 +414,17 @@
 .sync-primary-button {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   min-height: 34px;
   padding: 0 16px;
   border: 1px solid var(--notepane-control-accent);
   border-radius: 999px;
   background: var(--notepane-control-accent);
   color: var(--sticky-panel-bg);
-  font: 700 12.5px/1 var(--notepane-ui-font);
+  font: 600 12.5px/1 var(--notepane-ui-font);
   cursor: pointer;
   box-shadow: 0 6px 18px -8px var(--notepane-control-accent);
-  transition: transform 140ms var(--notepane-motion-ease-out, ease-out), box-shadow 140ms ease-out;
+  transition: transform var(--notepane-motion-base) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .sync-primary-button:hover {
@@ -444,7 +444,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -453,7 +453,7 @@
 .sync-facts li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 5px 10px;
   border: 1px solid var(--sticky-border-color);
   border-radius: 999px;
@@ -476,7 +476,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: calc(12px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--icon-tone-export) 16%, transparent);
   color: var(--icon-tone-export);
 }
@@ -487,7 +487,7 @@
   --map-tone: var(--icon-tone-export);
   position: relative;
   justify-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 20px 16px 16px;
   background:
     radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--map-tone) 9%, transparent), transparent 70%),
@@ -516,7 +516,7 @@
   color: var(--sticky-panel-text);
   box-shadow: var(--chrome-icon-button-shadow);
   cursor: pointer;
-  transition: transform 240ms var(--notepane-motion-ease-out, ease-out);
+  transition: transform var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-now-button:hover:not(:disabled) {
@@ -531,7 +531,7 @@
 .sync-hero-title {
   margin-top: 4px;
   color: var(--sticky-panel-text);
-  font: 750 17px/1.3 var(--notepane-ui-font);
+  font: 650 15px/1.3 var(--notepane-ui-font);
   letter-spacing: -0.01em;
 }
 
@@ -562,13 +562,13 @@
   border-radius: 50%;
   background: var(--notepane-control-accent);
   color: var(--sticky-panel-bg);
-  font: 750 10.5px/1 var(--notepane-ui-font);
+  font: 600 10.5px/1 var(--notepane-ui-font);
 }
 
 .sync-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--notepane-space-3);
   width: 100%;
   max-width: 420px;
   margin-top: 8px;
@@ -579,13 +579,13 @@
   justify-items: center;
   gap: 3px;
   padding: 10px 6px;
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--sticky-panel-text) 4%, transparent);
 }
 
 .sync-stat b {
   color: var(--sticky-panel-text);
-  font: 750 20px/1 var(--notepane-ui-font);
+  font: 650 20px/1 var(--notepane-ui-font);
   font-variant-numeric: tabular-nums;
 }
 
@@ -605,20 +605,20 @@
 .sync-devices {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 8px;
+  gap: var(--notepane-space-3);
 }
 
 .sync-device {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--notepane-space-4);
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(12px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: var(--sticky-control-bg);
-  transition: border-color 140ms ease-out, transform 160ms var(--notepane-motion-ease-out, ease-out);
+  transition: border-color var(--notepane-motion-base) var(--notepane-motion-ease-out), transform var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .sync-device:hover {
@@ -635,24 +635,24 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--notepane-control-accent) 12%, transparent);
   color: var(--notepane-control-accent);
 }
 
 .sync-device-text {
   display: grid;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   min-width: 0;
 }
 
 .sync-device-name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   min-width: 0;
   color: var(--sticky-panel-text);
-  font: 700 12.5px/1.2 var(--notepane-ui-font);
+  font: 600 12.5px/1.2 var(--notepane-ui-font);
 }
 
 .sync-device-name > span:first-child {
@@ -664,7 +664,7 @@
 .sync-device-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   min-width: 0;
   color: var(--sticky-panel-muted);
   font: 500 11.5px/1.2 var(--notepane-ui-font);
@@ -709,7 +709,7 @@
   color: var(--sticky-panel-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out), background-color var(--notepane-motion-fast) var(--notepane-motion-ease-out), color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sync-device:hover .sync-device-remove,
@@ -730,7 +730,7 @@
 .sync-vault-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--notepane-space-4);
   padding: 14px 16px;
 }
 
@@ -740,7 +740,7 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--icon-tone-export) 16%, transparent);
   color: var(--icon-tone-export);
 }
@@ -754,7 +754,7 @@
 
 .sync-vault-text b {
   color: var(--sticky-panel-text);
-  font: 700 13px/1.2 var(--notepane-ui-font);
+  font: 600 13px/1.2 var(--notepane-ui-font);
 }
 
 .sync-vault-text span {
@@ -773,7 +773,7 @@
 
 .sync-vault-code-label {
   color: var(--sticky-panel-muted);
-  font: 650 11px/1 var(--notepane-ui-font);
+  font: 600 11px/1 var(--notepane-ui-font);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -788,24 +788,24 @@
 
 .sync-code-group {
   padding: 5px 7px;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: color-mix(in srgb, var(--sticky-panel-text) 6%, transparent);
   color: var(--sticky-panel-muted);
-  font: 650 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 600 12px/1 var(--notepane-mono-font);
   letter-spacing: 0.08em;
 }
 
 .sync-vault-code[data-shown="true"] .sync-code-group {
   background: color-mix(in srgb, var(--icon-tone-export) 14%, transparent);
   color: var(--sticky-panel-text);
-  animation: syncCodeIn 260ms var(--notepane-motion-ease-out, ease-out) both;
+  animation: syncCodeIn var(--notepane-motion-slow) var(--notepane-motion-ease-out) both;
 }
 
 .sync-vault-code[data-shown="true"] .sync-code-group:nth-child(2) { animation-delay: 30ms; }
 .sync-vault-code[data-shown="true"] .sync-code-group:nth-child(3) { animation-delay: 60ms; }
 .sync-vault-code[data-shown="true"] .sync-code-group:nth-child(4) { animation-delay: 90ms; }
-.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(5) { animation-delay: 120ms; }
-.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(6) { animation-delay: 150ms; }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(5) { animation-delay: var(--notepane-motion-fast); }
+.sync-vault-code[data-shown="true"] .sync-code-group:nth-child(6) { animation-delay: var(--notepane-motion-base); }
 
 @keyframes syncCodeIn {
   from {
@@ -816,7 +816,7 @@
 
 .sync-vault-code-actions {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--notepane-space-2);
 }
 
 /* Storage: the total, a bar (NotePane's files in the accent, the rest of the account muted), and
@@ -830,7 +830,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--notepane-space-4);
 }
 
 .sync-storage-name {
@@ -838,7 +838,7 @@
   align-items: center;
   gap: 7px;
   color: var(--sticky-panel-text);
-  font: 700 12.5px/1 var(--notepane-ui-font);
+  font: 600 12.5px/1 var(--notepane-ui-font);
 }
 
 .sync-storage-total {
@@ -849,7 +849,7 @@
 .sync-storage-total b {
   color: var(--sticky-panel-text);
   font-size: 15px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .sync-gauge {
@@ -863,7 +863,7 @@
   display: flex;
   height: 100%;
   transform-origin: left center;
-  animation: syncGaugeIn 700ms var(--notepane-motion-ease-out, ease-out) both;
+  animation: syncGaugeIn 700ms var(--notepane-motion-ease-out) both;
 }
 
 @keyframes syncGaugeIn {
@@ -906,7 +906,7 @@
 .sync-gauge-legend span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
 }
 
 .sync-gauge-legend i {
@@ -919,10 +919,10 @@
 .sync-turn-off > summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   margin: 0 4px 8px;
   color: var(--sticky-panel-muted);
-  font: 650 12px/1 var(--notepane-ui-font);
+  font: 600 12px/1 var(--notepane-ui-font);
   list-style: none;
   cursor: pointer;
 }
@@ -936,7 +936,7 @@
 }
 
 .sync-turn-off > summary svg {
-  transition: transform 160ms var(--notepane-motion-ease-out, ease-out);
+  transition: transform var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .sync-turn-off[open] > summary svg {
@@ -958,7 +958,7 @@
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: color-mix(in srgb, var(--icon-tone-pin) 10%, transparent);
   color: var(--sticky-panel-text);
   font: 500 12.5px/1.45 var(--notepane-ui-font);
@@ -1041,10 +1041,10 @@
   margin: 12px 0 4px;
   padding: 12px 14px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
-  font: 650 15px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: 600 15px/1.6 var(--notepane-mono-font);
   letter-spacing: 0.06em;
   text-align: center;
   user-select: all;
@@ -1062,14 +1062,14 @@
 
 .sync-code-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   margin-top: 8px;
 }
 
 .sync-check {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   margin-top: 12px;
   color: var(--sticky-panel-text);
   font: 600 12.5px/1.4 var(--notepane-ui-font);
@@ -1081,7 +1081,7 @@
   margin-top: 12px;
   padding: 0 12px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
 }
 
 .sync-result-row {
@@ -1109,7 +1109,7 @@
 
 .sync-result-text b {
   color: var(--sticky-panel-text);
-  font: 650 12.5px/1.35 var(--notepane-ui-font);
+  font: 600 12.5px/1.35 var(--notepane-ui-font);
 }
 
 .sync-result-text small {
@@ -1132,7 +1132,7 @@
 .sync-compare-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: var(--notepane-space-4);
   margin-top: 12px;
 }
 
@@ -1142,7 +1142,7 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
 }
 
 .sync-compare-col.is-selected {
@@ -1153,13 +1153,13 @@
 .sync-compare-pick {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   min-width: 0;
   padding: 8px 12px;
   border: 0;
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
-  font: 700 12px/1.3 var(--notepane-ui-font);
+  font: 600 12px/1.3 var(--notepane-ui-font);
   text-align: left;
 }
 
@@ -1231,14 +1231,14 @@
 .sync-versions {
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--notepane-space-4);
   margin-top: 12px;
 }
 
 .sync-version-list {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: var(--notepane-space-2);
 }
 
 .sync-version {
@@ -1247,7 +1247,7 @@
   width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(10px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale, 1));
   background: none;
   color: var(--sticky-panel-text);
   font: inherit;
@@ -1267,8 +1267,8 @@
 .sync-version b {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font: 650 12.5px/1.35 var(--notepane-ui-font);
+  gap: var(--notepane-space-2);
+  font: 600 12.5px/1.35 var(--notepane-ui-font);
 }
 
 .sync-version small {
@@ -1305,7 +1305,7 @@
   max-width: min(520px, calc(100vw - 32px));
   padding: 10px 12px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(12px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: var(--sticky-panel-bg);
   box-shadow: var(--sticky-panel-shadow);
   color: var(--sticky-panel-text);
@@ -1352,7 +1352,7 @@
   );
   background-repeat: no-repeat;
   background-size: 0% 100%;
-  animation: syncRemoteReveal 2600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: syncRemoteReveal 2600ms var(--notepane-motion-ease-out) both;
   animation-delay: calc(var(--remote-order, 0) * 70ms);
 }
 
@@ -1450,14 +1450,14 @@
     0 1px 2px color-mix(in srgb, var(--sticky-text-color) 12%, transparent);
   backdrop-filter: blur(12px) saturate(1.4);
   pointer-events: auto;
-  transition: border-color 300ms ease, box-shadow 300ms ease;
-  animation: noteSyncChipIn 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: border-color var(--notepane-motion-slow) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-slow) var(--notepane-motion-ease-out);
+  animation: noteSyncChipIn 340ms var(--notepane-motion-ease-spring-bouncy) both;
 }
 
 .note-sync-chip[data-state="done"] {
   --chip-glow: var(--icon-tone-export);
   animation:
-    noteSyncChipIn 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    noteSyncChipIn 340ms var(--notepane-motion-ease-spring-bouncy) both,
     noteSyncChipOut 1600ms ease forwards;
 }
 
@@ -1505,7 +1505,7 @@ body.is-exporting .note-sync-dock {
   width: var(--sync-glyph-size);
   height: var(--sync-glyph-size);
   color: var(--glyph-tone);
-  transition: color 300ms ease;
+  transition: color var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-glyph[data-state="done"] {
@@ -1541,7 +1541,7 @@ body.is-exporting .note-sync-dock {
   mask: radial-gradient(farthest-side, transparent calc(100% - 2.2px), var(--glyph-tone) calc(100% - 2px));
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--glyph-tone) 70%, transparent));
   opacity: 0;
-  transition: opacity 250ms ease;
+  transition: opacity var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-glyph[data-state="busy"] .sync-glyph-comet {
@@ -1558,7 +1558,7 @@ body.is-exporting .note-sync-dock {
 .sync-glyph-track {
   stroke-width: 1.6;
   opacity: 0;
-  transition: opacity 250ms ease;
+  transition: opacity var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-glyph[data-state="busy"] .sync-glyph-track {
@@ -1590,14 +1590,14 @@ body.is-exporting .note-sync-dock {
     0 0 3px 0.5px color-mix(in srgb, var(--glyph-tone) 90%, transparent),
     0 0 10px 2px color-mix(in srgb, var(--glyph-tone) 50%, transparent);
   transform: scale(0.2);
-  transition: opacity 200ms ease, transform 200ms ease;
+  transition: opacity var(--notepane-motion-slow) var(--notepane-motion-ease-out), transform var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-glyph-halo {
   inset: 14%;
   background: radial-gradient(circle, color-mix(in srgb, var(--glyph-tone) 55%, transparent) 0, transparent 68%);
   transform: scale(0.6);
-  transition: opacity 300ms ease, transform 300ms ease;
+  transition: opacity var(--notepane-motion-slow) var(--notepane-motion-ease-out), transform var(--notepane-motion-slow) var(--notepane-motion-ease-out);
 }
 
 .sync-glyph[data-state="done"] .sync-glyph-light {
@@ -1643,7 +1643,7 @@ body.is-exporting .note-sync-dock {
 .sync-glyph-cloud {
   stroke-width: 1.7;
   transform-origin: 12px 13px;
-  transition: opacity 220ms ease, transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity var(--notepane-motion-slow) var(--notepane-motion-ease-out), transform var(--notepane-motion-slow) var(--notepane-motion-ease-spring-bouncy);
 }
 
 .sync-glyph[data-state="busy"] .sync-glyph-cloud {
@@ -1777,12 +1777,12 @@ body.is-exporting .note-sync-dock {
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(12px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  transition: border-color var(--notepane-motion-base) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-base) var(--notepane-motion-ease-out), background-color var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .sync-diff-head[data-side="b"] {
@@ -1803,7 +1803,7 @@ body.is-exporting .note-sync-dock {
   flex: 0 0 auto;
   width: 4px;
   height: 30px;
-  border-radius: 4px;
+  border-radius: var(--notepane-radius-xs);
   background: var(--side);
 }
 
@@ -1817,9 +1817,9 @@ body.is-exporting .note-sync-dock {
 .sync-diff-head-text b {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   overflow: hidden;
-  font: 700 13px/1.2 var(--notepane-ui-font);
+  font: 600 13px/1.2 var(--notepane-ui-font);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1838,7 +1838,7 @@ body.is-exporting .note-sync-dock {
   height: 16px;
   border: 1.5px solid var(--sticky-border-color);
   border-radius: 50%;
-  transition: border 160ms ease;
+  transition: border var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .sync-diff-head[aria-checked="true"] .sync-diff-radio {
@@ -1854,7 +1854,7 @@ body.is-exporting .note-sync-dock {
   max-height: min(52vh, 460px);
   overflow: auto;
   border: 1px solid var(--sticky-border-color);
-  border-radius: calc(12px * var(--look-radius-scale, 1));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale, 1));
   background: var(--sticky-control-bg);
 }
 
@@ -1872,11 +1872,11 @@ body.is-exporting .note-sync-dock {
 .sync-diff-cell {
   --side: var(--diff-a);
   display: flex;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   min-width: 0;
   padding: 7px 12px 7px 8px;
   color: var(--sticky-panel-muted);
-  font: 500 13px/1.5 var(--notepane-ui-font);
+  font: 500 12.5px/1.5 var(--notepane-ui-font);
   overflow-wrap: anywhere;
 }
 

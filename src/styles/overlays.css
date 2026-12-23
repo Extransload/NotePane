@@ -13,11 +13,11 @@
   max-height: min(60vh, 520px);
   flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--sticky-border-color) 76%, transparent);
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: color-mix(in srgb, var(--sticky-panel-bg) 97%, transparent);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
-  font: 13px/1.5 var(--notepane-ui-font);
+  font: 12px/1.5 var(--notepane-ui-font);
   -webkit-app-region: no-drag;
 }
 
@@ -35,7 +35,7 @@
   width: 28px;
   height: 28px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: color-mix(in srgb, var(--ai-tone) 14%, transparent);
   color: var(--ai-tone);
 }
@@ -47,8 +47,8 @@
 
 .whats-new-title strong {
   display: block;
-  font-size: 13px;
-  font-weight: 720;
+  font-size: 12px;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -66,7 +66,7 @@
   height: 26px;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -120,7 +120,7 @@
   gap: 6px;
   padding: 0 10px;
   border: 1px solid color-mix(in srgb, var(--sticky-border-color) 80%, transparent);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--sticky-panel-text);
   font: 650 12px/1 var(--notepane-ui-font);
@@ -217,9 +217,9 @@
   font: 760 11px/1 var(--notepane-ui-font);
   cursor: pointer;
   transition:
-    background 130ms ease,
-    border-color 130ms ease,
-    transform 130ms ease,
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out),
     scale var(--notepane-motion-press-duration) var(--notepane-motion-ease-out);
 }
 
@@ -273,7 +273,7 @@
   height: 28px;
   place-items: center;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
   cursor: pointer;
@@ -404,7 +404,7 @@
   gap: 4px;
   padding: 5px 5px 5px 14px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 12px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
@@ -425,7 +425,7 @@
   gap: 6px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-text);
   font: 600 12px/1 var(--notepane-ui-font);
@@ -452,7 +452,7 @@
 .media-preview-stage :is(img, video) {
   max-width: 100%;
   max-height: 100%;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   box-shadow: var(--sticky-panel-shadow);
 }
 
@@ -472,7 +472,7 @@
   max-height: 88vh;
   padding: 14px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 14px;
+  border-radius: var(--notepane-radius-lg);
   background: var(--sticky-panel-bg);
   color: var(--sticky-panel-text);
   box-shadow: var(--sticky-panel-shadow);
@@ -484,7 +484,7 @@
   max-height: 64vh;
   place-items: center;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: #161616;
 }
 

@@ -192,7 +192,7 @@
   height: min(420px, calc(100vh - 16px));
   overflow: hidden;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
@@ -237,7 +237,7 @@
 
 .notepane-callout-icon-picker-search {
   display: flex;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 10px;
 }
 
@@ -245,10 +245,10 @@
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 0 8px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-muted);
 }
@@ -260,7 +260,7 @@
 .notepane-callout-icon-picker-search input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--notepane-control-h);
   border: 0;
   outline: 0;
   background: transparent;
@@ -274,7 +274,7 @@
   width: 30px;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
 }
@@ -309,7 +309,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   font-size: 20px;
   line-height: 1;
@@ -329,7 +329,7 @@
 }
 
 .notepane-callout-icon-picker-nav button {
-  height: 28px;
+  height: var(--notepane-control-h);
 }
 
 .notepane-callout-icon-picker-empty {
@@ -341,7 +341,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 24px 16px;
 }
 
@@ -349,11 +349,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   width: 100%;
-  height: 32px;
+  height: var(--notepane-control-h);
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
 }
@@ -562,16 +562,16 @@
   top: 8px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 3px;
   border: 1px solid var(--notepane-code-tool-border);
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--notepane-code-tool-bg);
   box-shadow: var(--notepane-shadow-code-tool);
   opacity: 0;
   transform: translateX(-100%);
   backdrop-filter: blur(8px);
-  transition: opacity 130ms ease, border-color 130ms ease;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out), border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
   -webkit-app-region: no-drag;
 }
 
@@ -594,15 +594,15 @@
 .code-block-tool-button {
   display: grid;
   width: 25px;
-  height: 25px;
+  height: var(--notepane-control-h-sm);
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--notepane-code-tool-text);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, opacity 120ms ease;
+  transition: background var(--notepane-motion-fast) var(--notepane-motion-ease-out), color var(--notepane-motion-fast) var(--notepane-motion-ease-out), opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .code-block-prettify-button {
@@ -611,7 +611,7 @@
   padding-inline: 8px;
   font-family: var(--notepane-ui-font);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
 }
@@ -657,11 +657,11 @@
   display: flex;
   padding: 2px;
   border: 1px solid var(--notepane-code-tool-border);
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--notepane-code-tool-bg);
   box-shadow: var(--notepane-shadow-code-tool);
   backdrop-filter: blur(8px);
-  transition: border-color 130ms ease;
+  transition: border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
   -webkit-app-region: no-drag;
 }
 
@@ -677,15 +677,15 @@
 .media-block-more-button {
   display: grid;
   width: 24px;
-  height: 22px;
+  height: var(--notepane-control-h-sm);
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--notepane-code-tool-text);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--notepane-motion-fast) var(--notepane-motion-ease-out), color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .media-block-more-button svg {
@@ -719,7 +719,7 @@
   padding-inline: 8px 5px;
   font-family: var(--notepane-ui-font);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -740,7 +740,7 @@
   flex-direction: column;
   padding: 6px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
@@ -755,11 +755,11 @@
 
 .code-block-language-search {
   flex: none;
-  height: 30px;
+  height: var(--notepane-control-h);
   margin-bottom: 4px;
   padding: 0 8px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   outline: 0;
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
@@ -788,9 +788,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   cursor: pointer;
 }
 
@@ -967,8 +967,8 @@
   border-radius: 6px;
   padding-inline: 8px;
   transition:
-    background-color 150ms ease,
-    box-shadow 150ms ease;
+    background-color var(--notepane-motion-base) var(--notepane-motion-ease-out),
+    box-shadow var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 /* The + and six-dot handles keep a gap from the block box, whose selection and six-dot menu
@@ -1026,7 +1026,7 @@ body:has(.bn-editor[data-block-selection="true"]) .bn-formatting-toolbar {
 .notepane-block-menu-item-content {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
 }
 
 .notepane-block-menu-item-content svg {
@@ -1105,7 +1105,7 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   --bn-colors-hovered-background: var(--sticky-portal-menu-hover-bg);
   --bn-colors-border: var(--sticky-portal-menu-border-color);
   border: 1px solid var(--sticky-portal-menu-border-color, var(--bn-colors-border)) !important;
-  border-radius: 8px !important;
+  border-radius: var(--notepane-radius-md) !important;
   background: var(--sticky-portal-menu-bg, var(--bn-colors-menu-background)) !important;
   box-shadow: var(--sticky-portal-menu-shadow, var(--sticky-menu-shadow)) !important;
   color: var(--sticky-panel-text) !important;
@@ -1184,9 +1184,9 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
 }
 
 .bn-select .mantine-Menu-item {
-  min-height: 32px;
+  min-height: var(--notepane-control-h);
   padding: 5px 7px !important;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   font: 500 12px/1.2 var(--notepane-ui-font);
 }
 
@@ -1197,7 +1197,7 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   height: 22px;
   place-items: center;
   margin-inline-end: 9px;
-  border-radius: 5px;
+  border-radius: var(--notepane-radius-xs);
   background: color-mix(in srgb, var(--sticky-panel-text) 7%, transparent);
 }
 
@@ -1216,10 +1216,10 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   --bn-colors-hovered-background: var(--sticky-portal-menu-hover-bg);
   --bn-colors-border: var(--sticky-portal-menu-border-color);
   min-width: 276px;
-  gap: 4px;
+  gap: var(--notepane-space-1);
   padding: 6px !important;
   border: 1px solid var(--sticky-portal-menu-border-color) !important;
-  border-radius: 9px !important;
+  border-radius: var(--notepane-radius-md) !important;
   background: var(--sticky-portal-menu-bg) !important;
   box-shadow: var(--sticky-portal-menu-shadow) !important;
   color: var(--sticky-panel-text) !important;
@@ -1235,9 +1235,9 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-panel-bg);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .bn-form-popover
@@ -1248,7 +1248,7 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
 
 .bn-form-popover
   :is(.mantine-TextInput-input, .mantine-FileInput-input) {
-  height: 32px;
+  height: var(--notepane-control-h);
   padding-inline: 30px 8px !important;
   border: 0 !important;
   background: transparent !important;
@@ -1278,7 +1278,7 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   overflow: hidden;
   padding: 4px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 9px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
@@ -1287,13 +1287,13 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
 .notepane-link-preview-url {
   display: flex;
   min-width: 0;
-  height: 28px;
+  height: var(--notepane-control-h);
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: var(--notepane-space-2);
   padding: 0 8px 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-text);
   font: 500 12px/1.2 var(--notepane-ui-font);
@@ -1319,11 +1319,11 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
 }
 
 .notepane-link-preview :is(.mantine-ActionIcon-root, .mantine-Button-root) {
-  height: 28px;
-  min-height: 28px;
+  height: var(--notepane-control-h);
+  min-height: var(--notepane-control-h);
   flex: none;
   border: 0 !important;
-  border-radius: 6px !important;
+  border-radius: var(--notepane-radius-sm) !important;
   background: transparent !important;
   color: var(--sticky-panel-text) !important;
 }
@@ -1355,12 +1355,12 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
 .notepane-link-remove-button {
   display: flex;
   width: 100%;
-  height: 30px;
+  height: var(--notepane-control-h);
   align-items: center;
-  gap: 8px;
+  gap: var(--notepane-space-3);
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-text);
   font: 500 12px/1.2 var(--notepane-ui-font);
@@ -1392,11 +1392,11 @@ body:has(.bn-table-handle-menu) .bn-formatting-toolbar {
   width: 190px;
   max-width: calc(100vw - 16px);
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: var(--notepane-space-2);
   overflow: visible;
   padding: 7px;
   border: 1px solid var(--sticky-portal-menu-border-color, var(--bn-colors-border));
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg, var(--bn-colors-menu-background));
   box-shadow: var(--sticky-portal-menu-shadow, var(--sticky-menu-shadow));
   color: var(--sticky-panel-text, var(--bn-colors-menu-text));
@@ -1425,12 +1425,12 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
 }
 
 .notepane-formatting-type-row .mantine-Button-root {
-  height: 32px;
-  min-height: 32px;
+  height: var(--notepane-control-h);
+  min-height: var(--notepane-control-h);
   justify-content: flex-start;
   padding-inline: 8px;
   border: 0 !important;
-  border-radius: 6px !important;
+  border-radius: var(--notepane-radius-sm) !important;
   background: transparent !important;
   color: var(--sticky-panel-text, var(--bn-colors-menu-text)) !important;
   font: 500 12px/1 var(--notepane-ui-font);
@@ -1460,7 +1460,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   flex: 0 0 22px;
   place-items: center;
   margin-inline: 0 9px;
-  border-radius: 5px;
+  border-radius: var(--notepane-radius-xs);
   background: color-mix(in srgb, var(--sticky-panel-text) 7%, transparent);
 }
 
@@ -1499,7 +1499,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   height: 30px;
   min-height: 30px;
   border: 0 !important;
-  border-radius: 6px !important;
+  border-radius: var(--notepane-radius-sm) !important;
   background: transparent !important;
   color: var(--sticky-panel-text, var(--bn-colors-menu-text)) !important;
 }
@@ -1547,11 +1547,11 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
 }
 
 .notion-color-picker-content {
-  gap: 10px;
+  gap: var(--notepane-space-3);
 }
 
 .notion-color-picker-section {
-  gap: 5px;
+  gap: var(--notepane-space-2);
 }
 
 .notion-color-picker-label {
@@ -1576,7 +1576,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   place-items: center;
   padding: 2px !important;
   border: 1px solid transparent !important;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent !important;
   color: var(--sticky-panel-text) !important;
 }
@@ -1606,7 +1606,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   height: 22px;
   place-items: center;
   border: 1px solid var(--sticky-portal-menu-border-color) !important;
-  border-radius: 5px !important;
+  border-radius: var(--notepane-radius-xs) !important;
   background-color: var(--sticky-panel-bg) !important;
   color: var(--sticky-panel-text) !important;
   font: 600 13px/1 var(--notepane-ui-font);
@@ -1737,7 +1737,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   overflow: auto;
   padding: 6px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow, var(--sticky-menu-shadow));
 }
@@ -1765,7 +1765,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   margin-inline-start: auto;
   border-radius: 999px;
   background: color-mix(in srgb, var(--sticky-panel-text) 22%, transparent);
-  transition: background 140ms ease;
+  transition: background var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .notepane-menu-switch::before {
@@ -1777,7 +1777,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   border-radius: 999px;
   background: var(--sticky-portal-menu-bg);
   content: "";
-  transition: transform 140ms ease;
+  transition: transform var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .notepane-menu-switch[data-checked="true"] {
@@ -1789,9 +1789,14 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
 }
 
 .bn-suggestion-menu[role="listbox"] {
+  border-radius: var(--notepane-radius-md);
   max-height: inherit;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.bn-suggestion-menu .bn-suggestion-menu-item {
+  border-radius: var(--notepane-radius-sm);
 }
 
 .bn-block-content[data-content-type="heading"]:has(
@@ -1874,7 +1879,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   border-radius: 6px;
   cursor: pointer;
   text-align: center;
-  transition: background-color 150ms ease;
+  transition: background-color var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .bn-root .notepane-math-block-preview:hover,
@@ -1891,12 +1896,12 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-sm);
   outline: 0;
   background: var(--sticky-control-bg);
   color: var(--sticky-text-color);
   font: 13px / 1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out), box-shadow var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .bn-root .notepane-math-block-input {
@@ -1919,7 +1924,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   padding: 0 2px;
   border-radius: 4px;
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .bn-root .notepane-inline-math:hover,
@@ -1934,13 +1939,13 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   width: min(320px, calc(100vw - 16px));
   padding: 6px;
   border: 1px solid var(--sticky-portal-menu-border-color);
-  border-radius: 9px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-portal-menu-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
 }
 
 .notepane-inline-math-input {
-  height: 30px;
+  height: var(--notepane-control-h);
   padding: 0 8px;
   background: var(--sticky-panel-bg);
   color: var(--sticky-panel-text);
@@ -1989,7 +1994,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   margin-left: -1px;
   border-radius: 1px;
   background-color: transparent;
-  transition: background-color 120ms ease;
+  transition: background-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .bn-editor .notepane-column-gutter:hover::after,
@@ -2037,7 +2042,7 @@ div:has(> .bn-formatting-toolbar.notepane-formatting-toolbar.is-table-context) {
   color: var(--sticky-text-color);
   cursor: pointer;
   user-select: none;
-  transition: background-color 120ms ease;
+  transition: background-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .bn-root .notepane-bookmark:hover {

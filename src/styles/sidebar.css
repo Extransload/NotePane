@@ -15,7 +15,7 @@
   background: var(--sticky-sidebar-bg);
   -webkit-app-region: no-drag;
   transition:
-    background 160ms ease;
+    background var(--notepane-motion-base) var(--notepane-motion-ease-out);
 }
 
 .session-sidebar.is-compact {
@@ -167,7 +167,7 @@
   border-radius: 999px;
   background: transparent;
   content: "";
-  transition: background 120ms ease;
+  transition: background var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sidebar-resize-handle:hover::after {
@@ -189,17 +189,17 @@
 .image-tools button,
 .crop-actions button {
   border: 1px solid var(--sticky-border-color);
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
   color: var(--sticky-text-color);
   font: 700 11px/1 var(--notepane-ui-font);
   cursor: pointer;
   transition:
-    transform 130ms ease,
-    background 130ms ease,
-    color 130ms ease,
-    border-color 130ms ease,
-    opacity 130ms ease,
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out),
     scale var(--notepane-motion-press-duration) var(--notepane-motion-ease-out);
 }
 
@@ -264,7 +264,7 @@
   max-height: var(--session-tab-row-height);
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--session-tab-inactive-bg);
   box-shadow: var(--session-tab-inactive-shadow);
   color: var(--session-tab-inactive-text-color);
@@ -272,13 +272,13 @@
   line-height: 1;
   transform: translate(var(--session-tab-offset-x), var(--session-tab-reorder-y));
   transition:
-    transform 140ms ease,
-    background 140ms ease,
-    box-shadow 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease,
-    max-height 170ms ease,
-    opacity 140ms ease;
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    box-shadow var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    max-height var(--notepane-motion-base) var(--notepane-motion-ease-out),
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .session-tab-row.is-entering {
@@ -358,7 +358,7 @@
 .session-sidebar.is-compact .session-tab-row {
   --session-tab-row-height: 34px;
   grid-template-columns: 1fr;
-  border-radius: 12px;
+  border-radius: var(--notepane-radius-md);
 }
 
 .session-sidebar.is-compact .session-tab-row:hover,
@@ -428,8 +428,8 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   border-radius: 0;
   background: transparent;
   color: var(--session-tab-dot-text-color);
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 /* A note kept away from AI (docs/ai.md) carries a small closed eye after its name. */
@@ -451,8 +451,8 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
 .session-sidebar.is-compact .session-dot {
   width: 24px;
   height: 24px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 .session-sidebar.is-compact .session-name,
@@ -495,7 +495,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   line-height: 1;
   -webkit-app-region: no-drag;
   transition:
-    color 120ms ease;
+    color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .session-index-label,
@@ -507,8 +507,8 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   place-items: center;
   transform-origin: center;
   transition:
-    opacity 120ms ease,
-    transform 120ms ease;
+    opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    transform var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .session-index-delete {
@@ -562,7 +562,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   font: 750 9px/1 var(--notepane-ui-font);
   text-align: center;
   white-space: nowrap;
-  transition: opacity 120ms ease;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .session-add-button {
@@ -602,7 +602,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
 .session-sidebar.is-compact .session-add-button {
   width: calc(100% - 16px);
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--notepane-radius-md);
 }
 
 .session-sidebar.is-compact .session-add-button span:last-child {
@@ -641,7 +641,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   min-width: 0;
   padding: 0 8px 0 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-muted-color);
   font: 600 12px/1 var(--notepane-ui-font);
@@ -746,9 +746,9 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   /* No slide on reorder (animateSessionTabReorder also skips) and no glide of the indent. */
   .session-tab-row {
     transition:
-      background 140ms ease,
-      color 140ms ease,
-      border-color 140ms ease;
+      background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+      color var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+      border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
   }
 }
 
@@ -816,7 +816,7 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   overflow: hidden;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   color: var(--sticky-text-color);
   cursor: default;
   font: 760 13px/1 var(--notepane-ui-font);
@@ -825,8 +825,8 @@ html[data-tab-numbers="hidden"] .session-tab-edit .session-dot {
   white-space: nowrap;
   -webkit-app-region: no-drag;
   transition:
-    background 140ms ease,
-    border-color 140ms ease;
+    background var(--notepane-motion-fast) var(--notepane-motion-ease-out),
+    border-color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 .sticky-title-drag-label:hover {

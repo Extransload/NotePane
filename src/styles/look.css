@@ -18,31 +18,31 @@ html[data-look-accent] {
 /* --look-radius-scale is 0.4 (sharp), 1 or 1.6 (round). Preferences and its controls multiply
    their own radii by it; these are the app's floating surfaces and chrome buttons. */
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) {
-  --chrome-icon-button-radius: calc(9px * var(--look-radius-scale));
+  --chrome-icon-button-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale));
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) :is(.notepane-context-menu, .export-format-menu) {
-  border-radius: calc(10px * var(--look-radius-scale));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale));
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) :is(.notepane-context-menu, .export-format-menu) button {
-  border-radius: calc(6px * var(--look-radius-scale));
+  border-radius: calc(var(--notepane-radius-xs) * var(--look-radius-scale));
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) .search-palette {
-  border-radius: calc(12px * var(--look-radius-scale));
+  border-radius: calc(var(--notepane-radius-md) * var(--look-radius-scale));
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) .search-result {
-  border-radius: calc(8px * var(--look-radius-scale));
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale));
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) :is(.bn-menu-dropdown, .mantine-Menu-dropdown, .bn-table-handle-menu) {
-  border-radius: calc(8px * var(--look-radius-scale)) !important;
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale)) !important;
 }
 
 html:is([data-look-corners="sharp"], [data-look-corners="round"]) .bn-popover-content.bn-form-popover {
-  border-radius: calc(9px * var(--look-radius-scale)) !important;
+  border-radius: calc(var(--notepane-radius-sm) * var(--look-radius-scale)) !important;
 }
 
 /* ---------- Fonts ---------- */
@@ -384,7 +384,7 @@ html[data-tab-numbers="hidden"] .session-sidebar:not(.is-compact) .session-index
   width: 26px;
   margin-right: 2px;
   opacity: 0;
-  transition: opacity 120ms ease, color 120ms ease;
+  transition: opacity var(--notepane-motion-fast) var(--notepane-motion-ease-out), color var(--notepane-motion-fast) var(--notepane-motion-ease-out);
 }
 
 /* With the delete button placed by hand, the title and the shortcut are too, or the shortcut

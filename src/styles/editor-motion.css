@@ -6,11 +6,11 @@
    (end of file); the script checks the same conditions before it starts one. */
 
 :root {
-  --notepane-motion-toggle-duration: 180ms;
-  --notepane-motion-block-enter-duration: 160ms;
-  --notepane-motion-block-move-duration: 180ms;
-  --notepane-motion-check-duration: 160ms;
-  --notepane-motion-floating-close-duration: 110ms;
+  --notepane-motion-toggle-duration: var(--notepane-motion-slow);
+  --notepane-motion-block-enter-duration: var(--notepane-motion-base);
+  --notepane-motion-block-move-duration: var(--notepane-motion-slow);
+  --notepane-motion-check-duration: var(--notepane-motion-base);
+  --notepane-motion-floating-close-duration: var(--notepane-motion-fast);
 }
 
 /* BlockNote's floating UI closes with a short fade that takes no pointer
@@ -48,7 +48,7 @@ div[style*="opacity: 0"]:has(> .bn-table-handle-menu) {
 .bn-editor .bn-toggle-button {
   transition:
     transform var(--notepane-motion-toggle-duration) var(--notepane-motion-ease-out),
-    background-color 120ms ease;
+    background-color var(--notepane-motion-fast) ease;
 }
 
 /* A block the user just created rises in, once: the class comes from a ProseMirror decoration that

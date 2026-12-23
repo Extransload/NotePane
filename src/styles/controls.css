@@ -7,29 +7,29 @@
   z-index: 46;
   display: grid;
   min-width: 148px;
-  gap: 4px;
-  padding: 5px;
+  gap: 2px;
+  padding: var(--notepane-space-1);
   border: 1px solid var(--sticky-border-color);
-  border-radius: 10px;
+  border-radius: var(--notepane-radius-md);
   background: var(--sticky-panel-bg);
   box-shadow: var(--sticky-portal-menu-shadow);
   color: var(--sticky-panel-text);
   -webkit-app-region: no-drag;
-  animation: menuIn 130ms ease both;
+  animation: menuIn var(--notepane-motion-fast) var(--notepane-motion-ease-out) both;
 }
 
 .notepane-context-menu button,
 .export-format-menu button {
   display: flex;
-  height: 28px;
+  height: var(--notepane-control-h);
   align-items: center;
-  gap: 9px;
-  padding: 0 9px;
+  gap: var(--notepane-space-3);
+  padding: 0 var(--notepane-space-3);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: transparent;
   color: var(--sticky-panel-text);
-  font: 500 12.5px/1 var(--notepane-ui-font);
+  font: 500 12px/1 var(--notepane-ui-font);
   text-align: left;
   cursor: pointer;
 }
@@ -131,7 +131,7 @@
   gap: 2px;
   margin: 2px 4px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-hover-bg);
 }
 
@@ -158,7 +158,7 @@
   margin: 0 4px;
   padding: 0 8px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 6px;
+  border-radius: var(--notepane-radius-xs);
   background: var(--sticky-control-hover-bg);
   color: var(--sticky-panel-text);
   font: 500 12.5px/1 var(--notepane-ui-font);
@@ -363,7 +363,7 @@
 .color-action-row button {
   height: 25px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
   font: 660 10.5px/1 var(--notepane-ui-font);
@@ -391,7 +391,7 @@
   height: 29px;
   padding: 0 9px;
   border: 1px solid var(--sticky-border-color);
-  border-radius: 8px;
+  border-radius: var(--notepane-radius-sm);
   outline: none;
   background: var(--sticky-control-bg);
   color: var(--sticky-panel-text);
@@ -403,7 +403,7 @@
   width: 24px;
   height: 28px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--notepane-radius-sm);
   background: transparent;
   color: var(--sticky-panel-muted);
 }

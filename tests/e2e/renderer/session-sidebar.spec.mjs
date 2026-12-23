@@ -362,9 +362,9 @@ test("resizes and collapses the sidebar from its right edge", async ({ page }) =
   expect(compactFooterMetrics.buttonRects).toHaveLength(5);
   expect(compactFooterMetrics.buttonRects.every((rect) => rect.insideSidebar)).toBe(true);
   expect(compactFooterMetrics.buttonRects.every((rect) => rect.centerDelta <= 1)).toBe(true);
-  expect(compactFooterMetrics.buttonRects.every((rect) => rect.width === 32)).toBe(true);
-  expect(compactFooterMetrics.buttonRects.every((rect) => rect.height === 30)).toBe(true);
-  expect(compactFooterMetrics.layoutButtonWidth).toBe(32);
+  expect(compactFooterMetrics.buttonRects.every((rect) => rect.width === 30)).toBe(true);
+  expect(compactFooterMetrics.buttonRects.every((rect) => rect.height === 28)).toBe(true);
+  expect(compactFooterMetrics.layoutButtonWidth).toBe(30);
   expect(compactFooterMetrics.layoutIconWidth).toBe(20);
   expect(compactFooterMetrics.layoutIconMode).toBe("compact");
   expect(compactFooterMetrics.transitionArrowCount).toBe(0);

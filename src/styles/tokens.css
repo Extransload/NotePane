@@ -9,13 +9,44 @@ body,
   margin: 0;
 }
 
+/* The design scale NotePane shares with TablePeek: one set of radii, gaps, control heights and
+   elevations every surface draws on, so the two apps feel like one family. Colours stay
+   NotePane's own and come from the theme. Text sizes are written in px (UI text 11-12px,
+   emphasis at weight 600). Motion durations and curves live in motion.css on the same scale. */
 :root {
-  --notepane-ui-font: Inter, "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-  --notepane-display-font: Inter, "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --notepane-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --notepane-display-font: var(--notepane-ui-font);
+  --notepane-mono-font: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --notepane-radius-xs: 6px;
+  --notepane-radius-sm: 8px;
+  --notepane-radius-md: 12px;
+  --notepane-radius-lg: 16px;
+  --notepane-radius-xl: 20px;
+  --notepane-space-1: 4px;
+  --notepane-space-2: 6px;
+  --notepane-space-3: 8px;
+  --notepane-space-4: 12px;
+  --notepane-space-5: 16px;
+  --notepane-space-6: 24px;
+  --notepane-control-h-sm: 24px;
+  --notepane-control-h: 28px;
+  /* TablePeek's elevations, in the theme's shadow colour. */
+  --notepane-elevation-1:
+    0 1px 2px color-mix(in srgb, var(--notepane-shadow-color) 8%, transparent),
+    0 3px 10px color-mix(in srgb, var(--notepane-shadow-color) 6%, transparent);
+  --notepane-elevation-2:
+    0 2px 6px color-mix(in srgb, var(--notepane-shadow-color) 10%, transparent),
+    0 14px 36px color-mix(in srgb, var(--notepane-shadow-color) 16%, transparent);
+  --notepane-elevation-3:
+    0 4px 12px color-mix(in srgb, var(--notepane-shadow-color) 14%, transparent),
+    0 28px 72px color-mix(in srgb, var(--notepane-shadow-color) 26%, transparent);
+  --notepane-elevation-lift:
+    0 18px 38px -8px color-mix(in srgb, var(--notepane-shadow-color) 45%, transparent),
+    0 4px 12px color-mix(in srgb, var(--notepane-shadow-color) 22%, transparent);
   --icon-chrome-size: 20px;
-  --chrome-icon-button-width: 32px;
-  --chrome-icon-button-height: 30px;
-  --chrome-icon-button-radius: 9px;
+  --chrome-icon-button-width: 30px;
+  --chrome-icon-button-height: 28px;
+  --chrome-icon-button-radius: var(--notepane-radius-sm);
 }
 
 /* Browser-native colours from the theme. accent-color paints the checklist checkboxes;
@@ -48,6 +79,8 @@ body {
   color: var(--sticky-text-color);
   font-family: var(--notepane-ui-font);
   font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {

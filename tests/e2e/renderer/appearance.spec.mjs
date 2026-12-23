@@ -347,7 +347,7 @@ test("presses buttons in and eases menu item hovers unless the system asks for r
     const style = getComputedStyle(element);
     return `${style.transitionProperty} ${style.transitionDuration}`;
   });
-  expect(await readHoverTransition()).toBe("background-color 0.09s");
+  expect(await readHoverTransition()).toBe("background-color 0.12s");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Export format" })).toHaveCount(0);
 
@@ -466,7 +466,7 @@ test("changes editor typography globally from preferences", async ({ page }) => 
     .toHaveText("Appearance");
   const appFontRow = preferencesPanel.locator(".app-font-family-setting");
   await expect(appFontRow.getByText("Font", { exact: true })).toBeVisible();
-  await expect(appFontRow.getByLabel("App font family")).toHaveValue("Inter");
+  await expect(appFontRow.getByLabel("App font family")).toHaveValue("System");
   await appFontRow.getByLabel("App font family").fill("avenir");
   await expect(page.getByRole("listbox", { name: "App font family options" }))
     .toBeVisible();
@@ -981,7 +981,7 @@ test("uses sticky pastel color and carries it back to the session tab", async ({
     shellBorderWidth: "0px",
     shellRadius: "0px",
     shellMargin: "0px",
-    actionRadius: "7px",
+    actionRadius: "8px",
     actionWidth: 24,
     actionHeight: 24,
     actionBorder: "rgba(0, 0, 0, 0)",
