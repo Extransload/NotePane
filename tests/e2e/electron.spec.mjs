@@ -2862,7 +2862,10 @@ test("Electron opens version history from a minimum-size sticky window", async (
     await expect(history.locator(".version-history-preview"))
       .toContainText("alpha body sticky snapshot");
 
-    // The whole panel shows, below the header band where the native window buttons sit.
+    // The whole panel shows, below the header band where the native window buttons sit, once it
+    // has settled: its spring rises a little past its place on the way in.
+    await history.evaluate((element) => Promise.all(element.getAnimations()
+      .map((animation) => animation.finished)));
     await expect(history).toBeInViewport({ ratio: 1 });
     const headerBottom = await page.getByTestId("sticky-header")
       .evaluate((header) => header.getBoundingClientRect().bottom);
