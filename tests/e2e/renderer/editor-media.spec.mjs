@@ -780,7 +780,15 @@ test("a file dropped under a list item one step right nests in it; under a parag
       ?.querySelector("[data-content-type='bulletListItem']")?.textContent
   ))).toBe("Keys");
 
-  const notes = await page.locator(".bn-editor [data-content-type='paragraph']").filter({ hasText: "Notes" }).boundingBox();
+  // "Notes" moves down as the first picture loads and plays its entrance; aim once it stays put.
+  const notesParagraph = page.locator(".bn-editor [data-content-type='paragraph']").filter({ hasText: "Notes" });
+  let notes = await notesParagraph.boundingBox();
+  await expect.poll(async () => {
+    const previous = notes;
+    await page.waitForTimeout(100);
+    notes = await notesParagraph.boundingBox();
+    return notes.y === previous.y;
+  }).toBe(true);
   await sendImageFile(page, "drop", { x: notes.x + 80, y: notes.y + notes.height * 0.8 });
   await expect(page.locator(".bn-editor [data-content-type='image']")).toHaveCount(2);
   await expect.poll(() => blockOrder(page)).toEqual([
