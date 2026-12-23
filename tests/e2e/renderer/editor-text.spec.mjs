@@ -1387,6 +1387,9 @@ test("keeps BlockNote color and delete menus usable inside the app window", asyn
   );
   await openBlockMenuButton.click();
   await expect(blockMenu).toBeVisible();
+  // Where the menu settles once its entrance has played out.
+  await blockMenu.evaluate((element) => Promise.all(element.getAnimations()
+    .map((animation) => animation.finished)));
   const blockMenuTopBeforeColors = await blockMenu.evaluate((element) =>
     Math.round(element.getBoundingClientRect().top),
   );

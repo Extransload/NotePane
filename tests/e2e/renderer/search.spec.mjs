@@ -424,8 +424,11 @@ test("scrolls a long search result list and keeps the keyboard selection in view
   await page.keyboard.press(modifierShortcut("P"));
   await expect(palette(page).getByRole("option")).toHaveCount(24);
 
-  // At most the look's default height, 72% of the window (Settings › Search › Search palette).
+  // At most the look's default height, 72% of the window (Settings › Search › Search palette),
+  // once its spring has settled: mid-spring it overshoots its size for a moment.
   const maxHeight = await page.evaluate(() => window.innerHeight * 0.72);
+  await palette(page).evaluate((element) => Promise.all(element.getAnimations()
+    .map((animation) => animation.finished)));
   const box = await palette(page).boundingBox();
   expect(box.height).toBeLessThanOrEqual(maxHeight + 1);
 
